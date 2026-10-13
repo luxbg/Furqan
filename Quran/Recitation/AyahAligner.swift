@@ -13,23 +13,6 @@ enum AyahAligner {
     /// identically for identification and tracking.
     static let maxConsecutiveErrors = 2
 
-    /// How many committed words after a fresh identification (session
-    /// start, or post pause/resume) are never scored, regardless of
-    /// correctness. Position-based, not content-based: this is what makes a
-    /// misheard muqata'at opener non-fatal with zero muqata'at-specific
-    /// code anywhere (see the plan) - it also means the first couple of
-    /// words of *any* fresh start go unscored, judged an acceptable
-    /// tradeoff for the simplicity of not needing to know what a muqata'at
-    /// token even is.
-    static let verificationLeniencyWordCount = 2
-
-    /// Whether a word at `wordsSinceIdentification` (0-based count of
-    /// already-committed words since the position was last freshly
-    /// established) should be scored at all.
-    static func shouldScore(wordsSinceIdentification: Int) -> Bool {
-        wordsSinceIdentification >= verificationLeniencyWordCount
-    }
-
     enum StepKind: Equatable {
         case match
         case substitute

@@ -26,8 +26,21 @@ nonisolated final class QuranTranscriber {
         whisper_free(context)
     }
 
+    struct Transcription {
+        let text: String
+        /// Per-text-token probability (special tokens excluded) - not used
+        /// to gate anything yet; logged so a logprob gate for tashkeel
+        /// halts can be tuned from real recitations.
+        let tokenProbabilities: [Float]
+        var minTokenProbability: Float? { tokenProbabilities.min() }
+    }
+
     /// Blocking full re-decode of the given samples (16 kHz mono). Call off the main thread.
     func transcribe(samples: [Float]) -> String {
+        transcribeDetailed(samples: samples).text
+    }
+
+    func transcribeDetailed(samples: [Float]) -> Transcription {
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         params.print_progress = false
         params.print_realtime = false
@@ -54,14 +67,19 @@ nonisolated final class QuranTranscriber {
                 whisper_full(context, params, buf.baseAddress, Int32(buf.count))
             }
         }
-        guard status == 0 else { return "" }
+        guard status == 0 else { return Transcription(text: "", tokenProbabilities: []) }
 
         var text = ""
+        var probabilities: [Float] = []
+        let eot = whisper_token_eot(context)
         for i in 0..<whisper_full_n_segments(context) {
             if let c = whisper_full_get_segment_text(context, i) {
                 text += String(cString: c)
             }
+            for t in 0..<whisper_full_n_tokens(context, i) where whisper_full_get_token_id(context, i, t) < eot {
+                probabilities.append(whisper_full_get_token_p(context, i, t))
+            }
         }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Transcription(text: text.trimmingCharacters(in: .whitespacesAndNewlines), tokenProbabilities: probabilities)
     }
 }

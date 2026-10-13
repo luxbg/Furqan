@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var recitationBar = RecitationBarState()
     @State private var recitationSession: RecitationSession?
     @State private var recitationProgress = RecitationProgress()
+    @State private var showRecitationDebug = false
     /// Opacity for the whole spread stack, used only for the cross-fade
     /// transition on a non-adjacent recitation-driven page jump (see
     /// `jumpToPage(_:)`) - the geometric offset system `xOffset(for:)`
@@ -129,9 +130,28 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .background(pageBackground)
+        .overlay(alignment: .topTrailing) {
+            if showRecitationDebug {
+                RecitationDebugPanel(
+                    progress: recitationProgress, rightPage: rightPage,
+                    onPageJump: { jumpToPage($0) }, onClose: { showRecitationDebug = false }
+                )
+                .padding(12)
+            }
+        }
         .overlay(alignment: .bottom) {
             RecitationControlBar(state: recitationBar) {
+                // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
+                // instead of the mic (dev/testing).
+                var audio: AudioSource = MicrophoneCapture()
+                if let spec = ProcessInfo.processInfo.environment["QURAN_REPLAY_AUDIO"] {
+                    let parts = spec.split(separator: ",").map(String.init)
+                    if let file = try? FileAudioSource(url: URL(fileURLWithPath: parts[0]), speed: parts.count > 1 ? Double(parts[1]) ?? 1 : 1) {
+                        audio = file
+                    }
+                }
                 let session = RecitationSession(
+                    audio: audio,
                     currentPages: { rightPage...(rightPage + 1) },
                     barState: recitationBar,
                     onProgress: { recitationProgress.apply($0) },
@@ -259,39 +279,29 @@ struct ContentView: View {
     }
 
     /// Pure function of a page number, so it's correct even for a page
-    /// that isn't currently mounted - whatever page eventually mounts just
-    /// calls this fresh, no separate "apply state to newly-mounted page"
-    /// step needed.
-    ///
-    /// The active page is checked *before* everything else - even if it
-    /// was already fully passed once (the reciter backtracked to repeat an
-    /// earlier ayah), it must still go through `.masked` so the highlight
-    /// can track the backtrack, not blanket `.unmasked` (which has no
-    /// per-word highlight at all). Every page strictly before the active
-    /// one reveals unconditionally, whether or not it was individually
-    /// recited this session - starting on page 4 reveals pages 1-3 too.
-    /// `highestReachedPage` covers the one remaining case that alone
-    /// doesn't: a page already passed via forward progress, then
-    /// backtracked behind, which is now numerically *after* the active page
-    /// but must still stay revealed rather than reverting to hidden.
+    /// that isn't currently mounted. The active page (frontier word) is
+    /// masked progressively; pages before it are fully recited/revealed
+    /// (masked only to carry the highlight when it's still on the page
+    /// just finished); pages after it are fully hidden.
     private func wordDisplayState(for page: Int)
         -> MushafPageView.WordDisplayState
     {
         guard recitationProgress.isActive else { return .unmasked }
-        if recitationProgress.activePage == page {
-            return .masked(
-                revealedIDs: recitationProgress.revealedWordIDsOnActivePage,
-                highlightedIDs: recitationProgress.highlightedWordIDs
-            )
+        let snapshot = recitationProgress.snapshot
+        guard let active = snapshot.activePage else {
+            return .masked(revealedIDs: [], highlightedIDs: [], errorIDs: [], frontierIDs: [])
         }
-        if let active = recitationProgress.activePage, page < active {
-            return .unmasked
+        if page > active {
+            return .masked(revealedIDs: [], highlightedIDs: [], errorIDs: [], frontierIDs: [])
         }
-        if let highest = recitationProgress.highestReachedPage, page <= highest
-        {
-            return .unmasked
-        }
-        return .masked(revealedIDs: [], highlightedIDs: [])
+        let onHighlightPage = snapshot.highlightPage == page
+        if page < active, !onHighlightPage { return .unmasked }
+        return .masked(
+            revealedIDs: snapshot.revealedIDsByPage[page] ?? [],
+            highlightedIDs: onHighlightPage ? snapshot.highlightedWordIDs : [],
+            errorIDs: page == active ? snapshot.errorWordIDs : [],
+            frontierIDs: page == active ? snapshot.frontierWordIDs : []
+        )
     }
 
     /// Follows the reciter to whichever page they're currently on. Reuses
@@ -425,6 +435,10 @@ struct ContentView: View {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+        if event.keyCode == 2, event.modifierFlags.contains([.command, .option]) {  // ⌥⌘D
+            showRecitationDebug.toggle()
+            return nil
+        }
         switch event.keyCode {
         case 123:  // left arrow -> forward in reading order (right-to-left)
             if adjacentRightPage(after: rightPage) != nil {

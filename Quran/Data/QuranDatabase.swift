@@ -35,6 +35,8 @@ struct Ayah {
 /// event.
 struct FlatWord {
     let ayahIndex: Int
+    let surah: Int
+    let ayahNumber: Int
     let wordIndexInAyah: Int
     let skeleton: String
     let groundTruth: String
@@ -64,6 +66,10 @@ nonisolated final class QuranDatabase {
     /// page - lets `RecitationProgressTracker` reveal "every ayah on this
     /// page up to the current one" without scanning all of `ayahs`.
     let ayahIndicesByPage: [Int: [Int]]
+    /// Flat-word indices whose glyph is drawn on each page (by per-word
+    /// `WordSlot.page`, so an ayah spanning a page break contributes to
+    /// both), ascending.
+    let flatIndicesByPage: [Int: [Int]]
 
     init() {
         var db: OpaquePointer?
@@ -130,7 +136,7 @@ nonisolated final class QuranDatabase {
             flatStart.append(flat.count)
             for wordIndex in 0..<ayah.groundTruthWords.count {
                 flat.append(FlatWord(
-                    ayahIndex: ayahIndex, wordIndexInAyah: wordIndex,
+                    ayahIndex: ayahIndex, surah: ayah.surah, ayahNumber: ayah.ayahNumber, wordIndexInAyah: wordIndex,
                     skeleton: ayah.groundTruthSkeletonWords[wordIndex],
                     groundTruth: ayah.groundTruthWords[wordIndex],
                     groundTruthAlt: ayah.groundTruthWordsAlt[wordIndex]
@@ -155,10 +161,10 @@ nonisolated final class QuranDatabase {
         // handles the small remaining set of words the mushaf rasm fuses
         // that Tanzil's plain script spells separately, e.g. a vocative "يا"
         // prefix).
-        struct RawSlot { let ids: [String]; let markers: [String]; let imlaei: String }
+        struct RawSlot { let ids: [String]; let markers: [String]; let imlaei: String; let page: Int }
         var rawSlotsByAyahID: [Int: [RawSlot]] = [:]
         let wordsSQL = """
-            SELECT surah, ayah_number, word_type, is_waw_alatf, svg_element_id, text_imlaei
+            SELECT surah, ayah_number, word_type, is_waw_alatf, svg_element_id, text_imlaei, page
             FROM words ORDER BY surah, ayah_number, word_index
             """
         var wordsStatement: OpaquePointer?
@@ -170,7 +176,7 @@ nonisolated final class QuranDatabase {
         var currentAyahID: Int?
         var currentSlots: [RawSlot] = []
         var pendingMarkerIDs: [String] = []
-        var pendingWaw: (ids: [String], imlaei: String)?
+        var pendingWaw: (ids: [String], imlaei: String, page: Int)?
 
         func flushCurrentAyah() {
             guard let ayahID = currentAyahID else { return }
@@ -178,7 +184,7 @@ nonisolated final class QuranDatabase {
                 // A dangling waw-alatf with no following word (shouldn't
                 // occur in practice) still gets its own slot rather than
                 // being silently dropped.
-                currentSlots.append(RawSlot(ids: waw.ids, markers: [], imlaei: waw.imlaei))
+                currentSlots.append(RawSlot(ids: waw.ids, markers: [], imlaei: waw.imlaei, page: waw.page))
                 pendingWaw = nil
             }
             // Any markers still pending (an ayah with no real words at all,
@@ -189,7 +195,8 @@ nonisolated final class QuranDatabase {
                 currentSlots[last] = RawSlot(
                     ids: currentSlots[last].ids,
                     markers: currentSlots[last].markers + pendingMarkerIDs,
-                    imlaei: currentSlots[last].imlaei
+                    imlaei: currentSlots[last].imlaei,
+                    page: currentSlots[last].page
                 )
                 pendingMarkerIDs = []
             }
@@ -204,6 +211,7 @@ nonisolated final class QuranDatabase {
             let isWawAlatf = sqlite3_column_int(wordsStatement, 3) != 0
             let svgElementId = String(cString: sqlite3_column_text(wordsStatement, 4))
             let textImlaei = String(cString: sqlite3_column_text(wordsStatement, 5))
+            let wordPage = Int(sqlite3_column_int(wordsStatement, 6))
             let ayahID = surah * 1000 + ayahNumber
 
             if ayahID != currentAyahID {
@@ -214,14 +222,14 @@ nonisolated final class QuranDatabase {
             }
 
             if wordType == "word", isWawAlatf {
-                pendingWaw = (ids: [svgElementId], imlaei: textImlaei)
+                pendingWaw = (ids: [svgElementId], imlaei: textImlaei, page: wordPage)
             } else if wordType == "word" {
                 // Markers seen before this word (e.g. a leading juz-star)
                 // attach to it rather than being dropped; a pending
                 // waw-alatf becomes part of this same slot.
                 let ids = (pendingWaw?.ids ?? []) + [svgElementId]
                 let imlaei = (pendingWaw?.imlaei ?? "") + textImlaei
-                currentSlots.append(RawSlot(ids: ids, markers: pendingMarkerIDs, imlaei: imlaei))
+                currentSlots.append(RawSlot(ids: ids, markers: pendingMarkerIDs, imlaei: imlaei, page: pendingWaw?.page ?? wordPage))
                 pendingMarkerIDs = []
                 pendingWaw = nil
             } else if !currentSlots.isEmpty {
@@ -229,7 +237,8 @@ nonisolated final class QuranDatabase {
                 currentSlots[last] = RawSlot(
                     ids: currentSlots[last].ids,
                     markers: currentSlots[last].markers + [svgElementId],
-                    imlaei: currentSlots[last].imlaei
+                    imlaei: currentSlots[last].imlaei,
+                    page: currentSlots[last].page
                 )
             } else {
                 pendingMarkerIDs.append(svgElementId)
@@ -256,8 +265,10 @@ nonisolated final class QuranDatabase {
                 resolvedMapping = proportionalWordSlotMapping(svgCount: raw.count, tanzilCount: tanzilSkeletons.count)
             }
             let slots = resolvedMapping.map { svgIndex -> WordSlot in
-                guard raw.indices.contains(svgIndex) else { return WordSlot(svgElementIds: [], markerSvgElementIds: []) }
-                return WordSlot(svgElementIds: raw[svgIndex].ids, markerSvgElementIds: raw[svgIndex].markers)
+                guard raw.indices.contains(svgIndex) else {
+                    return WordSlot(svgElementIds: [], markerSvgElementIds: [], page: ayah.startPage)
+                }
+                return WordSlot(svgElementIds: raw[svgIndex].ids, markerSvgElementIds: raw[svgIndex].markers, page: raw[svgIndex].page)
             }
             builtWordMaps.append(AyahWordMap(page: ayah.startPage, slots: slots))
         }
@@ -269,6 +280,20 @@ nonisolated final class QuranDatabase {
             byPage[ayah.startPage, default: []].append(ayahIndex)
         }
         ayahIndicesByPage = byPage
+
+        var flatByPage: [Int: [Int]] = [:]
+        for (ayahIndex, map) in builtWordMaps.enumerated() {
+            for (wordIndex, slot) in map.slots.enumerated() {
+                flatByPage[slot.page, default: []].append(flatStart[ayahIndex] + wordIndex)
+            }
+        }
+        flatIndicesByPage = flatByPage
+    }
+
+    /// SVG slot for the flat word at `flatIndex`.
+    func slot(atFlatIndex flatIndex: Int) -> WordSlot {
+        let word = flatWords[flatIndex]
+        return wordMaps[word.ayahIndex].slots[word.wordIndexInAyah]
     }
 
     /// The flat-word index of the first word of the earliest ayah whose

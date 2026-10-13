@@ -451,13 +451,4 @@ final class AyahAlignerTests: XCTestCase {
         XCTAssertEqual(stillProvisional.wordsRemaining, 3)
         XCTAssertFalse(stillProvisional.shouldReopen)
     }
-
-    // MARK: - Verification leniency
-
-    func testPositionBasedLeniencyThreshold() {
-        XCTAssertFalse(AyahAligner.shouldScore(wordsSinceIdentification: 0))
-        XCTAssertFalse(AyahAligner.shouldScore(wordsSinceIdentification: 1))
-        XCTAssertTrue(AyahAligner.shouldScore(wordsSinceIdentification: 2))
-        XCTAssertTrue(AyahAligner.shouldScore(wordsSinceIdentification: 5))
-    }
 }

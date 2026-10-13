@@ -1,1 +1,2 @@
 Quran/Resources/ggml-model-q4_0.bin filter=lfs diff=lfs merge=lfs -text
+QuranTests/Fixtures/audio/** filter=lfs diff=lfs merge=lfs -text

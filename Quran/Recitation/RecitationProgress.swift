@@ -9,32 +9,22 @@ import Observation
 /// control bar.
 @Observable
 final class RecitationProgress {
-    private(set) var highestReachedPage: Int?
-    private(set) var activePage: Int?
-    private(set) var revealedWordIDsOnActivePage: Set<String> = []
-    private(set) var highlightedWordIDs: Set<String> = []
+    private(set) var snapshot = RecitationProgressSnapshot.empty
     private(set) var isActive = false
+
+    var activePage: Int? { snapshot.activePage }
 
     func beginSession() {
         isActive = true
-        highestReachedPage = nil
-        activePage = nil
-        revealedWordIDsOnActivePage = []
-        highlightedWordIDs = []
+        snapshot = .empty
     }
 
     func endSession() {
         isActive = false
-        highestReachedPage = nil
-        activePage = nil
-        revealedWordIDsOnActivePage = []
-        highlightedWordIDs = []
+        snapshot = .empty
     }
 
     func apply(_ snapshot: RecitationProgressSnapshot) {
-        highestReachedPage = snapshot.highestReachedPage
-        activePage = snapshot.activePage
-        revealedWordIDsOnActivePage = snapshot.revealedWordIDsOnActivePage
-        highlightedWordIDs = snapshot.highlightedWordIDs
+        self.snapshot = snapshot
     }
 }

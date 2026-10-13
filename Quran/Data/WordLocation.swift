@@ -11,6 +11,10 @@ struct WordSlot {
     /// Waqf/juz-star/sajda-mehrab marker ids bucketed with this slot -
     /// revealed together with it, never independently highlighted.
     let markerSvgElementIds: [String]
+    /// Mushaf page this word's glyph is drawn on (an ayah can span a page
+    /// break, so this can differ from the ayah's `startPage`). SVG element
+    /// ids are only unique per page.
+    let page: Int
 }
 
 struct AyahWordMap {

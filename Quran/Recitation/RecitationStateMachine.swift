@@ -1,0 +1,306 @@
+import Foundation
+
+/// One word of the live hypothesis: skeleton (L0, for locating) and
+/// tashkeel-normalized (L1, for strict compare) forms.
+struct ObservedWord: Equatable {
+    let skeleton: String
+    let tashkeel: String
+}
+
+enum HaltReason: Equatable {
+    /// A near-miss of the expected word was recited instead of it.
+    case wrongWord
+    /// A word further ahead was recited before the expected one.
+    case skippedWord
+    /// Right word, wrong (or missing) harakah/shadda/sukun.
+    case tashkeel
+}
+
+struct RecitationStrictness {
+    /// Halt on any L1 text diff vs ground truth (either Tanzil variant).
+    /// The one knob to relax when false-halt rate on correct recitation is
+    /// too high - e.g. swap for a token-logprob gate later.
+    var haltOnTashkeel = true
+    /// Max skeleton edit distance for a heard word to count as an attempt
+    /// at the expected word (halts) rather than unrelated speech (ignored).
+    var wrongWordEditDistance = 2
+    /// Consecutive already-recited words that must match for the cursor
+    /// to relocate (backtrack).
+    var relocationMinRun = 2
+    /// Provisional locks reject if this many words arrive with not a
+    /// single word verified since the lock.
+    var provisionalDeadWordLimit = 12
+}
+
+/// Pure strict word-level recitation state - no I/O, no ASR.
+///
+/// Vocabulary (flat-word indices into `QuranDatabase.flatWords`):
+/// - `start` S: first word recited after locking (immutable per lock).
+/// - `frontier` F: next never-recited word. Only ever grows, by exactly one
+///   per verified word recited at `cursor == frontier`.
+/// - `cursor` c ∈ [S, F]: where the reciter currently is. Moves back on a
+///   repeat of already-recited text, never past F.
+/// Recited set R = [S, F) is therefore always contiguous.
+struct RecitationStateMachine {
+    enum Phase: Equatable {
+        case unlocked
+        /// Locked off thin evidence; `remaining` more words must verify.
+        case provisional(remaining: Int)
+        case locked
+    }
+
+    struct Outcome: Equatable {
+        /// Words whose commit advanced the cursor this call.
+        var matchedWords = 0
+        /// Index (into the `words` passed in) of the last word consumed -
+        /// callers anchor their next observed tail on it.
+        var lastConsumedIndex: Int?
+        /// A provisional lock failed verification: caller should unlock
+        /// and exclude the ayah.
+        var rejectProvisional = false
+        /// Every mistake seen at the frontier this call - including ones
+        /// the reciter corrected within the same stable tail, which never
+        /// leave a standing halt.
+        var errors: [FrontierError] = []
+    }
+
+    struct FrontierError: Equatable {
+        let flatIndex: Int
+        let reason: HaltReason
+        /// What was actually heard (tashkeel-normalized) at that point.
+        let heard: String
+    }
+
+    private(set) var phase: Phase = .unlocked
+    private(set) var start = 0
+    private(set) var frontier = 0
+    private(set) var cursor = 0
+    /// Flat index of the most recently matched word (drives highlight).
+    private(set) var lastMatched: Int?
+    private(set) var halt: HaltReason?
+    var strictness = RecitationStrictness()
+
+    private static let basmala = ["بسم", "الله", "الرحمن", "الرحيم"]
+
+    var isLocked: Bool { phase != .unlocked }
+
+    mutating func lock(at flatIndex: Int, provisionalWords: Int = 0) {
+        start = flatIndex
+        frontier = flatIndex
+        cursor = flatIndex
+        lastMatched = nil
+        halt = nil
+        phase = provisionalWords > 0 ? .provisional(remaining: provisionalWords) : .locked
+    }
+
+    mutating func unlock() {
+        phase = .unlocked
+        halt = nil
+        lastMatched = nil
+    }
+
+    /// Feeds `words` (the stable observed tail since the anchor, in
+    /// order). Idempotent over repeated ticks: the same words re-fed after
+    /// a commit only re-find the already-committed prefix as unrelated /
+    /// backtrack-free no-ops because callers re-anchor past consumed words.
+    /// `pauseAfterLast`: trailing silence follows the final word, so a
+    /// waqf (pause) form of it is acceptable.
+    ///
+    /// `lastWordSettled`: false while the final word may still be being
+    /// spoken (decode truncates it mid-word) - it can commit if it already
+    /// matches, but is never judged an error until a later decode.
+    mutating func process(
+        words: [ObservedWord], pauseAfterLast: Bool, lastWordSettled: Bool = true, flat: [FlatWord]
+    ) -> Outcome {
+        var outcome = Outcome()
+        guard isLocked, !flat.isEmpty else { return outcome }
+
+        var i = 0
+        var pending: HaltReason?
+        var standing = halt
+        let frontierAtEntry = frontier
+
+        while i < words.count, cursor < flat.count {
+            if let skip = basmalaLength(words, at: i, flat: flat) {
+                i += skip
+                outcome.lastConsumedIndex = i - 1
+                continue
+            }
+
+            if let m = matchL0(words, at: i, cursor: cursor, flat: flat) {
+                let atPause = pauseAfterLast && i + m.observed == words.count
+                if cursor == frontier, strictness.haltOnTashkeel, !m.loose,
+                   !tashkeelAcceptable(words, at: i, observed: m.observed, expected: m.expected, flat: flat, atPause: atPause) {
+                    if !lastWordSettled, i + m.observed == words.count { break }
+                    pending = .tashkeel
+                    outcome.errors.append(FrontierError(flatIndex: cursor, reason: .tashkeel, heard: words[i..<(i + m.observed)].map(\.tashkeel).joined()))
+                    i += m.observed
+                    continue
+                }
+                lastMatched = cursor + m.expected - 1
+                cursor += m.expected
+                if cursor > frontier {
+                    outcome.matchedWords += cursor - frontier
+                    standing = nil
+                    frontier = cursor
+                }
+                i += m.observed
+                outcome.lastConsumedIndex = i - 1
+                pending = nil
+                continue
+            }
+
+            if let target = relocationTarget(words, at: i, flat: flat), target != cursor {
+                cursor = target
+                pending = nil
+                continue
+            }
+
+            if !lastWordSettled, i == words.count - 1 { break }
+            if cursor == frontier, pending == nil, standing == nil, let reason = classifyMismatch(words[i], cursor: cursor, flat: flat) {
+                pending = reason
+                outcome.errors.append(FrontierError(flatIndex: cursor, reason: reason, heard: words[i].tashkeel))
+            }
+            i += 1
+        }
+
+        // Sticky: a halt only clears when the frontier word is finally
+        // recited correctly (the rolling window can drop the wrong word
+        // from view long before that happens).
+        halt = frontier > frontierAtEntry ? pending : (pending ?? standing)
+
+        // A halt while provisional doesn't reject: a reciter's own mistake
+        // looks the same as a wrong lock, and a wrong lock reveals itself
+        // by *nothing* verifying (dead-word limit) - rejecting on the
+        // first mistake would also exclude the correct ayah.
+        if case .provisional(let remaining) = phase {
+            let left = remaining - (frontier - frontierAtEntry)
+            if left <= 0, halt == nil {
+                phase = .locked
+            } else {
+                phase = .provisional(remaining: max(1, left))
+                if frontier == start, words.count > strictness.provisionalDeadWordLimit {
+                    outcome.rejectProvisional = true
+                }
+            }
+        }
+        return outcome
+    }
+
+    // MARK: - Matching
+
+    /// L0 match of observed words at `i` against the expected word at `c`:
+    /// plain, two observed tokens merged (ASR split one word), or one
+    /// observed token covering two expected words (rasm fuses what Tanzil
+    /// spells separately).
+    private func matchL0(_ words: [ObservedWord], at i: Int, cursor c: Int, flat: [FlatWord]) -> (observed: Int, expected: Int, loose: Bool)? {
+        let expected = flat[c].skeleton
+        if words[i].skeleton == expected { return (1, 1, false) }
+        if i + 1 < words.count, words[i].skeleton + words[i + 1].skeleton == expected { return (2, 1, false) }
+        if c + 1 < flat.count, flat[c + 1].ayahIndex == flat[c].ayahIndex,
+           words[i].skeleton == expected + flat[c + 1].skeleton {
+            return (1, 2, false)
+        }
+        if Self.differsOnlyByLongVowelLetter(words[i].skeleton, expected) { return (1, 1, true) }
+        return nil
+    }
+
+    /// Whisper's orthography routinely drops/adds a long-vowel letter
+    /// (ا و ي) of a word it heard correctly ("تنزل" for "تنزيل"). A
+    /// single such letter's difference in a 4+ letter word is the ASR's
+    /// spelling, not a different word - treated as a match without
+    /// tashkeel judgement (the diacritics of a misspelt word are noise).
+    static func differsOnlyByLongVowelLetter(_ heard: String, _ expected: String) -> Bool {
+        let h = Array(heard), e = Array(expected)
+        guard max(h.count, e.count) >= 4, abs(h.count - e.count) == 1 else { return false }
+        let (long, short) = h.count > e.count ? (h, e) : (e, h)
+        for skip in long.indices where ["ا", "و", "ي"].contains(long[skip]) {
+            var candidate = long
+            candidate.remove(at: skip)
+            if candidate == short { return true }
+        }
+        return false
+    }
+
+    private func tashkeelAcceptable(
+        _ words: [ObservedWord], at i: Int, observed: Int, expected: Int, flat: [FlatWord], atPause: Bool
+    ) -> Bool {
+        if expected == 1, MuqattaatFolding.isOpener(flat[cursor]) { return true }
+        let heard = foldTaMarbutaForComparison(words[i..<(i + observed)].map(\.tashkeel).joined())
+        // No diacritics at all = the ASR gave no tashkeel evidence for this
+        // word; that's not a diff, so it can't halt.
+        guard heard.unicodeScalars.contains(where: { (0x064B...0x0652).contains($0.value) }) else { return true }
+        let gt = foldTaMarbutaForComparison(flat[cursor..<(cursor + expected)].map(\.groundTruth).joined())
+        let alt = foldTaMarbutaForComparison(flat[cursor..<(cursor + expected)].map(\.groundTruthAlt).joined())
+        if heard == gt || heard == alt { return true }
+        if atPause {
+            // Pausing on a word is said with sukun regardless of the
+            // written final harakah.
+            let h = Self.stripFinalHaraka(heard)
+            return h == Self.stripFinalHaraka(gt) || h == Self.stripFinalHaraka(alt)
+        }
+        return false
+    }
+
+    static func stripFinalHaraka(_ s: String) -> String {
+        var scalars = Array(s.unicodeScalars)
+        while let last = scalars.last, (0x064B...0x0650).contains(last.value) || last.value == 0x0652 {
+            scalars.removeLast()
+        }
+        return String(String.UnicodeScalarView(scalars))
+    }
+
+    /// Where already-recited text (or F itself) is being repeated from, if
+    /// the next words match a run of ≥ `relocationMinRun` there.
+    private func relocationTarget(_ words: [ObservedWord], at i: Int, flat: [FlatWord]) -> Int? {
+        let upper = min(frontier, flat.count - 1)
+        guard start <= upper else { return nil }
+        var best: (run: Int, index: Int)?
+        for m in start...upper where flat[m].skeleton == words[i].skeleton {
+            var run = 1
+            while i + run < words.count, m + run < flat.count, words[i + run].skeleton == flat[m + run].skeleton { run += 1 }
+            if run >= strictness.relocationMinRun, run >= (best?.run ?? 0) { best = (run, m) }
+        }
+        return best?.index
+    }
+
+    /// At the frontier, a word that isn't the expected one: an attempt at
+    /// it (near-miss), a later word (skip), or unrelated speech (nil).
+    private func classifyMismatch(_ word: ObservedWord, cursor c: Int, flat: [FlatWord]) -> HaltReason? {
+        for ahead in 1...3 where c + ahead < flat.count && flat[c + ahead].skeleton == word.skeleton {
+            return .skippedWord
+        }
+        let expected = flat[c].skeleton
+        let limit = min(strictness.wrongWordEditDistance, max(1, expected.count / 3))
+        if Self.editDistance(word.skeleton, expected) <= limit { return .wrongWord }
+        return nil
+    }
+
+    private func basmalaLength(_ words: [ObservedWord], at i: Int, flat: [FlatWord]) -> Int? {
+        let e = flat[cursor]
+        guard e.wordIndexInAyah == 0, e.ayahNumber == 1, e.surah != 1, e.surah != 9 else { return nil }
+        var n = 0
+        while n < Self.basmala.count, i + n < words.count, words[i + n].skeleton == Self.basmala[n] { n += 1 }
+        guard n >= 2 else { return nil }
+        // ASR spells later basmala words variably ("الرحمان"): swallow
+        // near-misses too.
+        while n < Self.basmala.count, i + n < words.count,
+              Self.editDistance(words[i + n].skeleton, Self.basmala[n]) <= 2 { n += 1 }
+        return n
+    }
+
+    static func editDistance(_ a: String, _ b: String) -> Int {
+        let x = Array(a), y = Array(b)
+        if x.isEmpty { return y.count }
+        if y.isEmpty { return x.count }
+        var prev = Array(0...y.count)
+        for i in 1...x.count {
+            var cur = [i] + Array(repeating: 0, count: y.count)
+            for j in 1...y.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1))
+            }
+            prev = cur
+        }
+        return prev[y.count]
+    }
+}

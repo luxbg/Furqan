@@ -25,7 +25,10 @@ struct MushafPageView: NSViewRepresentable {
         /// (not yet reached). `highlightedIDs` (a slot can be more than one
         /// SVG glyph - see `WordSlot.svgElementIds`) are always also
         /// included in `revealedIDs`.
-        case masked(revealedIDs: Set<String>, highlightedIDs: Set<String>)
+        ///
+        /// `errorIDs`: a hidden word the reciter is halted on - stays
+        /// hidden, only its placeholder is tinted.
+        case masked(revealedIDs: Set<String>, highlightedIDs: Set<String>, errorIDs: Set<String>, frontierIDs: Set<String>)
     }
 
     /// The only tunable knob for pages 1-2 - not used by any other page.
@@ -44,10 +47,12 @@ struct MushafPageView: NSViewRepresentable {
         switch state {
         case .unmasked:
             return "__clearWordMask();"
-        case .masked(let revealedIDs, let highlightedIDs):
+        case .masked(let revealedIDs, let highlightedIDs, let errorIDs, let frontierIDs):
             let revealedJSON = jsonLiteral(Array(revealedIDs))
             let highlightedJSON = jsonLiteral(Array(highlightedIDs))
-            return "__applyWordMask(\(revealedJSON), \(highlightedJSON));"
+            let errorJSON = jsonLiteral(Array(errorIDs))
+            let frontierJSON = jsonLiteral(Array(frontierIDs))
+            return "__applyWordMask(\(revealedJSON), \(highlightedJSON), \(errorJSON), \(frontierJSON));"
         }
     }
 
@@ -81,6 +86,7 @@ struct MushafPageView: NSViewRepresentable {
         <!doctype html>
         <html><head><meta charset="utf-8">
         <style>
+        @keyframes __errPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
         .source { position: absolute; visibility: hidden; width: 0; height: 0; }
         .page { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; gap: 2px; }
@@ -193,6 +199,13 @@ struct MushafPageView: NSViewRepresentable {
             }
         }
 
+        // mode: 0 neutral placeholder, 1 error (red pulse), 2 frontier tick.
+        function __styleSegment(seg, mode) {
+            seg.setAttribute('stroke', mode === 1 ? '#D9453B' : '#C7C2B8');
+            seg.setAttribute('stroke-opacity', mode === 1 ? '0.85' : (mode === 2 ? '0.55' : '0.2'));
+            seg.style.animation = mode === 1 ? '__errPulse 1s ease-in-out infinite' : '';
+        }
+
         function __poolSegment(line, index) {
             if (line.pool[index]) return line.pool[index];
             var seg = document.createElementNS('http://www.w3.org/2000/svg', 'line');
@@ -208,8 +221,12 @@ struct MushafPageView: NSViewRepresentable {
             return seg;
         }
 
-        function __applyWordMask(revealedIds, highlightedIds) {
+        function __applyWordMask(revealedIds, highlightedIds, errorIds, frontierIds) {
             __initWordGeometry();
+            var errorSet = {};
+            for (var e = 0; e < (errorIds || []).length; e++) { errorSet[errorIds[e]] = true; }
+            var frontierSet = {};
+            for (var f = 0; f < (frontierIds || []).length; f++) { frontierSet[frontierIds[f]] = true; }
             var revealedSet = {};
             for (var i = 0; i < revealedIds.length; i++) { revealedSet[revealedIds[i]] = true; }
             var highlightedSet = {};
@@ -229,29 +246,40 @@ struct MushafPageView: NSViewRepresentable {
                 var n = line.items.length;
                 var used = 0;
                 var runStart = null, runEnd = null;
+                function flushRun() {
+                    if (runStart === null) return;
+                    var seg = __poolSegment(line, used++);
+                    __styleSegment(seg, 0);
+                    seg.setAttribute('x1', runStart);
+                    seg.setAttribute('x2', runEnd);
+                    seg.style.visibility = 'visible';
+                    runStart = null;
+                }
                 for (var k = 0; k < n; k++) {
                     var item = line.items[k];
                     if (item.kind === 'word' && isHidden(item.id)) {
-                        if (runStart === null) {
-                            runStart = (k === 0 && item.x - __columnLeft < edgeSnapTolerance)
-                                ? __columnLeft : item.x;
-                        }
-                        runEnd = (k === n - 1 && __columnRight - item.right < edgeSnapTolerance)
+                        var x1 = (k === 0 && item.x - __columnLeft < edgeSnapTolerance)
+                            ? __columnLeft : item.x;
+                        var x2 = (k === n - 1 && __columnRight - item.right < edgeSnapTolerance)
                             ? __columnRight : item.right;
-                    } else if (runStart !== null) {
-                        var seg = __poolSegment(line, used++);
-                        seg.setAttribute('x1', runStart);
-                        seg.setAttribute('x2', runEnd);
-                        seg.style.visibility = 'visible';
-                        runStart = null;
+                        if (errorSet[item.id] || frontierSet[item.id]) {
+                            // Halted word: its own red segment, separate from
+                            // the neutral run so only it is tinted.
+                            flushRun();
+                            var eseg = __poolSegment(line, used++);
+                            __styleSegment(eseg, errorSet[item.id] ? 1 : 2);
+                            eseg.setAttribute('x1', x1);
+                            eseg.setAttribute('x2', x2);
+                            eseg.style.visibility = 'visible';
+                        } else {
+                            if (runStart === null) runStart = x1;
+                            runEnd = x2;
+                        }
+                    } else {
+                        flushRun();
                     }
                 }
-                if (runStart !== null) {
-                    var lastSeg = __poolSegment(line, used++);
-                    lastSeg.setAttribute('x1', runStart);
-                    lastSeg.setAttribute('x2', runEnd);
-                    lastSeg.style.visibility = 'visible';
-                }
+                flushRun();
                 for (var p = used; p < line.pool.length; p++) {
                     line.pool[p].style.visibility = 'hidden';
                 }
