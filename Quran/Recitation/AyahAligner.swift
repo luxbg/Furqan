@@ -416,7 +416,8 @@ enum AyahAligner {
     /// nothing and simply retries next tick.
     static func advance(
         observed: [String], observedTashkeel: [String], confirmedPosition: Int, floor: Int, database: QuranDatabase,
-        forwardWindow: Int = defaultForwardWindow, backtrackPages: Int = defaultBacktrackPages
+        forwardWindow: Int = defaultForwardWindow, backtrackPages: Int = defaultBacktrackPages,
+        holdback: Int = 0
     ) -> AdvanceResult {
         guard !observed.isEmpty, !database.flatWords.isEmpty else {
             return AdvanceResult(outcome: .frozen, newPosition: confirmedPosition, commitSteps: [])
@@ -427,7 +428,7 @@ enum AyahAligner {
         if forwardEnd > confirmedPosition {
             let window = flat[confirmedPosition..<forwardEnd].map(\.skeleton)
             if let alignment = align(observed: observed, candidate: window, freeLeadingCandidate: false) {
-                return buildResult(.forward, alignment: alignment, base: confirmedPosition, observed: observed, observedTashkeel: observedTashkeel, flat: flat)
+                return buildResult(.forward, alignment: alignment, base: confirmedPosition, observed: observed, observedTashkeel: observedTashkeel, flat: flat, holdback: holdback)
             }
         }
 
@@ -441,7 +442,7 @@ enum AyahAligner {
                 // Never resolve a *forward* skip via this tier - only
                 // genuine backtracks (see the doc comment above).
                 if newStart < confirmedPosition {
-                    return buildResult(.backtrack, alignment: alignment, base: backtrackStart, observed: observed, observedTashkeel: observedTashkeel, flat: flat)
+                    return buildResult(.backtrack, alignment: alignment, base: backtrackStart, observed: observed, observedTashkeel: observedTashkeel, flat: flat, holdback: holdback)
                 }
             }
         }
@@ -476,7 +477,8 @@ enum AyahAligner {
     }
 
     private static func buildResult(
-        _ outcome: AdvanceOutcome, alignment: Alignment, base: Int, observed: [String], observedTashkeel: [String], flat: [FlatWord]
+        _ outcome: AdvanceOutcome, alignment: Alignment, base: Int, observed: [String], observedTashkeel: [String], flat: [FlatWord],
+        holdback: Int
     ) -> AdvanceResult {
         var commit: [(flatIndex: Int, step: Step, tashkeelOK: Bool?)] = []
         var nextCandidateIndex = alignment.candidateStart
@@ -492,6 +494,12 @@ enum AyahAligner {
                 } else {
                     tashkeelOK = false
                 }
+            }
+            // The newest `holdback` observed words are still unstable (cut
+            // mid-word at the window edge / still being spoken) and the next
+            // re-decode may revise them - never commit those, even matches.
+            if holdback > 0, let oi = step.observedIndex, oi >= observed.count - holdback {
+                break
             }
             let needsGrace = step.kind != .match || tashkeelOK == false
             if needsGrace, steps.count - 1 - index < finalizeGrace {

@@ -4,4 +4,5 @@ build/
 xcuserdata/
 *.xcuserstate
 scripts/.qul_cache/
-*.onnx
+vendor/whisper/lib/
+*.bin

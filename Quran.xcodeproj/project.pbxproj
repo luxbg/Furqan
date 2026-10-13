@@ -9,7 +9,6 @@
 /* Begin PBXBuildFile section */
 		0B6E0AEA9106B98E93895247 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 044592F2C4724E64AEDCEFD7 /* WebKit.framework */; };
 		5B01A9E66EB045439D27B7C5 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3FF94B0BF01D49A69DBE31AC /* XCTest.framework */; };
-		A1B2C3D4E5F607182934B560 /* sherpa-onnx in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F60718293A4B5F /* sherpa-onnx */; };
 		A1B2C3D4E5F60718293A4B5C /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* libsqlite3.tbd */; };
 /* End PBXBuildFile section */
 
@@ -64,7 +63,6 @@
 			files = (
 				0B6E0AEA9106B98E93895247 /* WebKit.framework in Frameworks */,
 				A1B2C3D4E5F60718293A4B5C /* libsqlite3.tbd in Frameworks */,
-				A1B2C3D4E5F607182934B560 /* sherpa-onnx in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -132,7 +130,6 @@
 				5CC47932920B2B785FACF676 /* Sources */,
 				91C5D58BA2273F7AD616C962 /* Frameworks */,
 				DB2BAFE1170DF20D9614984B /* Resources */,
-				A1B2C3D4E5F607182934B561 /* ShellScript */,
 			);
 			buildRules = (
 			);
@@ -144,7 +141,6 @@
 			);
 			name = Quran;
 			packageProductDependencies = (
-				A1B2C3D4E5F60718293A4B5F /* sherpa-onnx */,
 			);
 			productName = Quran;
 			productReference = B4010BF5733C9D64AE98655C /* Quran.app */;
@@ -178,9 +174,6 @@
 			);
 			mainGroup = AB58976CF2FE30D913BD3B40;
 			minimizedProjectReferenceProxies = 1;
-			packageReferences = (
-				A1B2C3D4E5F60718293A4B5E /* XCRemoteSwiftPackageReference "sherpa-onnx" */,
-			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AAEBFFF585ADAB356CA12463 /* Products */;
 			projectDirPath = "";
@@ -208,24 +201,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		A1B2C3D4E5F607182934B561 /* ShellScript */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-				"$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)",
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "set -e\n# sherpa-onnx's SPM binary xcframeworks (onnxruntime, SherpaOnnxC) ship\n# with a malformed versioned-bundle layout: Versions/Current and\n# top-level items (Headers, Resources, the binary itself) land as real,\n# duplicated files/dirs instead of symlinks into Versions/A, because the\n# upstream zip didn't preserve symlinks. Left as-is, every copy Xcode\n# makes carries the same brokenness into Contents/Frameworks, and the\n# final app-level codesign fails with \"code object is not signed at\n# all\" / \"bundle format is ambiguous\".\n#\n# Fixed at the ROOT: repair the SPM-resolved source artifacts themselves\n# (under DerivedData's SourcePackages/artifacts), not just the copies in\n# Contents/Frameworks. Once the source is correctly symlinked, every\n# copy Xcode makes from it afterward - regardless of exactly when or how\n# many times, including test-hosting's extra embed step for QuranTests\n# - is correct by construction. Repairing only the destination after the\n# fact (an earlier version of this script) raced against Xcode's own\n# embed step and could get silently undone by a later re-embed.\nrepair_framework() {\n  fw=\"$1\"\n  [ -d \"$fw/Versions/A\" ] || return 0\n  if [ ! -L \"$fw/Versions/Current\" ]; then\n    rm -rf \"$fw/Versions/Current\"\n    ln -s A \"$fw/Versions/Current\"\n  fi\n  for item in \"$fw\"/Versions/A/*; do\n    name=$(basename \"$item\")\n    if [ -e \"$fw/$name\" ] && [ ! -L \"$fw/$name\" ]; then\n      rm -rf \"$fw/$name\"\n      ln -s \"Versions/Current/$name\" \"$fw/$name\"\n    fi\n  done\n  codesign --force --sign - \"$fw\" 2>/dev/null || true\n}\n\nDERIVED_DATA_ROOT=\"$(cd \"$BUILD_ROOT/../..\" && pwd)\"\nif [ -d \"$DERIVED_DATA_ROOT/SourcePackages/artifacts\" ]; then\n  find \"$DERIVED_DATA_ROOT/SourcePackages/artifacts\" -iname \"*.framework\" -type d 2>/dev/null | while IFS= read -r fw; do\n    repair_framework \"$fw\"\n  done\nfi\n\nFRAMEWORKS=\"${CODESIGNING_FOLDER_PATH}/Contents/Frameworks\"\nif [ -d \"$FRAMEWORKS\" ]; then\n  for fw in \"$FRAMEWORKS\"/*.framework; do\n    [ -d \"$fw\" ] && repair_framework \"$fw\"\n  done\nfi\n";
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		5CC47932920B2B785FACF676 /* Sources */ = {
@@ -265,6 +240,8 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/vendor/whisper/include";
 				PRODUCT_BUNDLE_IDENTIFIER = com.luxbug.QuranTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -291,6 +268,18 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
+				OTHER_LDFLAGS = (
+					"-lwhisper-all",
+					"-lc++",
+					"-framework",
+					Accelerate,
+					"-framework",
+					Metal,
+					"-framework",
+					MetalKit,
+				);
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/vendor/whisper/include";
 				PRODUCT_BUNDLE_IDENTIFIER = com.luxbug.Quran;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -349,6 +338,18 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
+				OTHER_LDFLAGS = (
+					"-lwhisper-all",
+					"-lc++",
+					"-framework",
+					Accelerate,
+					"-framework",
+					Metal,
+					"-framework",
+					MetalKit,
+				);
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/vendor/whisper/include";
 				PRODUCT_BUNDLE_IDENTIFIER = com.luxbug.Quran;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -370,6 +371,8 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/vendor/whisper/include";
 				PRODUCT_BUNDLE_IDENTIFIER = com.luxbug.QuranTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -434,24 +437,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		A1B2C3D4E5F60718293A4B5E /* XCRemoteSwiftPackageReference "sherpa-onnx" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/k2-fsa/sherpa-onnx";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.13.5;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		A1B2C3D4E5F60718293A4B5F /* sherpa-onnx */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = A1B2C3D4E5F60718293A4B5E /* XCRemoteSwiftPackageReference "sherpa-onnx" */;
-			productName = "sherpa-onnx";
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 28699FADDFCAB9A94B659998 /* Project object */;
 }

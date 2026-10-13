@@ -12,6 +12,8 @@ nonisolated final class MicrophoneCapture {
 
     private let queue = DispatchQueue(label: "MicrophoneCapture.buffer")
     private var buffer: [Float] = []
+    /// Samples ever appended since `start` (monotonic; buffer is capped).
+    private var totalAppended = 0
 
     /// Must request/confirm mic authorization *before* touching
     /// `engine.inputNode` - reading its format (let alone installing a tap
@@ -58,12 +60,12 @@ nonisolated final class MicrophoneCapture {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         converter = nil
-        queue.sync { buffer.removeAll() }
+        queue.sync { buffer.removeAll(); totalAppended = 0 }
     }
 
     /// Snapshot of the current rolling window, oldest sample first.
-    func snapshot() -> [Float] {
-        queue.sync { buffer }
+    func snapshot() -> (samples: [Float], totalAppended: Int) {
+        queue.sync { (buffer, totalAppended) }
     }
 
     private func consume(_ pcmBuffer: AVAudioPCMBuffer, inputFormat: AVAudioFormat) {
@@ -87,6 +89,7 @@ nonisolated final class MicrophoneCapture {
         let samples = Array(UnsafeBufferPointer(start: channelData[0], count: Int(outBuffer.frameLength)))
         queue.sync {
             buffer.append(contentsOf: samples)
+            totalAppended += samples.count
             if buffer.count > maxSamples {
                 buffer.removeFirst(buffer.count - maxSamples)
             }

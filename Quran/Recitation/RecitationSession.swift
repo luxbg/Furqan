@@ -30,6 +30,11 @@ nonisolated final class RecitationSession {
     private var confirmedPosition: Int?
     private var floor = 0
     private var wasPaused = false
+    /// Set by `tick` when it ran a decode; the loop only idles-sleeps otherwise.
+    private var didDecode = false
+    /// Total samples the mic had at the last decode - skip re-decoding until
+    /// enough new audio has arrived to matter.
+    private var lastDecodedTotal = 0
     private var lastTranscript = ""
     /// Skeleton form of the last few committed observed words - the anchor
     /// `AyahAligner.observedTail` searches for to find "new since last
@@ -75,6 +80,7 @@ nonisolated final class RecitationSession {
         confirmedPosition = nil
         floor = 0
         wasPaused = false
+        lastDecodedTotal = 0
         lastTranscript = ""
         anchorWords = []
         wordsSinceIdentification = 0
@@ -97,8 +103,12 @@ nonisolated final class RecitationSession {
             let database = QuranDatabase()
             let transcriber = QuranTranscriber()
             while !Task.isCancelled {
+                // Decode-bound: no fixed sleep - a new decode starts as
+                // soon as the last one finishes (tick idles itself when no
+                // new audio has arrived).
+                didDecode = false
                 await tick(database: database, transcriber: transcriber)
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                if !didDecode { try? await Task.sleep(nanoseconds: 50_000_000) }
             }
         }
     }
@@ -119,6 +129,7 @@ nonisolated final class RecitationSession {
         }
         if !isPaused, wasPaused {
             wasPaused = false
+            lastDecodedTotal = 0
             confirmedPosition = nil
             lastTranscript = ""
             anchorWords = []
@@ -143,8 +154,21 @@ nonisolated final class RecitationSession {
         }
         guard !isPaused else { return }
 
-        let samples = mic.snapshot()
-        guard !samples.isEmpty else { return }
+        let (allSamples, total) = mic.snapshot()
+        guard !allSamples.isEmpty else { return }
+        // ~0.25s of new audio before another decode is worth it.
+        guard total - lastDecodedTotal >= 4_000 else { return }
+        lastDecodedTotal = total
+        // Whisper hallucinates on silence/noise - don't decode unless there
+        // was speech energy in roughly the last second (the trailing ~1s
+        // lets the final word of an utterance still get its closing decode).
+        guard Self.hasRecentSpeech(allSamples) else { return }
+        // Short window = fast encode/decode. Cold start needs more words to
+        // identify the ayah; once tracking, only the recent tail matters
+        // (`observedTail` re-anchors on committed words).
+        let windowSeconds = confirmedPosition == nil ? 14 : 8
+        let samples = Array(allSamples.suffix(16_000 * windowSeconds))
+        didDecode = true
 
         // Always trust the fresh re-decode directly - unlike a growing or
         // per-ayah-flushed buffer, this is a *rolling* 30s window, so the
@@ -194,8 +218,13 @@ nonisolated final class RecitationSession {
         guard !observed.isEmpty else { return }
         let observedTashkeel = Array(tashkeelWords.suffix(observed.count))
 
+        // Hold back the still-unstable trailing word(s) while speech is
+        // ongoing; flush them once the reciter has paused (trailing silence
+        // means the final decode of that utterance is stable).
+        let holdback = Self.hasTrailingSilence(allSamples) ? 0 : Self.trailingWordHoldback
         let result = AyahAligner.advance(
-            observed: observed, observedTashkeel: observedTashkeel, confirmedPosition: position, floor: floor, database: database
+            observed: observed, observedTashkeel: observedTashkeel, confirmedPosition: position, floor: floor, database: database,
+            holdback: holdback
         )
 
         let provisional = AyahAligner.provisionalUpdate(
@@ -234,6 +263,39 @@ nonisolated final class RecitationSession {
 
         confirmedPosition = result.newPosition
         commit(result.commitSteps, observed: observed, observedTashkeel: observedTashkeel, database: database)
+    }
+
+    /// Trailing observed words withheld from commit while speech continues.
+    private static let trailingWordHoldback = 1
+
+    /// True when the newest ~0.4s is below the speech threshold.
+    private static func hasTrailingSilence(_ samples: [Float]) -> Bool {
+        guard let (rms, threshold) = frameEnergies(samples), rms.count >= 4 else { return false }
+        return !rms.prefix(4).contains { $0 > threshold }
+    }
+
+    /// Per-100ms RMS (newest first) of the last 8s plus the speech threshold.
+    private static func frameEnergies(_ samples: [Float]) -> (rms: [Float], threshold: Float)? {
+        let frame = 1_600
+        let window = Array(samples.suffix(16_000 * 8))
+        guard window.count >= frame else { return nil }
+        var rms: [Float] = []
+        var i = window.count
+        while i - frame >= 0 {
+            var sum: Float = 0
+            for v in window[(i - frame)..<i] { sum += v * v }
+            rms.append((sum / Float(frame)).squareRoot())
+            i -= frame
+        }
+        return (rms, max(0.012, (rms.min() ?? 0) * 3))
+    }
+
+    /// Energy VAD over 100ms frames of the last ~1s. Threshold is relative
+    /// to the window's own noise floor (quietest frame) with an absolute
+    /// minimum, so it adapts to mic gain / room noise.
+    private static func hasRecentSpeech(_ samples: [Float]) -> Bool {
+        guard let (rms, threshold) = frameEnergies(samples) else { return false }
+        return rms.prefix(10).contains { $0 > threshold }
     }
 
     private func dispatch(_ snapshot: RecitationProgressSnapshot) {

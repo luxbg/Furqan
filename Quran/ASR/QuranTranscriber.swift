@@ -1,36 +1,67 @@
 import Foundation
-import SherpaOnnx
+import CWhisper
 
-/// Wraps sherpa-onnx's offline transducer recognizer, configured for our
-/// exported NeMo FastConformer-RNNT model. `modelType: "nemo_transducer"` is
-/// required (not the generic "transducer") - it dispatches to
-/// `OfflineRecognizerTransducerNeMoImpl`, which matches this model's
-/// (EncDecHybridRNNTCTCBPEModel) feature-extraction convention. The generic
-/// type defaults to Kaldi-style features and would silently garble output.
+/// Wraps whisper.cpp with our fine-tuned Quran Whisper large-v3 model
+/// (ggml q4_0, Metal). Emits fully-diacritized Arabic text.
 nonisolated final class QuranTranscriber {
-    private let recognizer: SherpaOnnxOfflineRecognizer
+    private let context: OpaquePointer
 
     init() {
-        guard let encoderPath = Bundle.main.path(forResource: "encoder.int8", ofType: "onnx"),
-              let decoderPath = Bundle.main.path(forResource: "decoder.int8", ofType: "onnx"),
-              let joinerPath = Bundle.main.path(forResource: "joiner.int8", ofType: "onnx"),
-              let tokensPath = Bundle.main.path(forResource: "tokens", ofType: "txt") else {
-            fatalError("ASR model files missing from bundle")
+        guard let modelPath = Bundle.main.path(forResource: "ggml-model-q4_0", ofType: "bin") else {
+            fatalError("ASR model missing from bundle")
         }
-
-        let transducer = sherpaOnnxOfflineTransducerModelConfig(
-            encoder: encoderPath, decoder: decoderPath, joiner: joinerPath
-        )
-        let modelConfig = sherpaOnnxOfflineModelConfig(
-            tokens: tokensPath, transducer: transducer, modelType: "nemo_transducer"
-        )
-        let featConfig = sherpaOnnxFeatureConfig(sampleRate: 16_000, featureDim: 80)
-        var config = sherpaOnnxOfflineRecognizerConfig(featConfig: featConfig, modelConfig: modelConfig)
-        recognizer = SherpaOnnxOfflineRecognizer(config: &config)
+        var cparams = whisper_context_default_params()
+        cparams.use_gpu = true
+        cparams.flash_attn = true
+        guard let ctx = whisper_init_from_file_with_params(modelPath, cparams) else {
+            fatalError("failed to load whisper model at \(modelPath)")
+        }
+        context = ctx
+        // Pay Metal pipeline-compile / first-run cost at load, not on the
+        // first live tick.
+        _ = transcribe(samples: [Float](repeating: 0, count: 16_000))
     }
 
-    /// Blocking full re-decode of the given samples. Call off the main thread.
+    deinit {
+        whisper_free(context)
+    }
+
+    /// Blocking full re-decode of the given samples (16 kHz mono). Call off the main thread.
     func transcribe(samples: [Float]) -> String {
-        recognizer.decode(samples: samples, sampleRate: 16_000).text
+        var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
+        params.print_progress = false
+        params.print_realtime = false
+        params.print_special = false
+        params.print_timestamps = false
+        params.no_timestamps = true
+        params.single_segment = true
+        params.no_context = true
+        params.n_threads = 4
+        params.suppress_blank = true
+        params.no_speech_thold = 0.5
+        // Whisper's encoder always runs on a 30s padded window (1500
+        // frames, 50/s). Shrinking it to just cover the audio cuts encode
+        // time ~3x for a 10s window (715ms -> 248ms measured, q4_0 Metal).
+        let frames = Int((Double(samples.count) / 16_000 * 50).rounded(.up)) + 64
+        params.audio_ctx = Int32(min(1500, max(256, (frames + 63) / 64 * 64)))
+        params.temperature = 0
+        params.temperature_inc = 0
+        params.translate = false
+
+        let status: Int32 = "ar".withCString { lang in
+            params.language = lang
+            return samples.withUnsafeBufferPointer { buf in
+                whisper_full(context, params, buf.baseAddress, Int32(buf.count))
+            }
+        }
+        guard status == 0 else { return "" }
+
+        var text = ""
+        for i in 0..<whisper_full_n_segments(context) {
+            if let c = whisper_full_get_segment_text(context, i) {
+                text += String(cString: c)
+            }
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
