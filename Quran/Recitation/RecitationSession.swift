@@ -65,6 +65,12 @@ nonisolated final class RecitationSession {
 
         let barState = barState
         loopTask = Task {
+            // Models first (the slow part; cached after the first
+            // session), then the mic, then flip the UI to recording - so
+            // the button shows loading until the pipeline can actually
+            // keep up, and no stale audio is buffered during the load.
+            let (database, transcriber) = RecitationResources.load()
+            guard !Task.isCancelled else { return }
             do {
                 try await audio.start()
             } catch {
@@ -72,9 +78,12 @@ nonisolated final class RecitationSession {
                 await MainActor.run { barState.endRecording() }
                 return
             }
+            guard !Task.isCancelled else {
+                audio.stop()
+                return
+            }
+            await MainActor.run { barState.startRecording() }
 
-            let database = QuranDatabase()
-            let transcriber = QuranTranscriber()
             let tracker = RecitationTracker(database: database)
             tracker.strictness = strictness
             self.tracker = tracker
@@ -130,7 +139,7 @@ nonisolated final class RecitationSession {
         let (allSamples, total) = audio.snapshot()
         guard !allSamples.isEmpty else { return }
         // ~0.25s of new audio before another decode is worth it.
-        guard total - lastDecodedTotal >= 4_000 else { return }
+        guard total - lastDecodedTotal >= 1_600 else { return }
         lastDecodedTotal = total
         // Whisper hallucinates on silence/noise - don't decode unless there
         // was speech energy in roughly the last second (the trailing ~1s
@@ -138,7 +147,11 @@ nonisolated final class RecitationSession {
         guard SpeechActivity.hasRecentSpeech(allSamples) else { return }
         // Short window = fast encode/decode. Cold start needs more words to
         // identify the ayah; once tracking, only the recent tail matters
-        // (`observedTail` re-anchors on consumed words).
+        // (`observedTail` re-anchors on consumed words). 8s, not shorter:
+        // measured on real recitation, 5s/6s windows gave 80%/87% of
+        // decoded words in the recited text vs 93% at 8s (the cut-off
+        // first word and thin context make Whisper hallucinate); 10s+
+        // starts looping.
         let windowSeconds = (tracker?.isLocked ?? false) ? 8 : 14
         let samples = Array(allSamples.suffix(16_000 * windowSeconds))
         didDecode = true
@@ -147,7 +160,9 @@ nonisolated final class RecitationSession {
         // window, so the transcript for "right now" can legitimately be
         // shorter than an earlier tick's; `observedTail`'s anchor search
         // handles it not being append-only.
+        let decodeStart = Date()
         let transcription = transcriber.transcribeDetailed(samples: samples)
+        let decodeMs = Int(Date().timeIntervalSince(decodeStart) * 1000)
         lastTranscript = transcription.text
         lastMinTokenP = transcription.minTokenProbability
 
@@ -161,6 +176,7 @@ nonisolated final class RecitationSession {
         let events = tracker.ingest(
             transcript: lastTranscript, trailingSilence: SpeechActivity.hasTrailingSilence(allSamples), currentPages: currentPages()
         )
+        if !events.isEmpty { print("[latency] decode=\(decodeMs)ms window=\(windowSeconds)s") }
         log(events, database: database)
         publish(tracker.snapshot())
     }
@@ -189,7 +205,7 @@ nonisolated final class RecitationSession {
                 let ayah = database.ayahs[word.ayahIndex]
                 let p = lastMinTokenP.map { String(format: " minTokenP=%.2f", $0) } ?? ""
                 print("  \u{2717} \(ayah.surah):\(ayah.ayahNumber) word \(word.wordIndexInAyah + 1) \(Self.describe(reason)): expected \"\(word.groundTruth)\", heard \"\(heard)\"\(p)")
-            case .resumed:
+            case .resumed, .shown:
                 break
             }
         }
@@ -218,5 +234,21 @@ nonisolated final class RecitationSession {
                 onPageJump(page)
             }
         }
+    }
+}
+
+/// Database + Whisper model, loaded once per process (the model load and
+/// Metal warm-up take seconds) and reused by every session.
+nonisolated enum RecitationResources {
+    private static let lock = NSLock()
+    private static var cached: (QuranDatabase, QuranTranscriber)?
+
+    static func load() -> (QuranDatabase, QuranTranscriber) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached { return cached }
+        let loaded = (QuranDatabase(), QuranTranscriber())
+        cached = loaded
+        return loaded
     }
 }

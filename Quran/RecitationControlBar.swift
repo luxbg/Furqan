@@ -14,6 +14,9 @@ final class RecitationBarState {
     var isExpanded = false
 
     var isRecording = false
+    /// Between tapping start and the pipeline (models + mic) being ready:
+    /// the button shows a spinner and the timer hasn't started.
+    var isPreparing = false
     var isPaused = false
     var elapsed: TimeInterval = 0
 
@@ -29,7 +32,12 @@ final class RecitationBarState {
 
     func toggle() { isVisible.toggle() }
 
+    func beginPreparing() {
+        isPreparing = true
+    }
+
     func startRecording() {
+        isPreparing = false
         isRecording = true
         isPaused = false
         elapsed = 0
@@ -48,6 +56,7 @@ final class RecitationBarState {
     }
 
     func endRecording() {
+        isPreparing = false
         isRecording = false
         isPaused = false
         timer?.invalidate()
@@ -88,9 +97,13 @@ struct RecitationControlBar: View {
     private let recordingWidth: CGFloat = 220
     private let recordingHeight: CGFloat = 150
 
+    private var idleLabelWidth: CGFloat {
+        (state.isExpanded || state.isPreparing) ? expandedIdleWidth : idleSize
+    }
+
     private var width: CGFloat {
         if state.isRecording { return recordingWidth }
-        return state.isExpanded ? expandedIdleWidth : idleSize
+        return idleLabelWidth
     }
 
     private var height: CGFloat {
@@ -153,6 +166,7 @@ struct RecitationControlBar: View {
             // animates however `isRecording`/`isExpanded` end up changing.
             .animation(.spring(response: 0.45, dampingFraction: 0.78), value: state.isRecording)
             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isExpanded)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isPreparing)
             .onHover { hovering in
                 guard !state.isRecording else { return }
                 state.isExpanded = hovering
@@ -164,23 +178,31 @@ struct RecitationControlBar: View {
 
     private var idleContent: some View {
         Button {
+            guard !state.isPreparing else { return }
+            state.beginPreparing()
             onStartReciting()
-            state.startRecording()
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 20, weight: .medium))
-                if state.isExpanded {
-                    Text("Start Reciting")
+                if state.isPreparing {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 20, weight: .medium))
+                }
+                if state.isExpanded || state.isPreparing {
+                    Text(state.isPreparing ? "Loading\u{2026}" : "Start Reciting")
                         .font(.system(size: 15, weight: .semibold))
                         .fixedSize()
                         .transition(.opacity)
                 }
             }
             .foregroundStyle(.primary)
-            .frame(width: state.isExpanded ? expandedIdleWidth : idleSize, height: idleSize)
+            .frame(width: idleLabelWidth, height: idleSize)
         }
         .buttonStyle(.plain)
+        .disabled(state.isPreparing)
     }
 
     private var recordingContent: some View {

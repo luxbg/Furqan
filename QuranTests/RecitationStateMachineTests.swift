@@ -185,10 +185,10 @@ final class RecitationStateMachineTests: XCTestCase {
         let s = flatIndex(32, 2, 7) // العالمين
         var m = machine(at: s)
         let truncated = ObservedWord(skeleton: "العالم", tashkeel: "الْعَالَمِ")
-        _ = m.process(words: [truncated], pauseAfterLast: false, lastWordSettled: false, flat: flat)
+        _ = m.process(words: [truncated], pauseAfterLast: false, settledCount: 0, flat: flat)
         XCTAssertNil(m.halt, "last word still being spoken")
         XCTAssertEqual(m.frontier, s)
-        _ = m.process(words: [truncated], pauseAfterLast: true, lastWordSettled: true, flat: flat)
+        _ = m.process(words: [truncated], pauseAfterLast: true, settledCount: 1, flat: flat)
         XCTAssertEqual(m.halt, .wrongWord)
     }
 

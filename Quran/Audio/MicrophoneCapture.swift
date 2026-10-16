@@ -7,6 +7,7 @@ import AVFoundation
 nonisolated final class MicrophoneCapture {
     private let engine = AVAudioEngine()
     private var converter: AVAudioConverter?
+    private var monoFormat: AVAudioFormat?
     private let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
     private let maxSamples = 16_000 * 30
 
@@ -26,7 +27,13 @@ nonisolated final class MicrophoneCapture {
 
         let input = engine.inputNode
         let inputFormat = input.inputFormat(forBus: 0)
-        converter = AVAudioConverter(from: inputFormat, to: targetFormat)
+        // AVAudioConverter can't downmix arbitrary channel counts (e.g. a
+        // 16-channel BlackHole device), so channels are mixed to mono by
+        // hand in `consume` and the converter only resamples mono -> 16 kHz.
+        monoFormat = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32, sampleRate: inputFormat.sampleRate, channels: 1, interleaved: false
+        )
+        converter = monoFormat.flatMap { AVAudioConverter(from: $0, to: targetFormat) }
 
         input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] pcmBuffer, _ in
             self?.consume(pcmBuffer, inputFormat: inputFormat)
@@ -60,6 +67,7 @@ nonisolated final class MicrophoneCapture {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         converter = nil
+        monoFormat = nil
         queue.sync { buffer.removeAll(); totalAppended = 0 }
     }
 
@@ -68,9 +76,46 @@ nonisolated final class MicrophoneCapture {
         queue.sync { (buffer, totalAppended) }
     }
 
+    /// Mixes any channel count down to mono. Only channels carrying
+    /// signal contribute (virtual devices like BlackHole 16ch often put
+    /// audio on just a pair of channels - a plain average over all 16
+    /// would attenuate it ~8x): channels within 10% of the loudest
+    /// channel's RMS are averaged, silent ones ignored.
+    static func mixToMono(_ buffer: AVAudioPCMBuffer) -> [Float]? {
+        guard let data = buffer.floatChannelData else { return nil }
+        let channels = Int(buffer.format.channelCount)
+        let frames = Int(buffer.frameLength)
+        guard channels > 0, frames > 0 else { return nil }
+        let interleaved = buffer.format.isInterleaved
+        @inline(__always) func sample(_ ch: Int, _ i: Int) -> Float {
+            interleaved ? data[0][i * channels + ch] : data[ch][i]
+        }
+        if channels == 1 { return (0..<frames).map { sample(0, $0) } }
+
+        var energy = [Float](repeating: 0, count: channels)
+        for ch in 0..<channels {
+            var sum: Float = 0
+            for i in 0..<frames { let v = sample(ch, i); sum += v * v }
+            energy[ch] = sum
+        }
+        let peak = energy.max() ?? 0
+        let threshold = peak * 0.01 // 10% in amplitude = 1% in energy
+        let active = (0..<channels).filter { peak > 0 && energy[$0] >= threshold }
+        guard !active.isEmpty else { return [Float](repeating: 0, count: frames) }
+        let scale = 1 / Float(active.count)
+        return (0..<frames).map { i in active.reduce(Float(0)) { $0 + sample($1, i) } * scale }
+    }
+
     private func consume(_ pcmBuffer: AVAudioPCMBuffer, inputFormat: AVAudioFormat) {
-        guard let converter else { return }
-        let outCapacity = AVAudioFrameCount(targetFormat.sampleRate * Double(pcmBuffer.frameLength) / inputFormat.sampleRate) + 16
+        guard let converter, let monoFormat,
+              let mono = Self.mixToMono(pcmBuffer),
+              let monoBuffer = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: AVAudioFrameCount(mono.count)),
+              let monoData = monoBuffer.floatChannelData
+        else { return }
+        monoBuffer.frameLength = AVAudioFrameCount(mono.count)
+        mono.withUnsafeBufferPointer { monoData[0].update(from: $0.baseAddress!, count: mono.count) }
+
+        let outCapacity = AVAudioFrameCount(targetFormat.sampleRate * Double(monoBuffer.frameLength) / inputFormat.sampleRate) + 16
         guard let outBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outCapacity) else { return }
 
         var error: NSError?
@@ -82,7 +127,7 @@ nonisolated final class MicrophoneCapture {
             }
             consumed = true
             inputStatus.pointee = .haveData
-            return pcmBuffer
+            return monoBuffer
         }
         guard error == nil, let channelData = outBuffer.floatChannelData else { return }
 

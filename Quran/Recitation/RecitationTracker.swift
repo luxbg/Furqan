@@ -14,6 +14,10 @@ nonisolated final class RecitationTracker {
         case halted(flatIndex: Int, reason: HaltReason, heard: String)
         /// A halt cleared (the expected word was recited correctly).
         case resumed
+        /// Word `flatIndex` first became visible - possibly tentatively,
+        /// a decode before `.recited` confirms it. Latency is measured on
+        /// this.
+        case shown(flatIndex: Int)
     }
 
     let database: QuranDatabase
@@ -23,6 +27,10 @@ nonisolated final class RecitationTracker {
     private var excludedAyahIndices: Set<Int> = []
     private var lastHalt: HaltReason?
     private var lastReportedError: RecitationStateMachine.FrontierError?
+    /// Confirmed machine plus a tentative last-word extension - what the
+    /// UI shows. Equal to `machine` whenever nothing is tentative.
+    private var displayMachine: RecitationStateMachine?
+    private var shownFrontier = 0
     private static let anchorWordCount = 3
     private static let basmala = ["بسم", "الله", "الرحمن", "الرحيم"]
 
@@ -44,10 +52,12 @@ nonisolated final class RecitationTracker {
         excludedAyahIndices = []
         lastHalt = nil
         lastReportedError = nil
+        displayMachine = nil
+        shownFrontier = 0
     }
 
     func snapshot() -> RecitationProgressSnapshot {
-        RecitationProgressTracker.snapshot(machine: machine, database: database)
+        RecitationProgressTracker.snapshot(machine: displayMachine ?? machine, database: database)
     }
 
     /// Feeds one fresh full re-decode of the rolling audio window.
@@ -70,6 +80,8 @@ nonisolated final class RecitationTracker {
             anchorWords = []
             previousSkeletons = []
             lastHalt = nil
+            displayMachine = nil
+            shownFrontier = result.flatPosition
             return [.identified(flatIndex: result.flatPosition, provisional: result.isProvisional)]
         }
 
@@ -79,14 +91,29 @@ nonisolated final class RecitationTracker {
         guard !observed.isEmpty else { return [] }
         let tailWords = Array(words.suffix(observed.count))
         let stable = HypothesisStabilizer.stableCount(current: observed, previous: previousTail, trailingSilence: trailingSilence)
-        guard stable > 0 else { return [] }
-
+        // Mistakes need a second decode's agreement (and a finished last
+        // word). Correct words commit off the freshest single decode - but
+        // never the final word: Whisper's guess at the last word's
+        // harakah right at the audio edge leans canonical (it showed
+        // "الأرضَ" where the reciter said "الأرضِ", then corrected itself
+        // once more audio followed). A word is trusted once another word
+        // has started after it, or the reciter paused, or two decodes agree.
+        let settled = trailingSilence ? observed.count : min(stable, observed.count - 1)
+        let commitable = trailingSilence ? observed.count : max(stable, observed.count - 1)
         let before = machine.frontier
-        let outcome = machine.process(
-            words: Array(tailWords.prefix(stable)), pauseAfterLast: trailingSilence && stable == observed.count,
-            lastWordSettled: trailingSilence || stable < observed.count,
-            flat: database.flatWords
-        )
+        let outcome: RecitationStateMachine.Outcome
+        if strictness.commitMatchesImmediately {
+            outcome = machine.process(
+                words: Array(tailWords.prefix(commitable)), pauseAfterLast: trailingSilence && commitable == observed.count,
+                settledCount: min(settled, commitable), flat: database.flatWords
+            )
+        } else {
+            guard stable > 0 else { return [] }
+            outcome = machine.process(
+                words: Array(tailWords.prefix(stable)), pauseAfterLast: trailingSilence && stable == observed.count,
+                settledCount: trailingSilence || stable < observed.count ? stable : stable - 1, flat: database.flatWords
+            )
+        }
 
         if outcome.rejectProvisional {
             let rejected = database.flatWords[min(machine.start, database.flatWords.count - 1)].ayahIndex
@@ -95,6 +122,7 @@ nonisolated final class RecitationTracker {
             anchorWords = []
             previousSkeletons = []
             lastHalt = nil
+            displayMachine = nil
             return [.reopened]
         }
         if case .locked = machine.phase { excludedAyahIndices = [] }
@@ -103,8 +131,20 @@ nonisolated final class RecitationTracker {
             anchorWords = Array((anchorWords + observed[0...last]).suffix(Self.anchorWordCount))
         }
 
+        var display = machine
+        if strictness.tentativeLastWord, machine.phase == .locked, machine.halt == nil, commitable < observed.count {
+            _ = display.process(
+                words: Array(tailWords[commitable...]), pauseAfterLast: false, settledCount: 0, flat: database.flatWords
+            )
+        }
+        displayMachine = display
+
         var events: [Event] = []
         for index in before..<machine.frontier { events.append(.recited(flatIndex: index)) }
+        if display.frontier > shownFrontier {
+            for index in shownFrontier..<display.frontier { events.append(.shown(flatIndex: index)) }
+            shownFrontier = display.frontier
+        }
         for error in outcome.errors where error != lastReportedError {
             events.append(.halted(flatIndex: error.flatIndex, reason: error.reason, heard: error.heard))
             lastReportedError = error

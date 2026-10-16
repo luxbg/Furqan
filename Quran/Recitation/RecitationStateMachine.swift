@@ -21,6 +21,17 @@ struct RecitationStrictness {
     /// The one knob to relax when false-halt rate on correct recitation is
     /// too high - e.g. swap for a token-logprob gate later.
     var haltOnTashkeel = true
+    /// Commit a word that already matches the expected text off a single
+    /// decode instead of waiting for a second agreeing one (saves a whole
+    /// decode of latency). Mistakes still need agreement.
+    var commitMatchesImmediately = true
+    /// Show the final (still unconfirmed) word as soon as one decode
+    /// matches it, instead of waiting for the next word to start or a
+    /// second decode. Display-only: the strict machine never trusts it, so
+    /// a later decode that disagrees (tashkeel flip, wrong word) halts as
+    /// usual and the word is hidden again. Costs a brief visible flash on
+    /// a real mistake; saves up to ~0.3 s on every correct word.
+    var tentativeLastWord = true
     /// Max skeleton edit distance for a heard word to count as an attempt
     /// at the expected word (halts) rather than unrelated speech (ignored).
     var wrongWordEditDistance = 2
@@ -106,12 +117,16 @@ struct RecitationStateMachine {
     /// `pauseAfterLast`: trailing silence follows the final word, so a
     /// waqf (pause) form of it is acceptable.
     ///
-    /// `lastWordSettled`: false while the final word may still be being
-    /// spoken (decode truncates it mid-word) - it can commit if it already
-    /// matches, but is never judged an error until a later decode.
+    /// `settledCount`: only words before this index may be judged a
+    /// *mistake* (wrong/skipped/tashkeel) - later words are still
+    /// unstable (not yet confirmed by a second decode, or the final word
+    /// still being spoken and truncated mid-word). They can still
+    /// *commit* if they already match, which is what keeps latency to a
+    /// single decode for correct recitation. Defaults to all words.
     mutating func process(
-        words: [ObservedWord], pauseAfterLast: Bool, lastWordSettled: Bool = true, flat: [FlatWord]
+        words: [ObservedWord], pauseAfterLast: Bool, settledCount: Int? = nil, flat: [FlatWord]
     ) -> Outcome {
+        let settled = settledCount ?? words.count
         var outcome = Outcome()
         guard isLocked, !flat.isEmpty else { return outcome }
 
@@ -131,7 +146,7 @@ struct RecitationStateMachine {
                 let atPause = pauseAfterLast && i + m.observed == words.count
                 if cursor == frontier, strictness.haltOnTashkeel, !m.loose,
                    !tashkeelAcceptable(words, at: i, observed: m.observed, expected: m.expected, flat: flat, atPause: atPause) {
-                    if !lastWordSettled, i + m.observed == words.count { break }
+                    if i + m.observed > settled { break }
                     pending = .tashkeel
                     outcome.errors.append(FrontierError(flatIndex: cursor, reason: .tashkeel, heard: words[i..<(i + m.observed)].map(\.tashkeel).joined()))
                     i += m.observed
@@ -156,7 +171,7 @@ struct RecitationStateMachine {
                 continue
             }
 
-            if !lastWordSettled, i == words.count - 1 { break }
+            if i >= settled { break }
             if cursor == frontier, pending == nil, standing == nil, let reason = classifyMismatch(words[i], cursor: cursor, flat: flat) {
                 pending = reason
                 outcome.errors.append(FrontierError(flatIndex: cursor, reason: reason, heard: words[i].tashkeel))
