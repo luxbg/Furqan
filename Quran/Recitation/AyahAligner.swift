@@ -229,6 +229,9 @@ enum AyahAligner {
     /// couple of letters is never confident evidence of where the reciter
     /// is. Waiting costs one more decode; a wrong lock costs a false error.
     static let minEvidenceLetters = 5
+    /// An alignment with any error must still contain at least this many
+    /// exact word matches to count as identification evidence.
+    static let minMatchesWhenNotExact = 3
 
     struct IdentificationResult {
         let ayahIndex: Int
@@ -271,6 +274,7 @@ enum AyahAligner {
         let minOverlap = max(0, tailWords.count - maxConsecutiveErrors)
 
         struct Candidate { let ayahIndex: Int; let flatPosition: Int; let cost: Int }
+        let minMatches = min(tailWords.count, minMatchesWhenNotExact)
         var candidates: [Candidate] = []
         for (ayahIndex, ayah) in database.ayahs.enumerated() {
             guard !ayah.groundTruthSkeletonWords.isEmpty, !excluding.contains(ayahIndex) else { continue }
@@ -289,6 +293,10 @@ enum AyahAligner {
             guard overlap >= min(minOverlap, window.count) else { continue }
 
             guard let alignment = align(observed: tailWords, candidate: window, freeLeadingCandidate: true) else { continue }
+            // Noisy tails (ASR garbage at the start of a recording) can
+            // line up with some unrelated ayah through a couple of common
+            // words; a non-exact alignment needs several real matches.
+            if alignment.cost > 0, alignment.steps.filter({ $0.kind == .match }).count < minMatches { continue }
             let flatPosition = start + alignment.candidateStart
             // A match can land inside the widened tail - i.e. actually in
             // the *next* ayah's own words, not this loop's ayah - so the

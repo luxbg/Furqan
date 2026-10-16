@@ -26,7 +26,8 @@ final class ReplayFixtureTests: XCTestCase {
     /// Slow: decodes every fixture with the real model and rewrites goldens.
     func testRegenerateGoldens() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_REGEN_GOLDENS"] == "1", "set QURAN_REGEN_GOLDENS=1")
-        let files = audioFiles()
+        var files = audioFiles()
+        if let only = ProcessInfo.processInfo.environment["QURAN_ONLY"] { files = files.filter { $0.lastPathComponent.contains(only) } }
         try XCTSkipIf(files.isEmpty, "no audio fixtures")
         let transcriber = QuranTranscriber()
         for audio in files {
@@ -200,6 +201,24 @@ final class ReplayFixtureTests: XCTestCase {
             XCTAssertEqual(base.frontier, mid.frontier, audio.lastPathComponent)
             XCTAssertEqual(base.frontier, top.frontier, audio.lastPathComponent)
         }
+    }
+
+    /// Surah 41:45 has the same text as 11:110; only the next ayah tells
+    /// them apart. Identification must wait for it, then lock at ayah 45's
+    /// first word (not mid-ayah) and track on through 41:46-47.
+    func testIdentifiesSurah41Ayah45NotHud() throws {
+        guard let audio = audioFiles().first(where: { $0.lastPathComponent.hasPrefix("surah 41 ayah4 45") }),
+              FileManager.default.fileExists(atPath: goldenURL(for: audio).path) else { throw XCTSkip("no golden") }
+        let frames = try JSONDecoder().decode([HypothesisFrame].self, from: Data(contentsOf: goldenURL(for: audio)))
+        let db = Self.database
+        let tracker = RecitationTracker(database: db)
+        let events = RecitationReplay.run(frames: frames, tracker: tracker).map(\.event)
+        let ayah45 = db.ayahs.firstIndex { $0.surah == 41 && $0.ayahNumber == 45 }!
+        let identified = events.compactMap { e -> Int? in if case .identified(let i, _) = e { return i } else { return nil } }
+        XCTAssertEqual(identified, [db.flatStart(ofAyahIndex: ayah45)])
+        XCTAssertFalse(events.contains(.reopened))
+        let ayah47 = db.ayahs.firstIndex { $0.surah == 41 && $0.ayahNumber == 47 }!
+        XCTAssertGreaterThan(tracker.machine.frontier, db.flatStart(ofAyahIndex: ayah47) + 10)
     }
 
     /// Diagnostic: prints the tracker's event timeline for every golden.
