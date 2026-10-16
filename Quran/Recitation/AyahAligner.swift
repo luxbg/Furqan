@@ -223,6 +223,12 @@ enum AyahAligner {
     /// regardless of whether they needed the page hint - short of this,
     /// even a textually unique match is treated as needing verification.
     static let solidEvidenceWordCount = 8
+    /// Minimum total letters heard (skeleton characters across the tail)
+    /// before any identification. A clipped first decode of a short word
+    /// ("إن" heard as "ن") exactly matches tiny ayahs like 68:1 "ن" - a
+    /// couple of letters is never confident evidence of where the reciter
+    /// is. Waiting costs one more decode; a wrong lock costs a false error.
+    static let minEvidenceLetters = 5
 
     struct IdentificationResult {
         let ayahIndex: Int
@@ -259,7 +265,7 @@ enum AyahAligner {
     static func identifyAyah(
         tailWords: [String], database: QuranDatabase, currentPages: ClosedRange<Int>?, excluding: Set<Int> = []
     ) -> IdentificationResult? {
-        guard !tailWords.isEmpty else { return nil }
+        guard tailWords.reduce(0, { $0 + $1.count }) >= minEvidenceLetters else { return nil }
 
         let tailSet = Set(tailWords)
         let minOverlap = max(0, tailWords.count - maxConsecutiveErrors)

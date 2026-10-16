@@ -215,7 +215,7 @@ final class AyahAlignerTests: XCTestCase {
     func testUniqueSingleWordResolvesImmediately() {
         var counts: [String: Int] = [:]
         for w in db.flatWords { counts[w.skeleton, default: 0] += 1 }
-        guard let uniqueWord = db.flatWords.first(where: { counts[$0.skeleton] == 1 }) else {
+        guard let uniqueWord = db.flatWords.first(where: { counts[$0.skeleton] == 1 && $0.skeleton.count >= AyahAligner.minEvidenceLetters }) else {
             XCTFail("no globally-unique word found - data may have changed")
             return
         }
@@ -224,6 +224,18 @@ final class AyahAlignerTests: XCTestCase {
             result?.ayahIndex, uniqueWord.ayahIndex,
             "a globally-unique word should resolve immediately off a single observed word"
         )
+    }
+
+    /// A common opener ("إن") must not snap to a near-miss single-letter
+    /// ayah (68:1 "ن") - only exact matches count as confident evidence.
+    func testCommonOpenerDoesNotLockOnNearMiss() {
+        for tail in [["ن"], ["ان"], ["إن"], ["ان", "الذين"]] {
+            let result = AyahAligner.identifyAyah(tailWords: tail, database: db, currentPages: nil)
+            if let result {
+                XCTAssertNotEqual(db.ayahs[result.ayahIndex].surah, 68, "locked on surah 68 from \(tail)")
+            }
+            if tail.count == 1 { XCTAssertNil(result, "tiny tail \(tail) is not confident evidence") }
+        }
     }
 
     /// `excluding` keeps a previously-rejected ayah from being re-picked,

@@ -246,15 +246,9 @@ struct MushafPageView: NSViewRepresentable {
                 var n = line.items.length;
                 var used = 0;
                 var runStart = null, runEnd = null;
-                function flushRun() {
-                    if (runStart === null) return;
-                    var seg = __poolSegment(line, used++);
-                    __styleSegment(seg, 0);
-                    seg.setAttribute('x1', runStart);
-                    seg.setAttribute('x2', runEnd);
-                    seg.style.visibility = 'visible';
-                    runStart = null;
-                }
+                // Hidden words get no placeholder rule - only a halted
+                // word gets a (flashing red) line.
+                function flushRun() { runStart = null; }
                 for (var k = 0; k < n; k++) {
                     var item = line.items[k];
                     if (item.kind === 'word' && isHidden(item.id)) {
@@ -262,12 +256,9 @@ struct MushafPageView: NSViewRepresentable {
                             ? __columnLeft : item.x;
                         var x2 = (k === n - 1 && __columnRight - item.right < edgeSnapTolerance)
                             ? __columnRight : item.right;
-                        if (errorSet[item.id] || frontierSet[item.id]) {
-                            // Halted word: its own red segment, separate from
-                            // the neutral run so only it is tinted.
-                            flushRun();
+                        if (errorSet[item.id]) {
                             var eseg = __poolSegment(line, used++);
-                            __styleSegment(eseg, errorSet[item.id] ? 1 : 2);
+                            __styleSegment(eseg, 1);
                             eseg.setAttribute('x1', x1);
                             eseg.setAttribute('x2', x2);
                             eseg.style.visibility = 'visible';
