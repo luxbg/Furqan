@@ -216,7 +216,13 @@ struct RecitationStateMachine {
            words[i].skeleton == expected + flat[c + 1].skeleton {
             return (1, 2, false)
         }
-        if Self.differsOnlyByLongVowelLetter(words[i].skeleton, expected) { return (1, 1, true) }
+        // A bare trailing alif is the tanween-fatha seat (أَجَلًا vs أَجَلٌ): the harakah is the evidence there, so
+        // it is judged, not waved through as spelling.
+        // The ASR writes ص for a س it heard (قِرْطَاصٍ for قِرْطَاسٍ): same word, spelling only; harakat still judged.
+        if Self.foldSad(words[i].skeleton) == Self.foldSad(expected) { return (1, 1, false) }
+        if Self.differsOnlyByLongVowelLetter(words[i].skeleton, expected) {
+            return (1, 1, !Self.differsOnlyByFinalAlif(words[i].skeleton, expected))
+        }
         return nil
     }
 
@@ -237,16 +243,33 @@ struct RecitationStateMachine {
         return false
     }
 
+    static func foldSad(_ s: String) -> String {
+        // by scalar: a ص carrying a harakah is one Character, which a String-level replace would not match
+        String(String.UnicodeScalarView(s.unicodeScalars.map { $0.value == 0x0635 ? Unicode.Scalar(0x0633)! : $0 }))
+    }
+
+    static func differsOnlyByFinalAlif(_ a: String, _ b: String) -> Bool {
+        let (long, short) = a.count > b.count ? (a, b) : (b, a)
+        return long.count == short.count + 1 && long.hasSuffix("ا") && long.dropLast() == short
+    }
+
+    /// The ASR often omits the alif that carries tanween-fatha ("أَجَلً"): the fathatan itself is what is compared.
+    private static func foldTanweenAlif(_ s: String) -> String {
+        let u = Array(s.unicodeScalars)
+        guard u.count >= 2, u[u.count - 1].value == 0x0627, u[u.count - 2].value == 0x064B else { return s }
+        return String(String.UnicodeScalarView(u.dropLast()))
+    }
+
     private func tashkeelAcceptable(
         _ words: [ObservedWord], at i: Int, observed: Int, expected: Int, flat: [FlatWord], atPause: Bool
     ) -> Bool {
         if expected == 1, MuqattaatFolding.isOpener(flat[cursor]) { return true }
-        let heard = foldTaMarbutaForComparison(words[i..<(i + observed)].map(\.tashkeel).joined())
+        let heard = Self.foldTanweenAlif(foldTaMarbutaForComparison(Self.foldSad(words[i..<(i + observed)].map(\.tashkeel).joined())))
         // No diacritics at all = the ASR gave no tashkeel evidence for this
         // word; that's not a diff, so it can't halt.
         guard heard.unicodeScalars.contains(where: { (0x064B...0x0652).contains($0.value) }) else { return true }
-        let gt = foldTaMarbutaForComparison(flat[cursor..<(cursor + expected)].map(\.groundTruth).joined())
-        let alt = foldTaMarbutaForComparison(flat[cursor..<(cursor + expected)].map(\.groundTruthAlt).joined())
+        let gt = Self.foldTanweenAlif(foldTaMarbutaForComparison(Self.foldSad(flat[cursor..<(cursor + expected)].map(\.groundTruth).joined())))
+        let alt = Self.foldTanweenAlif(foldTaMarbutaForComparison(Self.foldSad(flat[cursor..<(cursor + expected)].map(\.groundTruthAlt).joined())))
         if heard == gt || heard == alt { return true }
         if atPause {
             // Pausing on a word is said with sukun regardless of the

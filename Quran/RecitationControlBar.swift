@@ -27,6 +27,8 @@ final class RecitationBarState {
     /// Live in-progress Arabic ASR transcript, written to from elsewhere as
     /// recognition results stream in. Purely display data - no logic here.
     var liveTranscript: String = ""
+    /// Not-yet-committed words the recognizer is sure of, shown lighter after `liveTranscript`.
+    var liveProvisional: String = ""
 
     private var timer: Timer?
 
@@ -232,9 +234,9 @@ struct RecitationControlBar: View {
             // deliberately small/low-contrast and single-line so it never
             // competes with the accuracy stat above, which stays the primary
             // focus. Right-aligned for Arabic text.
-            Text(state.liveTranscript)
+            (Text(state.liveTranscript).foregroundStyle(.tertiary)
+                + Text(state.liveProvisional.isEmpty ? "" : " " + state.liveProvisional).foregroundStyle(.quaternary))
                 .font(.system(size: 10.5))
-                .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .trailing)

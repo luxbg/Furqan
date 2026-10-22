@@ -52,6 +52,8 @@ nonisolated final class QuranTranscriber {
         /// to gate anything yet; logged so a logprob gate for tashkeel
         /// halts can be tuned from real recitations.
         let tokenProbabilities: [Float]
+        /// Raw UTF-8 bytes + probability per text token (a letter may span two tokens), for word-level streaming.
+        var tokens: [StreamingToken] = []
         var minTokenProbability: Float? { tokenProbabilities.min() }
     }
 
@@ -102,15 +104,28 @@ nonisolated final class QuranTranscriber {
 
         var text = ""
         var probabilities: [Float] = []
+        var tokens: [StreamingToken] = []
         let eot = whisper_token_eot(context)
         for i in 0..<whisper_full_n_segments_from_state(state) {
             if let c = whisper_full_get_segment_text_from_state(state, i) {
                 text += String(cString: c)
             }
-            for t in 0..<whisper_full_n_tokens_from_state(state, i) where whisper_full_get_token_id_from_state(state, i, t) < eot {
-                probabilities.append(whisper_full_get_token_p_from_state(state, i, t))
+            for t in 0..<whisper_full_n_tokens_from_state(state, i) {
+                let id = whisper_full_get_token_id_from_state(state, i, t)
+                guard id < eot else { continue }
+                let p = whisper_full_get_token_p_from_state(state, i, t)
+                probabilities.append(p)
+                if let c = whisper_token_to_str(context, id) { tokens.append(StreamingToken(bytes: Array(UnsafeBufferPointer(start: UnsafeRawPointer(c).assumingMemoryBound(to: UInt8.self), count: strlen(c))), p: p)) }
             }
         }
-        return Transcription(text: text.trimmingCharacters(in: .whitespacesAndNewlines), tokenProbabilities: probabilities)
+        return Transcription(text: text.trimmingCharacters(in: .whitespacesAndNewlines), tokenProbabilities: probabilities, tokens: tokens)
+    }
+}
+
+extension QuranTranscriber: StreamingDecoder {
+    func decode(_ samples: [Float]) -> StreamingDecode {
+        let start = Date()
+        let t = transcribeDetailed(samples: samples)
+        return StreamingDecode(text: t.text, minP: t.minTokenProbability ?? 1, ms: Int(Date().timeIntervalSince(start) * 1000), tokens: t.tokens)
     }
 }

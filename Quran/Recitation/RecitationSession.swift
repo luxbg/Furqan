@@ -29,6 +29,9 @@ nonisolated final class RecitationSession {
     private var loopTask: Task<Void, Never>?
 
     private var tracker: RecitationTracker?
+    /// Word-level streaming layer between Whisper and the tracker: committed words only ever append, the
+    /// unsettled tail is shown as a provisional preview.
+    private var engine: StreamingEngine?
     private var wasPaused = false
     /// Set by `tick` when it ran a decode; the loop only idles-sleeps otherwise.
     private var didDecode = false
@@ -87,6 +90,7 @@ nonisolated final class RecitationSession {
             let tracker = RecitationTracker(database: database)
             tracker.strictness = strictness
             self.tracker = tracker
+            self.engine = StreamingEngine(decoder: transcriber)
             while !Task.isCancelled {
                 // Decode-bound: no fixed sleep - a new decode starts as
                 // soon as the last one finishes (tick idles itself when no
@@ -99,13 +103,30 @@ nonisolated final class RecitationSession {
     }
 
     func stop() {
+        // Keep the last ~30 s of audio so a misbehaving recitation can be replayed (QURAN_AUDIO_FILE in StreamingEngineTests).
+        let (samples, _) = audio.snapshot()
+        if samples.count > 16_000 { Self.saveDebugWAV(samples) }
         loopTask?.cancel()
         loopTask = nil
         audio.stop()
     }
 
+    private static func saveDebugWAV(_ samples: [Float]) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("quran-last-session.wav")
+        var data = Data()
+        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        let pcm = samples.map { Int16(max(-1, min(1, $0)) * 32767) }
+        data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + pcm.count * 2)); data.append(contentsOf: Array("WAVEfmt ".utf8))
+        put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(16_000)); put(UInt32(32_000)); put(UInt16(2)); put(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); put(UInt32(pcm.count * 2))
+        for v in pcm { put(v) }
+        try? data.write(to: url)
+        print("[stream] saved last session audio to \(url.path)")
+    }
+
     private func resetTracking() {
         tracker?.reset()
+        engine?.reset()
         lastPrintedAyahIndex = nil
         lastDispatched = .empty
     }
@@ -141,40 +162,33 @@ nonisolated final class RecitationSession {
         // ~0.25s of new audio before another decode is worth it.
         guard total - lastDecodedTotal >= 1_600 else { return }
         lastDecodedTotal = total
-        // Whisper hallucinates on silence/noise - don't decode unless there
-        // was speech energy in roughly the last second (the trailing ~1s
-        // lets the final word of an utterance still get its closing decode).
-        guard SpeechActivity.hasRecentSpeech(allSamples) else { return }
-        // Short window = fast encode/decode. Cold start needs more words to
-        // identify the ayah; once tracking, only the recent tail matters
-        // (`observedTail` re-anchors on consumed words). 8s, not shorter:
-        // measured on real recitation, 5s/6s windows gave 80%/87% of
-        // decoded words in the recited text vs 93% at 8s (the cut-off
-        // first word and thin context make Whisper hallucinate); 10s+
-        // starts looping.
-        let windowSeconds = (tracker?.isLocked ?? false) ? 8 : 14
-        let samples = Array(allSamples.suffix(16_000 * windowSeconds))
-        didDecode = true
-
-        // Always trust the fresh re-decode directly - this is a *rolling*
-        // window, so the transcript for "right now" can legitimately be
-        // shorter than an earlier tick's; `observedTail`'s anchor search
-        // handles it not being append-only.
+        // The engine owns the speech gate, the 8 s padded window and the agreement logic; it decodes only when
+        // there is speech, and settles the tail when the speaker stops.
+        guard let engine, let tracker else { return }
         let decodeStart = Date()
-        let transcription = transcriber.transcribeDetailed(samples: samples)
+        guard let update = engine.poll(samples: allSamples, total: total) else { return }
         let decodeMs = Int(Date().timeIntervalSince(decodeStart) * 1000)
-        lastTranscript = transcription.text
-        lastMinTokenP = transcription.minTokenProbability
-
-        let displayText = lastTranscript
-        let barState = barState
-        Task { @MainActor in
-            barState.liveTranscript = displayText
+        didDecode = update.ms > 0
+        let windowSeconds = 8
+        lastTranscript = update.raw
+        if update.ms > 0 {
+            let pending = zip(update.cur, update.curP).map { String(format: "%@(%.2f)", $0, $1) }.joined(separator: " ")
+            print("[stream] \(update.ms)ms committed=\(engine.committed.count) skipped=\(update.skipped) why=\(update.why) pending: \(pending)")
         }
 
-        guard let tracker else { return }
+        let shown = engine.committed.suffix(12).joined(separator: " ")
+        let provisional = engine.preview.joined(separator: " ")
+        let barState = barState
+        Task { @MainActor in
+            barState.liveTranscript = shown
+            barState.liveProvisional = provisional
+        }
+
+        // Committed words are append-only, so the transcript fed to the tracker is just their tail; feeding it
+        // again on the next tick gives the stabilizer its second agreeing decode.
         let events = tracker.ingest(
-            transcript: lastTranscript, trailingSilence: SpeechActivity.hasTrailingSilence(allSamples), currentPages: currentPages()
+            transcript: engine.committed.suffix(40).joined(separator: " "),
+            trailingSilence: update.trailingSilence || SpeechActivity.hasTrailingSilence(allSamples), currentPages: currentPages()
         )
         if !events.isEmpty { print("[latency] decode=\(decodeMs)ms window=\(windowSeconds)s") }
         log(events, database: database)
