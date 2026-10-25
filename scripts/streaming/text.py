@@ -119,3 +119,19 @@ def tokens_to_words(tokens) -> list[tuple[str, float]]:
     # a letter split over two byte-level tokens only becomes valid UTF-8 once re-joined
     fixed = [(w.encode("utf-8", "surrogateescape").decode("utf-8", "replace").strip(), pp) for w, pp in words]
     return [(w, pp) for w, pp in fixed if is_word(w)]
+
+
+def tokens_to_words_t(tokens) -> list[tuple[str, float, int | None]]:
+    """Like tokens_to_words, plus the start (10 ms units, window-relative) of each word: the DTW time of its first
+    token (None when the tokens carry no times, i.e. the shim ran without QT_TS)."""
+    words: list[list] = []
+    for tok in tokens:
+        text, p = tok[0], tok[1]
+        t = tok[4] if len(tok) >= 5 else None
+        if text.startswith(" ") or not words:
+            words.append([text.lstrip(" "), p, t])
+        else:
+            words[-1][0] += text
+            words[-1][1] = min(words[-1][1], p)
+    fixed = [(w.encode("utf-8", "surrogateescape").decode("utf-8", "replace").strip(), pp, t) for w, pp, t in words]
+    return [(w, pp, t) for w, pp, t in fixed if is_word(w)]

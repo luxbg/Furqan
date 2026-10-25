@@ -13,7 +13,7 @@ import numpy as np
 
 from .decoder import SR, DECODE_DEFAULTS
 from .text import (collapse_loops, has_loop, is_arabic_only, is_degenerate_word, skeleton, split_words,
-                   tashkeel, tokens_to_words)
+                   tashkeel, tokens_to_words, tokens_to_words_t)
 
 
 @dataclass
@@ -60,6 +60,17 @@ class Cfg:
     pad_to_window: bool = True     # left-pad short (cold start) windows with silence up to pad_s
     pad_s: float = 0.0             # padded length in s (0 = window_s)
     max_bad_frac: float = 0.3      # pass discarded when more than this fraction of words is non-Arabic/degenerate
+    # window start (cut). "fixed" = the last window_s of audio. Otherwise the window starts at the start of the
+    # `cut_words`-th last committed word, so the model never sees a clipped first word:
+    #   "dtw"    word starts from DTW token timestamps (shim run with QT_TS=dtw)
+    #   "commit" word start estimated as (commit time - commit_lag_s), no timestamps
+    # `cut_snap_s` > 0 moves the cut to the quietest point within +-that many seconds. The window is left-padded
+    # with silence to pad_s (0 = window_s), which sets the encoder cost.
+    cut: str = "fixed"
+    cut_words: int = 2
+    cut_lead_s: float = 0.1        # audio kept before the word's start
+    cut_snap_s: float = 0.0
+    commit_lag_s: float = 1.0
     # decode params (see decoder.DECODE_DEFAULTS)
     decode: dict = field(default_factory=dict)
 
@@ -106,6 +117,20 @@ def has_recent_speech(samples, floor=0.012, mult=3.0, voicing=2) -> bool:
     n = len(w) // 1600
     fr = w[len(w) - n * 1600:].reshape(n, 1600)[::-1]
     return sum(_voiced(fr[i]) for i in loud) >= voicing
+
+
+def snap_quiet(samples: np.ndarray, total: int, cs: int, radius_s: float) -> int:
+    """Quietest 20 ms point within +-radius_s of absolute sample cs (the buffer ends at absolute sample `total`)."""
+    base = total - len(samples)
+    lo = max(0, cs - int(radius_s * SR) - base)
+    hi = min(len(samples), cs + int(radius_s * SR) - base)
+    fr = 320
+    if hi - lo < 2 * fr:
+        return cs
+    seg = samples[lo:hi]
+    n = len(seg) - fr
+    e = np.convolve(seg ** 2, np.ones(fr), mode="valid")[: n + 1]
+    return base + lo + int(np.argmin(e)) + fr // 2
 
 
 def has_trailing_silence(samples, floor=0.012, mult=3.0) -> bool:
@@ -165,6 +190,10 @@ class StreamingEngine:
     def reset(self):
         self.committed: list[str] = []
         self._commit_total: list[int] = []     # samples received when each word committed
+        self._word_start: list[int] = []       # absolute sample where each committed word starts (cut modes)
+        self._cut_idx: dict[int, int] = {}     # pass total -> index of the first committed word inside its window
+        self._pass_starts: dict[int, list[int]] = {}   # pass total -> absolute start sample of each hypothesis word
+        self.cut_log: list[tuple[int, float, float]] = []   # (pass, window s, cut_idx)
         self._conflict = 0
         self._unplaced = 0                      # consecutive passes that could not be placed
         self.preview: list[str] = []
@@ -184,10 +213,14 @@ class StreamingEngine:
         stream must not stall on the disagreement)."""
         # Committed words spoken before this pass's window began can't be in
         # `hyp` (a word is committed ~1s after it is spoken).
-        win_start = total - win_len
-        if win_start > 0:                      # the window has scrolled: its first ~1.5 s of words are gone
-            win_start += int(1.5 * SR)
-        vis = [i for i in range(len(self.committed)) if self._commit_total[i] > win_start]
+        ci = self._cut_idx.get(total)
+        if ci is not None:                     # the window started on a committed word: everything from it on is inside
+            vis = list(range(ci, len(self.committed)))
+        else:
+            win_start = total - win_len
+            if win_start > 0:                  # the window has scrolled: its first ~1.5 s of words are gone
+                win_start += int(1.5 * SR)
+            vis = [i for i in range(len(self.committed)) if self._commit_total[i] > win_start]
         if not vis:
             return 0
         c = [skeleton(self.committed[i]) for i in vis][-6:]
@@ -227,20 +260,36 @@ class StreamingEngine:
             return self._finalize(total)      # the speaker stopped: no more passes will come, settle the tail
         silence = has_trailing_silence(samples, cfg.vad_floor, cfg.vad_mult)
         win = samples[-int(SR * cfg.window_s):]
+        cut_idx = None
+        if cfg.cut != "fixed" and len(self._word_start) >= cfg.cut_words:
+            k = len(self.committed) - cfg.cut_words
+            cs = self._word_start[k] - int(cfg.cut_lead_s * SR)
+            if cfg.cut_snap_s:
+                cs = snap_quiet(samples, total, cs, cfg.cut_snap_s)
+            if cs > total - len(win):
+                win = samples[len(samples) - (total - cs):]
+                cut_idx = k
+        if cut_idx is not None:
+            self._cut_idx[total] = cut_idx
+        self.cut_log.append((self.passes, len(win) / SR, -1 if cut_idx is None else cut_idx))
         real_len = len(win)                    # audio actually in the window (before silence padding)
         pad_len = int(SR * (cfg.pad_s or cfg.window_s))
         if cfg.pad_to_window and len(win) < pad_len:
             win = np.concatenate([np.zeros(pad_len - len(win), dtype=np.float32), win])
+        origin = total - len(win)              # absolute sample of win[0] (the padded window)
         d = self.decoder.decode(win, cfg.decode_params(""))      # never a prompt: nothing but the audio conditions the decode
         self._finalized = False
         self._last_raw = d.text
         self.passes += 1
         if d.tokens:
-            wp = tokens_to_words(d.tokens)
+            wpt = tokens_to_words_t(d.tokens)
         else:
-            wp = [(w, 1.0) for w in split_words(d.text)]
-        words = [w for w, _ in wp]
-        probs = [p for _, p in wp]
+            wpt = [(w, 1.0, None) for w in split_words(d.text)]
+        words = [w for w, _, _ in wpt]
+        probs = [p for _, p, _ in wpt]
+        # absolute start sample of each word: DTW time, else None (commit modes fill in a commit-time estimate)
+        wstarts = [None if t is None else origin + int(t) * 160 for _, _, t in wpt]
+        self._pass_starts[total] = wstarts
         if cfg.mode == "raw":
             self.preview = words
             return Update(d.ms, d.text, [], words, trailing_silence=silence)
@@ -368,6 +417,7 @@ class StreamingEngine:
             self.committed += new
             self._commit_total += [total] * len(new)
             self._last_commit_total = total
+            self._add_starts(wstarts[start:start + len(new)], len(new), total)
         prev_cur = []
         if self._hist:
             hw, _, ht, hl = self._hist[-1]
@@ -380,6 +430,13 @@ class StreamingEngine:
         else:
             self.preview = []
         return Update(d.ms, d.text, new, list(self.preview), skipped, silence, list(cur), len(self.committed) - len(new), why)
+
+    def _add_starts(self, starts, n: int, total: int):
+        """Record the start sample of `n` newly committed words (DTW time; commit time minus a lag when unknown)."""
+        est = total - int(self.cfg.commit_lag_s * SR)
+        starts = list(starts) + [None] * (n - len(starts))
+        for st in starts[:n]:
+            self._word_start.append(est if (st is None or self.cfg.cut == "commit") else st)
 
     def _finalize(self, total: int) -> "Update | None":
         """End of utterance (the speech gate closed, so no further pass will run): commit the words still waiting in
@@ -421,6 +478,7 @@ class StreamingEngine:
             self.committed += new
             self._commit_total += [total] * len(new)
             self._last_commit_total = total
+            self._add_starts(self._pass_starts.get(ht, [])[ps:ps + len(new)], len(new), total)
         self.preview = self.preview[len(new):]      # what was shown but not settled stays (it was heard); never drop shown text
         return Update(0, self._last_raw, new, list(self.preview), "", True, list(cur), n_before, "end-of-utterance")
 

@@ -88,8 +88,11 @@ class ShimDecoder:
         # (surrogateescape) so tokens_to_words can re-join them before decoding.
         for rec in self._toks.value.split(b"\x1e"):
             if b"\t" in rec:
-                pr, tx = rec.split(b"\t", 1)
-                toks.append((tx.decode("utf-8", "surrogateescape"), float(pr)))
+                f = rec.split(b"\t", 4)       # QT_TS set: p, t0, t1, t_dtw (10 ms units), text
+                if len(f) == 5:
+                    toks.append((f[4].decode("utf-8", "surrogateescape"), float(f[0]), int(f[1]), int(f[2]), int(f[3])))
+                else:
+                    toks.append((f[1].decode("utf-8", "surrogateescape"), float(f[0])))
         return Decode(self._out.value.decode("utf-8", "replace").strip(), float(mp.value),
                       int((time.time() - t0) * 1000), toks)
 

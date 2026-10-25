@@ -9,6 +9,7 @@ per-fixture streaming metrics.
 import argparse
 import difflib
 import json
+import os
 import sqlite3
 import statistics
 import sys
@@ -510,6 +511,7 @@ def run(names, cfg: Cfg, decoder, want_oracle=True):
             if exact:
                 r.update(fidelity(final, ref, quran_ref(key)))
         r["_emissions"] = ems
+        r["_cut_log"] = eng.cut_log
         results.append(r)
         decoder.save()
     return results
@@ -559,7 +561,7 @@ def main(argv=None):
     over = json.loads(args.cfg)
     dec_over = over.pop("decode", {})
     cfg = Cfg(**over, decode=dec_over)
-    dec = CachedDecoder(CACHE / "decodes.json", ShimDecoder)
+    dec = CachedDecoder(CACHE / os.environ.get("QT_CACHE", "decodes.json"), ShimDecoder)
     if args.make_pseudo:
         out = {}
         for key, (wav, ref, vocab) in fixtures().items():

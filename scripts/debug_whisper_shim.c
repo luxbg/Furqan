@@ -9,12 +9,23 @@
 typedef struct {
     struct whisper_context *ctx;
     struct whisper_state *state;
+    int ts_mode;   // 0 none, 1 DTW, 2 heuristic token timestamps (QT_TS=dtw|heur); token records then carry t0/t1/t_dtw
 } qt_handle;
 
 qt_handle *qt_init(const char *model_path) {
     struct whisper_context_params cparams = whisper_context_default_params();
     cparams.use_gpu = true;
     cparams.flash_attn = !(getenv("QT_NO_FLASH") && getenv("QT_NO_FLASH")[0] == '1');
+    int ts_mode = 0;
+    const char *tsenv = getenv("QT_TS");
+    if (tsenv && !strcmp(tsenv, "dtw")) {
+        ts_mode = 1;
+        cparams.flash_attn = false;   // DTW needs the cross-attention weights
+        cparams.dtw_token_timestamps = true;
+        cparams.dtw_aheads_preset = WHISPER_AHEADS_LARGE_V3_TURBO;
+    } else if (tsenv && !strcmp(tsenv, "heur")) {
+        ts_mode = 2;
+    }
     struct whisper_context *ctx = whisper_init_from_file_with_params_no_state(model_path, cparams);
     if (!ctx) return NULL;
     struct whisper_state *state = whisper_init_state(ctx);
@@ -22,6 +33,7 @@ qt_handle *qt_init(const char *model_path) {
     qt_handle *h = malloc(sizeof(qt_handle));
     h->ctx = ctx;
     h->state = state;
+    h->ts_mode = ts_mode;
     return h;
 }
 
@@ -37,7 +49,8 @@ int qt_transcribe(qt_handle *h, const float *samples, int n, char *out, int out_
     p.print_realtime = false;
     p.print_special = false;
     p.print_timestamps = false;
-    p.no_timestamps = true;
+    p.no_timestamps = h->ts_mode == 2 ? false : true;
+    p.token_timestamps = h->ts_mode != 0;
     p.single_segment = single_segment;
     p.no_context = no_context;
     p.n_threads = n_threads;
@@ -85,7 +98,12 @@ int qt_transcribe(qt_handle *h, const float *samples, int n, char *out, int out_
             if (tp < *min_p) *min_p = tp;
             whisper_token tid = whisper_full_get_token_id_from_state(h->state, i, k);
             const char *ts = whisper_token_to_str(h->ctx, tid);
-            if (ts && tlen + (int)strlen(ts) + 16 < toks_len)
+            if (h->ts_mode) {
+                whisper_token_data td = whisper_full_get_token_data_from_state(h->state, i, k);
+                if (ts && tlen + (int)strlen(ts) + 64 < toks_len)
+                    tlen += snprintf(toks + tlen, toks_len - tlen, "%.4f\t%lld\t%lld\t%lld\t%s\x1e", tp,
+                                     (long long)td.t0, (long long)td.t1, (long long)td.t_dtw, ts);
+            } else if (ts && tlen + (int)strlen(ts) + 16 < toks_len)
                 tlen += snprintf(toks + tlen, toks_len - tlen, "%.4f\t%s\x1e", tp, ts);
         }
     }
