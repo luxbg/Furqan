@@ -178,8 +178,11 @@ nonisolated final class RecitationSession {
             barState.liveProvisional = provisional
         }
 
+        // The tracker gets every word including the open segment's unfinished last one: it never judges or commits
+        // a final word until another word has started (or the reciter paused), but shows it tentatively. Holding
+        // it back here as well delayed every word by one more word.
         let events = tracker.ingest(
-            transcript: update.committed.suffix(40).joined(separator: " "),
+            transcript: (update.committed + update.preview).suffix(40).joined(separator: " "),
             trailingSilence: update.trailingSilence || SpeechActivity.hasTrailingSilence(allSamples), currentPages: currentPages()
         )
         if !events.isEmpty { print("[latency] chunk=\(decodeMs)ms") }

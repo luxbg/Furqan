@@ -247,9 +247,41 @@ nonisolated final class CausalWhisperStream {
             fresh[toks.count - 1] = row
             next = argmax(row)
         }
+        let previous = tokens
         tokens = toks
         lastLogits = fresh
         lastChunkMs = Int(Date().timeIntervalSince(start) * 1000)
+        if logLetters { logDelta(from: previous, to: toks) }
+    }
+
+    /// Per-chunk letter log: tokens rolled back (-) and added (+), one unit per letter/harakah.
+    var logLetters = true
+
+    private func logDelta(from old: [Int32], to new: [Int32]) {
+        var k = 0
+        while k < min(old.count, new.count), old[k] == new[k] { k += 1 }
+        guard k < old.count || k < new.count else { return }
+        let t = String(format: "%6.2fs %3dms", Double(chunks * chunkMs) / 1000, lastChunkMs)
+        var line = "[letters] \(t)"
+        if k < old.count { line += "  -[" + units(Array(old[k...])).joined(separator: "|") + "]" }
+        if k < new.count { line += "  +[" + units(Array(new[k...])).joined(separator: "|") + "]" }
+        print(line)
+    }
+
+    /// Token texts, merging byte tokens until they form whole UTF-8 characters (a letter can span two tokens).
+    private func units(_ toks: [Int32]) -> [String] {
+        var out: [String] = []
+        var bytes: [UInt8] = []
+        for t in toks where t < model.eot {
+            guard let c = whisper_token_to_str(model.context, t) else { continue }
+            bytes += UnsafeBufferPointer(start: UnsafeRawPointer(c).assumingMemoryBound(to: UInt8.self), count: strlen(c))
+            if let s = String(bytes: bytes, encoding: .utf8) {
+                out.append(s.replacingOccurrences(of: " ", with: "␣"))
+                bytes = []
+            }
+        }
+        if !bytes.isEmpty { out.append("…") }
+        return out
     }
 }
 
