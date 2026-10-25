@@ -31,6 +31,9 @@ nonisolated final class RecitationTracker {
     /// UI shows. Equal to `machine` whenever nothing is tentative.
     private var displayMachine: RecitationStateMachine?
     private var shownFrontier = 0
+    private var ledger = MistakeLedger()
+    /// Words attempted in earlier locks of this session (pause/resume relocks).
+    private var bankedAttempted = 0
     /// Recent decodes seen while unlocked, replayed on lock (see `identify`).
     private var unlockedFrames: [(words: [ObservedWord], trailingSilence: Bool)] = []
     private static let maxBufferedFrames = 80
@@ -48,7 +51,11 @@ nonisolated final class RecitationTracker {
 
     var isLocked: Bool { machine.isLocked }
 
+    /// Relock (pause/resume): the lock state restarts, but the session's
+    /// counted mistakes and attempted words carry over.
     func reset() {
+        bankedAttempted += attemptedInLock
+        ledger.clearCandidates()
         machine = RecitationStateMachine()
         machine.strictness = strictness
         anchorWords = []
@@ -61,8 +68,17 @@ nonisolated final class RecitationTracker {
         unlockedFrames = []
     }
 
+    /// Words recited in the current lock, plus the mistaken word the reciter is stuck on.
+    private var attemptedInLock: Int {
+        guard machine.isLocked else { return 0 }
+        return max(0, machine.frontier - machine.start) + (ledger.confirmed.contains(machine.frontier) ? 1 : 0)
+    }
+
     func snapshot() -> RecitationProgressSnapshot {
-        RecitationProgressTracker.snapshot(machine: displayMachine ?? machine, database: database)
+        RecitationProgressTracker.snapshot(
+            machine: displayMachine ?? machine, database: database,
+            mistakes: ledger.confirmed, attempted: bankedAttempted + attemptedInLock
+        )
     }
 
     /// Feeds one fresh full re-decode of the rolling audio window.
@@ -131,6 +147,7 @@ nonisolated final class RecitationTracker {
         }
         // Mistakes the reciter / decoder corrected during the replayed span
         // are history, not news.
+        ledger.clearCandidates()
         if machine.halt == nil {
             replayed.removeAll { if case .halted = $0 { return true } else { return $0 == .resumed } }
         }
@@ -193,6 +210,10 @@ nonisolated final class RecitationTracker {
             )
         }
         displayMachine = display
+
+        var flagged = Set(outcome.errors.map(\.flatIndex))
+        if machine.halt != nil { flagged.insert(machine.frontier) }
+        ledger.tick(flagged: flagged)
 
         var events: [Event] = []
         for index in before..<machine.frontier { events.append(.recited(flatIndex: index)) }

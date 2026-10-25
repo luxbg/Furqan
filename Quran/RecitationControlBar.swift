@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import AppKit
 import SwiftUI
 
 /// Visibility/recording state for the bottom recitation control. Owned by
@@ -20,7 +21,7 @@ final class RecitationBarState {
     var isPaused = false
     var elapsed: TimeInterval = 0
 
-    // Mock values until real live-transcription scoring is wired up.
+    /// % of recited words that were right, and counted wrong spots (see `MistakeLedger`).
     var accuracy: Int = 100
     var mistakes: Int = 0
 
@@ -228,7 +229,7 @@ struct RecitationControlBar: View {
 
             Text("\(state.accuracy)% accuracy \u{00B7} \(state.mistakes) spots")
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(state.accuracy >= 90 ? Color.green : Color.secondary)
+                .foregroundStyle(Self.statColor(accuracy: state.accuracy))
 
             // Quiet, secondary readout of the in-progress ASR transcript -
             // deliberately small/low-contrast and single-line so it never
@@ -268,6 +269,18 @@ struct RecitationControlBar: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .frame(width: recordingWidth, height: recordingHeight)
+    }
+
+    /// 100% = the dock's green (`Color.green`, as on the recording dot) -> 80% and
+    /// below = the app's muted error red (#D9453B), blended in HSB so the middle
+    /// is a clean orange/yellow rather than the muddy brown/olive of an RGB blend.
+    static func statColor(accuracy: Int) -> Color {
+        let t = min(1, max(0, Double(accuracy - 80) / 20))
+        var green: (h: CGFloat, s: CGFloat, b: CGFloat) = (0, 0, 0)
+        NSColor(Color.green).usingColorSpace(.sRGB)?.getHue(&green.h, saturation: &green.s, brightness: &green.b, alpha: nil)
+        let red: (h: CGFloat, s: CGFloat, b: CGFloat) = (0.0, 0.72, 0.85)
+        func mix(_ a: CGFloat, _ b: CGFloat) -> Double { Double(a + (b - a) * CGFloat(t)) }
+        return Color(hue: mix(red.h, green.h), saturation: mix(red.s, green.s), brightness: mix(red.b, green.b))
     }
 
     private var formattedElapsed: String {

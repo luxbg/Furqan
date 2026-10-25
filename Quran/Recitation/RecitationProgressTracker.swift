@@ -20,9 +20,19 @@ struct RecitationProgressSnapshot: Equatable {
     /// the reciter can see where the frontier is after a backtrack.
     let frontierWordIDs: Set<String>
     let halt: HaltReason?
+    /// SVG ids of counted mistakes already recited, per page - tinted red for
+    /// the rest of the session. A mistake not yet recited stays hidden.
+    let mistakeIDsByPage: [Int: Set<String>]
+    /// Counted mistakes (wrong spots).
+    let mistakeCount: Int
+    /// Words recited so far, incl. a mistaken word still being retried.
+    let attemptedCount: Int
+
+    var accuracy: Int { MistakeLedger.accuracy(attempted: attemptedCount, wrong: mistakeCount) }
 
     static let empty = RecitationProgressSnapshot(
-        activePage: nil, revealedIDsByPage: [:], highlightPage: nil, highlightedWordIDs: [], errorWordIDs: [], frontierWordIDs: [], halt: nil
+        activePage: nil, revealedIDsByPage: [:], highlightPage: nil, highlightedWordIDs: [], errorWordIDs: [], frontierWordIDs: [], halt: nil,
+        mistakeIDsByPage: [:], mistakeCount: 0, attemptedCount: 0
     )
 }
 
@@ -35,7 +45,9 @@ struct RecitationProgressSnapshot: Equatable {
 /// A glyph fused across several Tanzil words (see `WordSlot`) reveals only
 /// once every word sharing it is recited.
 enum RecitationProgressTracker {
-    static func snapshot(machine: RecitationStateMachine, database: QuranDatabase) -> RecitationProgressSnapshot {
+    static func snapshot(
+        machine: RecitationStateMachine, database: QuranDatabase, mistakes: Set<Int> = [], attempted: Int = 0
+    ) -> RecitationProgressSnapshot {
         guard machine.isLocked, !database.flatWords.isEmpty else { return .empty }
         let flat = database.flatWords
         let frontier = machine.frontier
@@ -79,9 +91,15 @@ enum RecitationProgressTracker {
             frontierIDs = Set(database.slot(atFlatIndex: frontier).svgElementIds)
         }
         let errorIDs = machine.halt != nil ? frontierIDs : []
+        var mistakeIDsByPage: [Int: Set<String>] = [:]
+        for index in mistakes where index < limit {
+            let slot = database.slot(atFlatIndex: index)
+            mistakeIDsByPage[slot.page, default: []].formUnion(slot.svgElementIds)
+        }
         return RecitationProgressSnapshot(
             activePage: activePage, revealedIDsByPage: revealed, highlightPage: highlightPage,
-            highlightedWordIDs: highlighted, errorWordIDs: errorIDs, frontierWordIDs: frontierIDs, halt: machine.halt
+            highlightedWordIDs: highlighted, errorWordIDs: errorIDs, frontierWordIDs: frontierIDs, halt: machine.halt,
+            mistakeIDsByPage: mistakeIDsByPage, mistakeCount: mistakes.count, attemptedCount: attempted
         )
     }
 }

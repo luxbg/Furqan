@@ -16,6 +16,9 @@ struct ContentView: View {
     /// Cached from the GeometryReader for use by keyboard-triggered
     /// page turns, which have no geometry of their own to read.
     @State private var containerWidth: CGFloat = 0
+    /// Narrow window: show one page at a time (`rightPage` is then simply
+    /// the current page, any parity) instead of a facing spread.
+    @State private var singlePage = false
     /// Right-page numbers whose WKWebView should stay mounted (and
     /// therefore loaded), oldest-visited first, capped at
     /// `maxMountedSpreads`. Recency-based rather than a fixed distance
@@ -42,6 +45,7 @@ struct ContentView: View {
     private let store = QuranPageStore()
 
     private let pageBackground = Color(hex: "242322")
+    private static let singlePageMaxWidth: CGFloat = 900
     private static let lastReadPageKey = "lastReadPage"
 
     /// Restores `rightPage` to wherever the user last left off, falling
@@ -52,8 +56,8 @@ struct ContentView: View {
         let store = QuranPageStore()
         let saved = UserDefaults.standard.object(forKey: Self.lastReadPageKey) as? Int
         let restored: Int
-        if let saved, saved % 2 == 1, store.svgURL(for: saved) != nil {
-            restored = saved
+        if let saved, store.svgURL(for: saved) != nil {
+            restored = saved % 2 == 0 ? saved - 1 : saved
         } else {
             restored = 1
         }
@@ -122,9 +126,22 @@ struct ContentView: View {
                     )
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .onAppear { containerWidth = geo.size.width }
+            .onAppear {
+                containerWidth = geo.size.width
+                singlePage = geo.size.width < Self.singlePageMaxWidth
+            }
             .onChange(of: geo.size.width) { _, newWidth in
                 containerWidth = newWidth
+                let narrow = newWidth < Self.singlePageMaxWidth
+                if narrow != singlePage { singlePage = narrow }
+            }
+            .onChange(of: singlePage) { _, _ in
+                // Layout mode changed: facing spreads need an odd right
+                // page, and cached spreads were keyed for the old mode.
+                if !singlePage { rightPage = oddPageAtOrBelow(rightPage) }
+                dragOffset = 0
+                mountedRightPages = [rightPage]
+                preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -152,7 +169,7 @@ struct ContentView: View {
                 }
                 let session = RecitationSession(
                     audio: audio,
-                    currentPages: { rightPage...(rightPage + 1) },
+                    currentPages: { singlePage ? rightPage...rightPage : rightPage...(rightPage + 1) },
                     barState: recitationBar,
                     onProgress: { recitationProgress.apply($0) },
                     onPageJump: { jumpToPage($0) }
@@ -250,15 +267,21 @@ struct ContentView: View {
     /// this stays visually continuous for every mounted page, not just
     /// the immediate neighbor being dragged.
     private func xOffset(for right: Int, containerWidth: CGFloat) -> CGFloat {
-        let stepsAway = (right - rightPage) / 2
+        let stepsAway = (right - rightPage) / pageStep
         return -CGFloat(stepsAway) * containerWidth + dragOffset
     }
 
     @ViewBuilder
     private func spreadView(for right: Int) -> some View {
-        HStack(spacing: -60) {
-            pageView(for: right + 1)
-            pageView(for: right)
+        Group {
+            if singlePage {
+                pageView(for: right)
+            } else {
+                HStack(spacing: min(106, max(24, containerWidth * 0.07))) {
+                    pageView(for: right + 1)
+                    pageView(for: right)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -269,7 +292,9 @@ struct ContentView: View {
             MushafPageView(
                 svgURL: url,
                 isOpenerPage: page <= 2,
-                wordDisplayState: wordDisplayState(for: page)
+                wordDisplayState: wordDisplayState(for: page),
+                mistakeIDs: recitationProgress.isActive ? recitationProgress.snapshot.mistakeIDsByPage[page] ?? [] : [],
+                textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -312,11 +337,11 @@ struct ContentView: View {
     /// actually started - cross-fades instead, since the spring's
     /// carry-offset math only makes sense for a single-step neighbor swap.
     private func jumpToPage(_ page: Int) {
-        let target = oddPageAtOrBelow(page)
+        let target = singlePage ? page : oddPageAtOrBelow(page)
         guard target != rightPage else { return }
         registerVisit(target)
 
-        guard abs(target - rightPage) == 2 else {
+        guard abs(target - rightPage) == pageStep else {
             withAnimation(.easeOut(duration: 0.15)) {
                 spreadOpacity = 0
             } completion: {
@@ -414,12 +439,13 @@ struct ContentView: View {
     }
 
     private func adjacentRightPage(after right: Int) -> Int? {
-        let target = min(right + 2, oddPageAtOrBelow(store.pageCount))
+        let lastPage = singlePage ? store.pageCount : oddPageAtOrBelow(store.pageCount)
+        let target = min(right + pageStep, lastPage)
         return target != right ? target : nil
     }
 
     private func adjacentRightPage(before right: Int) -> Int? {
-        let target = max(right - 2, 1)
+        let target = max(right - pageStep, 1)
         return target != right ? target : nil
     }
 
@@ -429,6 +455,8 @@ struct ContentView: View {
     private func previousRightPage(_ right: Int) -> Int {
         adjacentRightPage(before: right) ?? right
     }
+
+    private var pageStep: Int { singlePage ? 1 : 2 }
 
     private func oddPageAtOrBelow(_ page: Int) -> Int {
         page % 2 == 0 ? page - 1 : page

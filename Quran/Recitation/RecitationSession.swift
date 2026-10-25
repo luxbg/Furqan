@@ -237,8 +237,13 @@ nonisolated final class RecitationSession {
     private func dispatch(_ snapshot: RecitationProgressSnapshot) {
         let onProgress = onProgress
         let onPageJump = onPageJump
+        let barState = barState
         Task { @MainActor in
             onProgress(snapshot)
+            if snapshot.activePage != nil {
+                barState.accuracy = snapshot.accuracy
+                barState.mistakes = snapshot.mistakeCount
+            }
             if let page = snapshot.activePage {
                 onPageJump(page)
             }

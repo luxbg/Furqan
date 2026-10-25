@@ -5,7 +5,7 @@ struct QuranApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .frame(minWidth: 1100, idealWidth: 1700, minHeight: 760, idealHeight: 1150)
+                .frame(minWidth: 420, idealWidth: 1512, minHeight: 760, idealHeight: 912)
         }
         .windowResizability(.contentSize)
     }

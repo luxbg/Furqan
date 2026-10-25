@@ -18,6 +18,16 @@ struct MushafPageView: NSViewRepresentable {
     /// no recitation session in progress, or this page's ayahs are already
     /// fully revealed for the session.
     var wordDisplayState: WordDisplayState = .unmasked
+    /// Counted-mistake words that have been recited: tinted red (never revealed early; a hidden one shows the error line).
+    var mistakeIDs: Set<String> = []
+    /// Where the Quranic text sits horizontally inside the page's frame.
+    /// Facing pages pin their text to the inner edge so the gap between
+    /// the two blocks of text stays fixed however wide the window is.
+    var textAlign: TextAlign = .center
+
+    enum TextAlign: String {
+        case center = "xMidYMid", leading = "xMinYMid", trailing = "xMaxYMid"
+    }
 
     enum WordDisplayState: Equatable {
         case unmasked
@@ -33,7 +43,7 @@ struct MushafPageView: NSViewRepresentable {
 
     /// The only tunable knob for pages 1-2 - not used by any other page.
     private enum OpenerLayout {
-        static let contentPadFraction: Double = 0.35
+        static let contentPadFraction: Double = 0.015
     }
 
     private func jsonLiteral<T: Encodable>(_ value: T) -> String {
@@ -44,6 +54,11 @@ struct MushafPageView: NSViewRepresentable {
     /// need it - see `__applyWordMask`/`__clearWordMask` in the page's own
     /// script for what actually runs.
     private func wordMaskJSCall(for state: WordDisplayState) -> String {
+        let mistakes = "__mistakeSet = {}; \(jsonLiteral(Array(mistakeIDs))).forEach(function (id) { __mistakeSet[id] = true; });"
+        return mistakes + wordMaskJSCall(masking: state)
+    }
+
+    private func wordMaskJSCall(masking state: WordDisplayState) -> String {
         switch state {
         case .unmasked:
             return "__clearWordMask();"
@@ -64,15 +79,32 @@ struct MushafPageView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        guard context.coordinator.loadedURL == svgURL else {
+        guard context.coordinator.loadedURL == svgURL, context.coordinator.loadedAlign == textAlign else {
             context.coordinator.loadedURL = svgURL
+            context.coordinator.loadedAlign = textAlign
             loadFreshPage(into: webView, context: context)
             return
         }
 
-        guard context.coordinator.appliedWordDisplayState != wordDisplayState else { return }
+        guard context.coordinator.appliedWordDisplayState != wordDisplayState
+            || context.coordinator.appliedMistakeIDs != mistakeIDs else { return }
         context.coordinator.appliedWordDisplayState = wordDisplayState
+        context.coordinator.appliedMistakeIDs = mistakeIDs
         webView.evaluateJavaScript(wordMaskJSCall(for: wordDisplayState))
+    }
+
+    /// Pages 1-2's SVGs ship without the running header and page number
+    /// the other pages carry, so they're drawn as plain text instead.
+    private var openerHeaderHTML: String {
+        guard isOpenerPage else { return "" }
+        let surah = svgURL.lastPathComponent.hasPrefix("001") ? "الفاتحة" : "البقرة"
+        return #"<span class="opener-text">\#(surah)</span><span class="opener-text">الجزء ١</span>"#
+    }
+
+    private var openerFooterHTML: String {
+        guard isOpenerPage else { return "" }
+        let number = svgURL.lastPathComponent.hasPrefix("001") ? "١" : "٢"
+        return #"<span class="opener-text">\#(number)</span>"#
     }
 
     private func loadFreshPage(into webView: WKWebView, context: Context) {
@@ -90,27 +122,33 @@ struct MushafPageView: NSViewRepresentable {
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
         .source { position: absolute; visibility: hidden; width: 0; height: 0; }
         .page { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; gap: 2px; }
-        .header-row { flex: 0 0 30px; display: flex; align-items: center; justify-content: center; gap: 360px; padding: 6px 10px 0; box-sizing: border-box; }
-        .header-row svg { width: 160px; height: 30px; }
+        .header-row { flex: 0 0 30px; display: flex; align-items: center; justify-content: center; gap: min(360px, 30%); padding: 6px 10px 0; box-sizing: border-box; }
+        .header-row svg { width: min(160px, 40%); height: 30px; }
         .content-row { flex: 1 1 auto; min-height: 0; position: relative; }
         #crop-content { display: block; width: 100%; height: 100%; }
         #crop-hizbMarker { position: absolute; width: 70px; height: 70px; }
         .footer-row { flex: 0 0 14px; display: flex; align-items: center; justify-content: center; padding-bottom: 6px; box-sizing: border-box; }
         .footer-row svg { width: 22px; height: 14px; }
         .crop { fill: #FFFFFF; visibility: hidden; }
+        .opener-text { font: 17px 'Geeza Pro', 'Al Nile', serif; color: #C7C2B8; white-space: nowrap; }
+        .header-row:has(.opener-text) { justify-content: space-between; }
+        .header-row:has(.opener-text) svg, .footer-row:has(.opener-text) svg { display: none; }
+        .footer-row:has(.opener-text) { justify-content: \(svgURL.lastPathComponent.hasPrefix("001") ? "flex-end" : "flex-start"); }
         </style></head><body>
         <div class="source">\(inlinedSVG)</div>
         <div class="page">
             <div class="header-row">
                 <svg class="crop" id="crop-surahNameHeader"><use href="#md-non-quranic-header-surah-name"/></svg>
                 <svg class="crop" id="crop-juzNameHeader"><use href="#md-non-quranic-header-juz-name"/></svg>
+                \(openerHeaderHTML)
             </div>
             <div class="content-row">
-                <svg class="crop" id="crop-content"><use href="#md-page-inner"/></svg>
+                <svg class="crop" id="crop-content" preserveAspectRatio="\(isOpenerPage ? textAlign.rawValue.replacingOccurrences(of: "YMid", with: "YMin") : textAlign.rawValue) meet"><use href="#md-page-inner"/></svg>
                 <svg class="crop" id="crop-hizbMarker"><use href="#md-non-quranic-margin-juz-hisb"/></svg>
             </div>
             <div class="footer-row">
                 <svg class="crop" id="crop-pageNumberFooter"><use href="#md-non-quranic-page-number"/></svg>
+                \(openerFooterHTML)
             </div>
         </div>
         <script>
@@ -221,6 +259,7 @@ struct MushafPageView: NSViewRepresentable {
             return seg;
         }
 
+        var __mistakeSet = {};
         function __applyWordMask(revealedIds, highlightedIds, errorIds, frontierIds) {
             __initWordGeometry();
             var errorSet = {};
@@ -281,10 +320,10 @@ struct MushafPageView: NSViewRepresentable {
                 var el = all[j];
                 if (highlightedSet[el.id]) {
                     el.style.visibility = 'visible';
-                    el.style.fill = '#FFC94A';
+                    el.style.fill = __mistakeSet[el.id] ? '#D9453B' : '#FFC94A';
                 } else if (revealedSet[el.id]) {
                     el.style.visibility = 'visible';
-                    el.style.fill = '';
+                    el.style.fill = __mistakeSet[el.id] ? '#D9453B' : '';
                 } else {
                     el.style.visibility = 'hidden';
                 }
@@ -294,7 +333,7 @@ struct MushafPageView: NSViewRepresentable {
             var all = document.querySelectorAll('.source [id^="md-word-"]');
             for (var i = 0; i < all.length; i++) {
                 all[i].style.visibility = '';
-                all[i].style.fill = '';
+                all[i].style.fill = __mistakeSet[all[i].id] ? '#D9453B' : '';
             }
             if (__wordLines) {
                 for (var li = 0; li < __wordLines.length; li++) {
@@ -303,34 +342,135 @@ struct MushafPageView: NSViewRepresentable {
                 }
             }
         }
+        // Extra air between Quranic lines: each md-line-* group is nudged
+        // down by (index * gap) before any bbox is measured, so every
+        // later measurement (crop box, word geometry) already includes it.
+        var __lineShifts = [];
+        function __spaceLines() {
+            var lines = document.querySelectorAll('.source [id^="md-line-"]');
+            if (lines.length < 2) return;
+            var gap = lines[0].getBBox().height * 0.03;
+            for (var i = 0; i < lines.length; i++) {
+                var b = lines[i].getBBox();
+                __lineShifts.push({ center: b.y + b.height / 2, shift: i * gap });
+                lines[i].setAttribute('transform', 'translate(0 ' + (i * gap) + ') ' + (lines[i].getAttribute('transform') || ''));
+            }
+        }
+
+        // The hizb/quarter marker lives in the page's outer margin beside
+        // whichever line it falls on. Sized and placed from the content's
+        // rendered box so it shrinks into the available margin (and hides
+        // when there is none) instead of overlapping the text.
+        var __hizb = null, __page = null;
+        function __layoutHizb() {
+            if (!__page) return;
+            var row = document.querySelector('.content-row');
+            var W = row.clientWidth, H = row.clientHeight;
+            var fullW = W, baseX = 0;
+            if (\(isOpenerPage)) {
+                // Pages 1-2 render at the same scale as a full page (the
+                // aspect of a regular page's crop) instead of stretching
+                // their short content to the whole width.
+                var boxW = Math.min(W, H * 0.61);
+                baseX = __page.align === 'xMinYMid' ? 0 : (__page.align === 'xMaxYMid' ? W - boxW : (W - boxW) / 2);
+                var ch = document.getElementById('crop-content');
+                // Frame top sits a quarter of the way down, so pages 1 and
+                // 2 line up with each other (not centered on their ink).
+                ch.style.marginTop = (H * 0.2) + 'px';
+                ch.style.height = (H * 0.8) + 'px';
+                ch.style.width = boxW + 'px';
+                ch.style.marginLeft = baseX + 'px';
+                W = boxW;
+            }
+            var cb = __page.contentBox;
+            var scale = Math.min(W / cb.width, H / cb.height);
+            var used = cb.width * scale;
+            var offX = __page.align === 'xMinYMid' ? 0 : (__page.align === 'xMaxYMid' ? W - used : (W - used) / 2);
+            var offY = (H - cb.height * scale) / 2;
+            var textLeft = offX + (__page.textX - cb.x) * scale;
+            var textRight = textLeft + __page.textWidth * scale;
+                        var hrow = document.querySelector('.header-row'), frow = document.querySelector('.footer-row');
+            hrow.style.paddingLeft = frow.style.paddingLeft = (baseX + textLeft) + 'px';
+            hrow.style.paddingRight = frow.style.paddingRight = (fullW - baseX - textRight) + 'px';
+            if (!__hizb) return;
+            var margin = __hizb.onLeft ? textLeft : W - textRight;
+            var size = Math.min(70, margin - 4);
+            var host = __hizb.host;
+            if (size < 16) { host.style.visibility = 'hidden'; return; }
+            host.style.width = size + 'px';
+            host.style.height = size + 'px';
+            host.style.top = (offY + (__hizb.y - cb.y) * scale - size / 2) + 'px';
+            host.style.left = __hizb.onLeft ? '2px' : '';
+            host.style.right = __hizb.onLeft ? '' : '2px';
+            host.style.visibility = 'visible';
+        }
+        window.addEventListener('resize', __layoutHizb);
+
         (function() {
+            __spaceLines();
+            if (\(isOpenerPage)) {
+                // Open the gap between the surah-name frame and the first
+                // line of text, matching the reference app's spacing.
+                var nameLine = document.querySelector('.source [data-type="surah-name"]');
+                var textLines = document.querySelectorAll('.source g[id^="md-line-"][data-type="text"]');
+                if (nameLine && textLines.length > 1) {
+                    // One on-screen line pitch for both opener pages (the two
+                    // SVGs scale differently), as a fraction of the crop width.
+                    var innerBox = document.getElementById('md-page-inner').getBBox();
+                    var pitch = 0.1028 * innerBox.width * 1.03;
+                    nameLine.setAttribute('transform', 'translate(0 ' + (-0.575 * pitch) + ') ' + (nameLine.getAttribute('transform') || ''));
+                    // The opener SVGs' frames are narrower than a regular page's
+                    // (200-219 vs 245 units) yet drawn at the same width, so
+                    // the surah name comes out oversized. Scale the name back
+                    // to a regular page's size, keeping the frame as is.
+                    var frameEl = nameLine.querySelector('svg');
+                    var nameG = nameLine.querySelector(':scope > g');
+                    if (frameEl && nameG) {
+                        var k = parseFloat(frameEl.getAttribute('width')) / 252;
+                        var nb = nameG.getBBox();
+                        var cx = nb.x + nb.width / 2, cy = nb.y + nb.height / 2;
+                        nameG.setAttribute('transform', 'translate(' + cx + ' ' + cy + ') scale(' + k + ') translate(' + (-cx) + ' ' + (-cy) + ')');
+                    }
+                    // Page 2 has a bismillah row (not an ayah) above its first
+                    // ayah, which the SVG spaces differently from page 1. Put
+                    // every row on one even pitch so both pages line up.
+                    var rows = document.querySelectorAll('.source g[id^="md-line-"][data-type="text"], .source g[id^="md-line-"][data-type="bismillah"]');
+                    var c0 = null;
+                    for (var k = 0; k < rows.length; k++) {
+                        var rb = rows[k].getBBox();
+                        var center = rb.y + rb.height / 2;
+                        if (c0 === null) c0 = center;
+                        var delta = (c0 + k * pitch) - center;
+                        rows[k].setAttribute('transform', 'translate(0 ' + delta + ') ' + (rows[k].getAttribute('transform') || ''));
+                    }
+                }
+            }
             var regions = [
                 ['md-non-quranic-header-surah-name', 'crop-surahNameHeader'],
                 ['md-non-quranic-header-juz-name', 'crop-juzNameHeader'],
                 ['md-page-inner', 'crop-content'],
                 ['md-non-quranic-page-number', 'crop-pageNumberFooter']
             ];
-            var contentBox = null;
+            var contentBox = null, textBox = null;
             regions.forEach(function(entry) {
                 var target = document.getElementById(entry[0]);
                 var host = document.getElementById(entry[1]);
                 if (!target || !host) return;
                 var box = target.getBBox();
-                var padFraction = (\(isOpenerPage) && entry[1] === 'crop-content') ? \(OpenerLayout.contentPadFraction) : 0.03;
+                var padFraction = (\(isOpenerPage) && entry[1] === 'crop-content') ? \(OpenerLayout.contentPadFraction) : 0.015;
                 var pad = Math.max(box.width, box.height) * padFraction;
                 var viewBox = [box.x - pad, box.y - pad, box.width + pad * 2, box.height + pad * 2];
                 host.setAttribute('viewBox', viewBox.join(' '));
                 host.style.visibility = 'visible';
                 if (entry[1] === 'crop-content') {
                     contentBox = { x: viewBox[0], y: viewBox[1], width: viewBox[2], height: viewBox[3] };
+                    textBox = box;
                 }
             });
 
-            // The hizb/quarter marker sits beside whichever line it
-            // falls on, not in a fixed slot like the header/footer -
-            // so it's positioned as a percentage of where its own
-            // ink lands within the content crop's vertical range,
-            // rather than getting a CSS row of its own.
+            if (contentBox) {
+                __page = { contentBox: contentBox, textWidth: textBox.width, textX: textBox.x, align: '\(textAlign.rawValue)' };
+            }
             var hizbTarget = document.getElementById('md-non-quranic-margin-juz-hisb');
             var hizbHost = document.getElementById('crop-hizbMarker');
             if (hizbTarget && hizbHost && contentBox) {
@@ -340,20 +480,20 @@ struct MushafPageView: NSViewRepresentable {
                     hbox.x - hpad, hbox.y - hpad,
                     hbox.width + hpad * 2, hbox.height + hpad * 2
                 ].join(' '));
-                var percentY = (hbox.y + hbox.height / 2 - contentBox.y) / contentBox.height;
-                percentY = Math.max(0, Math.min(1, percentY));
-                hizbHost.style.top = 'calc(' + (percentY * 100) + '% - 10px)';
-                // The marker sits in the page's outer margin, which
-                // alternates sides: right edge on odd/right-hand
-                // pages, left edge on even/left-hand pages.
+                var hy = hbox.y + hbox.height / 2;
+                // Follow the shifted line the marker sits beside.
+                var best = null;
+                __lineShifts.forEach(function(l) {
+                    if (!best || Math.abs(l.center - hy) < Math.abs(best.center - hy)) best = l;
+                });
+                if (best) hy += best.shift;
                 var pageWidth = document.querySelector('.source svg').viewBox.baseVal.width;
-                if (hbox.x + hbox.width / 2 < pageWidth / 2) {
-                    hizbHost.style.left = '60px';
-                } else {
-                    hizbHost.style.right = '60px';
-                }
-                hizbHost.style.visibility = 'visible';
+                __hizb = {
+                    host: hizbHost, y: hy,
+                    onLeft: hbox.x + hbox.width / 2 < pageWidth / 2
+                };
             }
+            __layoutHizb();
         })();
         __initWordGeometry();
         \(wordMaskJSCall(for: wordDisplayState))
@@ -362,6 +502,7 @@ struct MushafPageView: NSViewRepresentable {
         """
         webView.loadHTMLString(html, baseURL: svgURL.deletingLastPathComponent())
         context.coordinator.appliedWordDisplayState = wordDisplayState
+        context.coordinator.appliedMistakeIDs = mistakeIDs
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -378,6 +519,9 @@ struct MushafPageView: NSViewRepresentable {
     /// gap during which the page sat fully hidden.
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedURL: URL?
+        var loadedAlign: TextAlign?
         var appliedWordDisplayState: WordDisplayState?
+        var appliedMistakeIDs: Set<String> = []
     }
 }
+
