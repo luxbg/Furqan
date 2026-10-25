@@ -1,7 +1,7 @@
 import Foundation
 
-/// Orchestrates live recitation: mic capture -> Whisper re-decode of a
-/// rolling window -> `RecitationStateMachine` (strict word-level tracker) ->
+/// Orchestrates live recitation: mic capture -> causal streaming Whisper
+/// (`CausalStreamingASR`, 300 ms chunks) -> `RecitationStateMachine` (strict word-level tracker) ->
 /// `RecitationProgressTracker` projection for the mushaf UI.
 ///
 /// Pipeline per decode: transcript -> words (muqatta'at letter names
@@ -29,9 +29,9 @@ nonisolated final class RecitationSession {
     private var loopTask: Task<Void, Never>?
 
     private var tracker: RecitationTracker?
-    /// Word-level streaming layer between Whisper and the tracker: committed words only ever append, the
-    /// unsettled tail is shown as a provisional preview.
-    private var engine: StreamingEngine?
+    /// Streaming ASR between the mic and the tracker: committed words, plus the open segment's last word as a
+    /// provisional preview (it can still change).
+    private var asr: CausalStreamingASR?
     private var wasPaused = false
     /// Set by `tick` when it ran a decode; the loop only idles-sleeps otherwise.
     private var didDecode = false
@@ -72,7 +72,7 @@ nonisolated final class RecitationSession {
             // session), then the mic, then flip the UI to recording - so
             // the button shows loading until the pipeline can actually
             // keep up, and no stale audio is buffered during the load.
-            let (database, transcriber) = RecitationResources.load()
+            let (database, model) = RecitationResources.load()
             guard !Task.isCancelled else { return }
             do {
                 try await audio.start()
@@ -90,13 +90,13 @@ nonisolated final class RecitationSession {
             let tracker = RecitationTracker(database: database)
             tracker.strictness = strictness
             self.tracker = tracker
-            self.engine = StreamingEngine(decoder: transcriber)
+            self.asr = CausalStreamingASR(model: model)
             while !Task.isCancelled {
                 // Decode-bound: no fixed sleep - a new decode starts as
                 // soon as the last one finishes (tick idles itself when no
                 // new audio has arrived).
                 didDecode = false
-                await tick(database: database, transcriber: transcriber)
+                await tick(database: database)
                 if !didDecode { try? await Task.sleep(nanoseconds: 50_000_000) }
             }
         }
@@ -126,12 +126,12 @@ nonisolated final class RecitationSession {
 
     private func resetTracking() {
         tracker?.reset()
-        engine?.reset()
+        asr?.reset()
         lastPrintedAyahIndex = nil
         lastDispatched = .empty
     }
 
-    private func tick(database: QuranDatabase, transcriber: QuranTranscriber) async {
+    private func tick(database: QuranDatabase) async {
         let isPaused = barState.isPaused
 
         if isPaused, !wasPaused {
@@ -159,38 +159,30 @@ nonisolated final class RecitationSession {
 
         let (allSamples, total) = audio.snapshot()
         guard !allSamples.isEmpty else { return }
-        // ~0.25s of new audio before another decode is worth it.
-        guard total - lastDecodedTotal >= 1_600 else { return }
+        // Chunks are 300 ms; polling every ~50 ms keeps the added wait small.
+        guard total - lastDecodedTotal >= 800 else { return }
         lastDecodedTotal = total
-        // The engine owns the speech gate, the 8 s padded window and the agreement logic; it decodes only when
-        // there is speech, and settles the tail when the speaker stops.
-        guard let engine, let tracker else { return }
-        let decodeStart = Date()
-        guard let update = engine.poll(samples: allSamples, total: total) else { return }
-        let decodeMs = Int(Date().timeIntervalSince(decodeStart) * 1000)
-        didDecode = update.ms > 0
-        let windowSeconds = 8
-        lastTranscript = update.raw
-        if update.ms > 0 {
-            let pending = zip(update.cur, update.curP).map { String(format: "%@(%.2f)", $0, $1) }.joined(separator: " ")
-            print("[stream] \(update.ms)ms committed=\(engine.committed.count) skipped=\(update.skipped) why=\(update.why) pending: \(pending)")
+        guard let asr, let tracker else { return }
+        let update = asr.poll(samples: allSamples, total: total)
+        didDecode = update.chunks > 0
+        let decodeMs = update.ms
+        if update.chunks > 0 {
+            print("[causal] \(update.ms)ms/chunk committed=\(update.committed.count) preview=\(update.preview.joined(separator: " "))")
         }
 
-        let shown = engine.committed.suffix(12).joined(separator: " ")
-        let provisional = engine.preview.joined(separator: " ")
+        let shown = update.committed.suffix(12).joined(separator: " ")
+        let provisional = update.preview.joined(separator: " ")
         let barState = barState
         Task { @MainActor in
             barState.liveTranscript = shown
             barState.liveProvisional = provisional
         }
 
-        // Committed words are append-only, so the transcript fed to the tracker is just their tail; feeding it
-        // again on the next tick gives the stabilizer its second agreeing decode.
         let events = tracker.ingest(
-            transcript: engine.committed.suffix(40).joined(separator: " "),
+            transcript: update.committed.suffix(40).joined(separator: " "),
             trailingSilence: update.trailingSilence || SpeechActivity.hasTrailingSilence(allSamples), currentPages: currentPages()
         )
-        if !events.isEmpty { print("[latency] decode=\(decodeMs)ms window=\(windowSeconds)s") }
+        if !events.isEmpty { print("[latency] chunk=\(decodeMs)ms") }
         log(events, database: database)
         publish(tracker.snapshot())
     }
@@ -251,17 +243,17 @@ nonisolated final class RecitationSession {
     }
 }
 
-/// Database + Whisper model, loaded once per process (the model load and
-/// Metal warm-up take seconds) and reused by every session.
+/// Database + streaming Whisper model, loaded once per process (the model
+/// load and Metal warm-up take seconds) and reused by every session.
 nonisolated enum RecitationResources {
     private static let lock = NSLock()
-    private static var cached: (QuranDatabase, QuranTranscriber)?
+    private static var cached: (QuranDatabase, CausalWhisperModel)?
 
-    static func load() -> (QuranDatabase, QuranTranscriber) {
+    static func load() -> (QuranDatabase, CausalWhisperModel) {
         lock.lock()
         defer { lock.unlock() }
         if let cached { return cached }
-        let loaded = (QuranDatabase(), QuranTranscriber())
+        let loaded = (QuranDatabase(), CausalWhisperModel())
         cached = loaded
         return loaded
     }

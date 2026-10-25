@@ -392,6 +392,20 @@ extern "C" {
     WHISPER_API int whisper_n_len_from_state(struct whisper_state * state); // mel length
     WHISPER_API int whisper_n_vocab         (struct whisper_context * ctx);
     WHISPER_API int whisper_n_text_ctx      (struct whisper_context * ctx);
+    // Streaming-trained (block-causal) encoders: mask encoder self-attention to blocks of `block` frames
+    // (20 ms each); the first extra_blocks+1 blocks see each other. block = 0 restores full attention.
+    WHISPER_API void whisper_set_encoder_causal(struct whisper_context * ctx, int block, int extra_blocks);
+    // Encode only the first n_audio_ctx encoder frames (2 mel frames each); 0 = full 1500
+    WHISPER_API void whisper_set_audio_ctx(struct whisper_context * ctx, int n_audio_ctx);
+    // Streaming encode for block-causal models: computes encoder frames [f0, f1) from the mel set with
+    // whisper_set_mel (all audio so far), reusing cached K/V of frames < f0, then the cross-attention K/V for
+    // frames [0, f1). f0 = first frame not final yet (0 at the start of a stream). Decode afterwards as usual.
+    WHISPER_API int whisper_encode_stream(struct whisper_context * ctx, int f0, int f1, int block, int extra_blocks, int n_threads);
+    WHISPER_API int whisper_debug_get_embd_conv(struct whisper_context * ctx, float * out, int n_floats);
+    WHISPER_API int whisper_debug_get_embd_enc(struct whisper_context * ctx, float * out, int n_floats);
+    // whisper_decode, but logits for every token from index first_logit on (rows of n_vocab in whisper_get_logits)
+    WHISPER_API int whisper_decode_logits_from(struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
+
     WHISPER_API int whisper_n_audio_ctx     (struct whisper_context * ctx);
     WHISPER_API int whisper_is_multilingual (struct whisper_context * ctx);
 

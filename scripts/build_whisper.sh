@@ -2,7 +2,8 @@
 # Builds whisper.cpp (Metal, static, arm64) into vendor/whisper/{include,lib}.
 # Usage: scripts/build_whisper.sh [path/to/whisper.cpp]
 set -e
-SRC="${1:-$HOME/Work/whisper v3/cpp/whisper.cpp}"
+# Default: the patched tree with the streaming APIs (careless-whisper-quran/cpp/whisper.cpp-streaming.patch).
+SRC="${1:-$HOME/Work/careless-whisper-quran/whisper.cpp}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/vendor/whisper"
 B="$(mktemp -d)"
