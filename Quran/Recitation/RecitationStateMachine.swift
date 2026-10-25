@@ -5,6 +5,8 @@ import Foundation
 struct ObservedWord: Equatable {
     let skeleton: String
     let tashkeel: String
+    /// The reciter stopped after this word (a gap in the audio), so its last letter was said with sukun.
+    var pauseAfter = false
 }
 
 enum HaltReason: Equatable {
@@ -143,7 +145,7 @@ struct RecitationStateMachine {
             }
 
             if let m = matchL0(words, at: i, cursor: cursor, flat: flat) {
-                let atPause = pauseAfterLast && i + m.observed == words.count
+                let atPause = (pauseAfterLast && i + m.observed == words.count) || words[i + m.observed - 1].pauseAfter
                 if cursor == frontier, strictness.haltOnTashkeel, !m.loose,
                    !tashkeelAcceptable(words, at: i, observed: m.observed, expected: m.expected, flat: flat, atPause: atPause) {
                     if i + m.observed > settled { break }
@@ -222,6 +224,8 @@ struct RecitationStateMachine {
            words[i].skeleton + words[i + 1].skeleton == expected + flat[c + 1].skeleton {
             return (2, 2, false)
         }
+        // A silent final alif (نَسُوا, أَنَا in wasl) the ASR left out because it isn't pronounced.
+        if flat[c].silentFinalAlif, words[i].skeleton == String(expected.dropLast()) { return (1, 1, false) }
         // A bare trailing alif is the tanween-fatha seat (أَجَلًا vs أَجَلٌ): the harakah is the evidence there, so
         // it is judged, not waved through as spelling.
         // The ASR writes ص for a س it heard (قِرْطَاصٍ for قِرْطَاسٍ): same word, spelling only; harakat still judged.
@@ -274,21 +278,34 @@ struct RecitationStateMachine {
         // No diacritics at all = the ASR gave no tashkeel evidence for this
         // word; that's not a diff, so it can't halt.
         guard heard.unicodeScalars.contains(where: { (0x064B...0x0652).contains($0.value) }) else { return true }
-        let gt = Self.foldTanweenAlif(foldTaMarbutaForComparison(Self.foldSad(flat[cursor..<(cursor + expected)].map(\.groundTruth).joined())))
-        let alt = Self.foldTanweenAlif(foldTaMarbutaForComparison(Self.foldSad(flat[cursor..<(cursor + expected)].map(\.groundTruthAlt).joined())))
-        if heard == gt || heard == alt { return true }
+        let target = flat[cursor..<(cursor + expected)]
+        // Each spelling with and without its unpronounced final alif.
+        let spellings = [target.map(\.groundTruth), target.map(\.groundTruthAlt)].flatMap { gt in
+            [gt, zip(gt, target).map { $1.silentFinalAlif ? String($0.dropLast()) : $0 }]
+        }.map { $0.joined() }
+        let candidates = spellings.map { Self.foldTanweenAlif(foldTaMarbutaForComparison(Self.foldSad($0))) }
+        if candidates.contains(heard) { return true }
         if atPause {
-            // Pausing on a word is said with sukun regardless of the
-            // written final harakah.
+            // Pausing on a word is said with sukun regardless of the written final harakah; a paused tanween
+            // fatha is a long a (عَلِيمًا -> عَلِيمَا).
             let h = Self.stripFinalHaraka(heard)
-            return h == Self.stripFinalHaraka(gt) || h == Self.stripFinalHaraka(alt)
+            let hMadd = Self.endsWith(heard, 0x064E, 0x0627) ? Self.stripFinalHaraka(String(heard.unicodeScalars.dropLast(2))) : nil
+            return zip(spellings, candidates).contains { raw, gt in
+                h == Self.stripFinalHaraka(gt) || (hMadd != nil && Self.endsWith(raw, 0x064B, 0x0627) && hMadd == Self.stripFinalHaraka(gt))
+            }
         }
         return false
     }
 
+    private static func endsWith(_ s: String, _ a: UInt32, _ b: UInt32) -> Bool {
+        s.unicodeScalars.suffix(2).map(\.value) == [a, b]
+    }
+
+    /// Drops the final letter's harakah/sukun (and its shadda: a paused doubled letter is hard to hear). Marks are
+    /// in canonical order, so a shadda follows the harakah (قُّ is ق + damma + shadda).
     static func stripFinalHaraka(_ s: String) -> String {
         var scalars = Array(s.unicodeScalars)
-        while let last = scalars.last, (0x064B...0x0650).contains(last.value) || last.value == 0x0652 {
+        while let last = scalars.last, (0x064B...0x0652).contains(last.value) {
             scalars.removeLast()
         }
         return String(String.UnicodeScalarView(scalars))

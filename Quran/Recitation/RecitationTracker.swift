@@ -209,14 +209,27 @@ nonisolated final class RecitationTracker {
         return events
     }
 
+    /// Transcript token after a word the reciter stopped on (see `ObservedWord.pauseAfter`).
+    static let pauseToken = "|"
+
+    /// The last `limit` words as a transcript, with `pauseToken` after the words at `pauseAfter`.
+    static func transcript(words: [String], pauseAfter: Set<Int>, limit: Int = 40) -> String {
+        words.indices.suffix(limit).flatMap { pauseAfter.contains($0) ? [words[$0], pauseToken] : [words[$0]] }
+            .joined(separator: " ")
+    }
+
     /// Words of a transcript as `ObservedWord`s: loops collapsed,
     /// muqatta'at letter names folded back to the written opener.
     static func observedWords(from transcript: String) -> [ObservedWord] {
-        let raw = transcript.split(separator: " ").map(String.init)
+        var raw: [String] = []
+        var paused: Set<Int> = []
+        for token in transcript.split(separator: " ") {
+            if token == pauseToken { if !raw.isEmpty { paused.insert(raw.count - 1) } } else { raw.append(String(token)) }
+        }
         let skeleton = raw.map(normalizeArabicSkeleton)
         let tashkeel = raw.map(normalizeGroundTruthTashkeel)
         let keep = HypothesisStabilizer.indicesAfterCollapsingLoops(skeleton).filter { !skeleton[$0].isEmpty }
-        let kept = keep.map { ObservedWord(skeleton: skeleton[$0], tashkeel: tashkeel[$0]) }
+        let kept = keep.map { ObservedWord(skeleton: skeleton[$0], tashkeel: tashkeel[$0], pauseAfter: paused.contains($0)) }
         let folded = MuqattaatFolding.fold(kept.map(\.skeleton))
         var out: [ObservedWord] = []
         var start = 0
@@ -224,7 +237,8 @@ nonisolated final class RecitationTracker {
             if lastSource == start {
                 out.append(kept[start])
             } else {
-                out.append(ObservedWord(skeleton: word, tashkeel: word)) // folded opener: no tashkeel to judge
+                // folded opener: no tashkeel to judge
+                out.append(ObservedWord(skeleton: word, tashkeel: word, pauseAfter: kept[lastSource].pauseAfter))
             }
             start = lastSource + 1
         }

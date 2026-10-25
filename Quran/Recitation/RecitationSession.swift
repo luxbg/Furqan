@@ -182,7 +182,7 @@ nonisolated final class RecitationSession {
         // a final word until another word has started (or the reciter paused), but shows it tentatively. Holding
         // it back here as well delayed every word by one more word.
         let events = tracker.ingest(
-            transcript: (update.committed + update.preview).suffix(40).joined(separator: " "),
+            transcript: RecitationTracker.transcript(words: update.committed + update.preview, pauseAfter: update.pauseAfter),
             trailingSilence: update.trailingSilence || SpeechActivity.hasTrailingSilence(allSamples), currentPages: currentPages()
         )
         if !events.isEmpty { print("[latency] chunk=\(decodeMs)ms") }

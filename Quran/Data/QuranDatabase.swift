@@ -42,6 +42,8 @@ struct FlatWord {
     let groundTruth: String
     /// See `Ayah.groundTruthWordsAlt`.
     let groundTruthAlt: String
+    /// The written final alif isn't pronounced (always: نَسُوا; or when continuing: أَنَا), so the ASR may drop it.
+    var silentFinalAlif = false
 }
 
 /// Loads every ayah from `quran.sqlite` once at launch and holds them in
@@ -134,12 +136,17 @@ nonisolated final class QuranDatabase {
         flatStart.reserveCapacity(loaded.count)
         for (ayahIndex, ayah) in loaded.enumerated() {
             flatStart.append(flat.count)
+            let uthmani = ayah.textUthmani.split(separator: " ").map(String.init).filter(isRealArabicWordToken)
             for wordIndex in 0..<ayah.groundTruthWords.count {
                 flat.append(FlatWord(
                     ayahIndex: ayahIndex, surah: ayah.surah, ayahNumber: ayah.ayahNumber, wordIndexInAyah: wordIndex,
                     skeleton: ayah.groundTruthSkeletonWords[wordIndex],
                     groundTruth: ayah.groundTruthWords[wordIndex],
-                    groundTruthAlt: ayah.groundTruthWordsAlt[wordIndex]
+                    groundTruthAlt: ayah.groundTruthWordsAlt[wordIndex],
+                    silentFinalAlif: Self.hasSilentFinalAlif(
+                        ayah.groundTruthWords[wordIndex],
+                        uthmani: uthmani.count == ayah.groundTruthWords.count ? uthmani[wordIndex] : nil
+                    )
                 ))
             }
         }
@@ -312,5 +319,24 @@ nonisolated final class QuranDatabase {
     /// The flat-word index of `ayah`'s first word.
     func flatStart(ofAyahIndex ayahIndex: Int) -> Int {
         ayahFlatStart[ayahIndex]
+    }
+
+    /// `groundTruth` ends in a bare alif that isn't pronounced: after a waw without fatha or tanween (the plural's
+    /// alif, نَسُوا / عَفَوْا; a fatha'd waw is the dual's spoken alif, دَعَوَا; عَدُوًّا is the tanween seat), or one
+    /// the Uthmani text marks silent (ْ always, ۠ when continuing: أَنَا۠) after the same letter (ٱلرِّبَوٰاْ is
+    /// الرِّبَا, a spoken alif). The Uthmani text's real sukun is ۡ, so a plain sukun there marks silence.
+    static func hasSilentFinalAlif(_ groundTruth: String, uthmani: String?) -> Bool {
+        let g = Array(groundTruth.unicodeScalars.map(\.value))
+        guard g.last == 0x0627, g.count >= 3 else { return false }
+        var k = g.count - 2
+        var marks: [UInt32] = []
+        while k > 0, (0x064B...0x0652).contains(g[k]) { marks.append(g[k]); k -= 1 }
+        if g[k] == 0x0648, !marks.contains(0x064E), !marks.contains(0x064B) { return true }
+        let isLetter = { (c: UInt32) in !(0x064B...0x065F).contains(c) && !(0x06D6...0x06ED).contains(c) && c != 0x0670 }
+        guard let u = uthmani?.unicodeScalars.map(\.value), let last = u.lastIndex(where: isLetter),
+              let before = u[..<last].lastIndex(where: isLetter)
+        else { return false }
+        let after = u[(last + 1)...]
+        return u[last] == 0x0627 && u[before] == g[k] && (after.contains(0x0652) || after.contains(0x06E0))
     }
 }

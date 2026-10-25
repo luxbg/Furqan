@@ -176,6 +176,64 @@ final class RecitationStateMachineTests: XCTestCase {
         XCTAssertEqual(p.frontier, last + 1)
     }
 
+    private func firstFlatIndex(where ok: (FlatWord) -> Bool) -> Int {
+        flat.indices.first { ok(flat[$0]) && flat[$0 + 1].ayahIndex == flat[$0].ayahIndex }!
+    }
+
+    private func observed(_ tashkeel: String, pauseAfter: Bool = false) -> ObservedWord {
+        ObservedWord(skeleton: normalizeArabicSkeleton(tashkeel), tashkeel: normalizeGroundTruthTashkeel(tashkeel), pauseAfter: pauseAfter)
+    }
+
+    func testPausedWordMidStreamTakesSukun() {
+        // a word ending in shadda: its harakah sits before the shadda in canonical order
+        let s = firstFlatIndex { $0.groundTruth.unicodeScalars.last?.value == 0x0651 }
+        let paused = RecitationStateMachine.stripFinalHaraka(flat[s].groundTruth) + "\u{0651}\u{0652}"
+        var m = machine(at: s)
+        _ = feed(&m, [observed(paused, pauseAfter: true)] + say((s + 1)..<(s + 2)))
+        XCTAssertEqual(m.frontier, s + 2, "\(flat[s].groundTruth) paused as \(paused)")
+        XCTAssertNil(m.halt)
+        var strict = machine(at: s)
+        _ = feed(&strict, [observed(paused)] + say((s + 1)..<(s + 2)))
+        XCTAssertEqual(strict.halt, .tashkeel, "no pause: the written harakah is required")
+    }
+
+    func testPausedTanweenFathaIsLongA() {
+        let s = firstFlatIndex { $0.groundTruth.unicodeScalars.suffix(2).map(\.value) == [0x064B, 0x0627] }
+        let gt = flat[s].groundTruth.unicodeScalars
+        let paused = String(String.UnicodeScalarView(gt.dropLast(2))) + "\u{064E}ا"
+        var m = machine(at: s)
+        _ = feed(&m, [observed(paused, pauseAfter: true)] + say((s + 1)..<(s + 2)))
+        XCTAssertEqual(m.frontier, s + 2, "\(flat[s].groundTruth) paused as \(paused)")
+    }
+
+    func testSilentFinalAlifMayBeDropped() {
+        let s = flatIndex(59, 19, 3)
+        XCTAssertEqual(flat[s].groundTruth, normalizeGroundTruthTashkeel("نَسُوا"))
+        var m = machine(at: s)
+        _ = feed(&m, [observed("نَسُو")] + say((s + 1)..<(s + 2)))
+        XCTAssertEqual(m.frontier, s + 2)
+        XCTAssertNil(m.halt)
+        // أَنَا: the alif is only said when stopping on it
+        let ana = firstFlatIndex { $0.groundTruth == normalizeGroundTruthTashkeel("أَنَا") }
+        var a = machine(at: ana)
+        _ = feed(&a, [observed("أَنَ")] + say((ana + 1)..<(ana + 2)))
+        XCTAssertEqual(a.frontier, ana + 2)
+    }
+
+    func testSpokenFinalAlifIsNotSilent() {
+        XCTAssertTrue(QuranDatabase.hasSilentFinalAlif(normalizeGroundTruthTashkeel("عَفَوْا"), uthmani: nil))
+        XCTAssertFalse(QuranDatabase.hasSilentFinalAlif(normalizeGroundTruthTashkeel("دَعَوَا"), uthmani: nil), "dual")
+        XCTAssertFalse(QuranDatabase.hasSilentFinalAlif(normalizeGroundTruthTashkeel("عَدُوًّا"), uthmani: nil), "tanween seat")
+        XCTAssertFalse(QuranDatabase.hasSilentFinalAlif(normalizeGroundTruthTashkeel("الرِّبَا"), uthmani: "ٱلرِّبَوٰاْ"))
+        XCTAssertTrue(QuranDatabase.hasSilentFinalAlif(normalizeGroundTruthTashkeel("أَنَا"), uthmani: "أَنَا۠"))
+    }
+
+    func testPauseTokenRoundTrip() {
+        let t = RecitationTracker.transcript(words: ["قال", "رب", "اني"], pauseAfter: [0])
+        XCTAssertEqual(t, "قال | رب اني")
+        XCTAssertEqual(RecitationTracker.observedWords(from: t).map(\.pauseAfter), [true, false, false])
+    }
+
     func testProvisionalSurvivesReciterMistakeButRejectsWhenNothingVerifies() {
         let s = flatIndex(2, 2)
         var m = machine(at: s, provisional: 4)

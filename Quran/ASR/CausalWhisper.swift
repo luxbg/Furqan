@@ -293,6 +293,8 @@ nonisolated final class CausalStreamingASR {
     struct Update {
         var committed: [String]
         var preview: [String]
+        /// Indices into `committed + preview` of words the reciter stopped after (a gap, or the segment's end).
+        var pauseAfter: Set<Int>
         var trailingSilence: Bool
         var chunks: Int
         var ms: Int
@@ -305,6 +307,10 @@ nonisolated final class CausalStreamingASR {
 
     private var stream: CausalWhisperStream?
     private var finished: [String] = []
+    private var finishedPauses: Set<Int> = []
+    /// Word counts of the open segment's text when speech resumed after a gap.
+    private var openPauses: Set<Int> = []
+    var gapMs = 240
     private var lastTotal = 0
     private var pending: [Float] = []
     private var recent: [[Float]] = []
@@ -316,7 +322,7 @@ nonisolated final class CausalStreamingASR {
     init(model: CausalWhisperModel) { self.model = model }
 
     func reset() {
-        stream = nil; finished = []; lastTotal = 0; pending = []; recent = []; floorDb = -60; quiet = 0
+        stream = nil; finished = []; finishedPauses = []; openPauses = []; lastTotal = 0; pending = []; recent = []; floorDb = -60; quiet = 0
     }
 
     func poll(samples: [Float], total: Int) -> Update {
@@ -342,19 +348,27 @@ nonisolated final class CausalStreamingASR {
                 chunks += s.push(Array(recent.dropLast().joined()))  // keep the first letter
                 stream = s
                 quiet = 0
+                openPauses = []
             }
             guard let s = stream else { continue }
             let n = s.push(b)
             if n > 0 { chunks += n; ms = s.lastChunkMs }
+            // Resuming after a gap: everything decoded so far preceded it (the gap's own chunks are decoded by now).
+            if speech, quiet >= gapMs / 20 { openPauses.insert(Self.words(s.text).count) }
             quiet = speech ? 0 : quiet + 1
             if quiet >= pauseMs / 20 || s.isFull {
-                finished += Self.words(s.text)
+                let words = Self.words(s.text)
+                for n in openPauses where n > 0 { finishedPauses.insert(finished.count + n - 1) }
+                if !words.isEmpty, !s.isFull { finishedPauses.insert(finished.count + words.count - 1) }
+                finished += words
+                openPauses = []
                 stream = nil
             }
         }
         pending.removeFirst(offset)
         let open = stream.map { Self.words($0.text) } ?? []
-        return Update(committed: finished + open.dropLast(), preview: Array(open.suffix(1)),
+        let pauses = finishedPauses.union(openPauses.filter { $0 > 0 }.map { finished.count + $0 - 1 })
+        return Update(committed: finished + open.dropLast(), preview: Array(open.suffix(1)), pauseAfter: pauses,
                       trailingSilence: stream == nil || quiet >= 20, chunks: chunks, ms: ms)
     }
 

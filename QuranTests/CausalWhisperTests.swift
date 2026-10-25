@@ -14,7 +14,7 @@ final class CausalWhisperTests: XCTestCase {
         let model = CausalWhisperModel()
         let asr = CausalStreamingASR(model: model)
         var ms: [Int] = []
-        var last = CausalStreamingASR.Update(committed: [], preview: [], trailingSilence: true, chunks: 0, ms: 0)
+        var last = CausalStreamingASR.Update(committed: [], preview: [], pauseAfter: [], trailingSilence: true, chunks: 0, ms: 0)
         let step = 800
         var total = 0
         while total < samples.count {
@@ -26,7 +26,7 @@ final class CausalWhisperTests: XCTestCase {
         }
         let sorted = ms.sorted()
         print("[causal-test] chunks=\(ms.count) ms/chunk median=\(sorted[sorted.count / 2]) p90=\(sorted[sorted.count * 9 / 10]) max=\(sorted.last!)")
-        print("[causal-test] \((last.committed + last.preview).joined(separator: " "))")
+        print("[causal-test] \(RecitationTracker.transcript(words: last.committed + last.preview, pauseAfter: last.pauseAfter, limit: .max))")
         if let expected = env["QURAN_EXPECT"] {
             XCTAssertEqual((last.committed + last.preview).joined(separator: " "), expected)
         }
