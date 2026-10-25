@@ -19,6 +19,9 @@ final class RecitationBarState {
     /// the button shows a spinner and the timer hasn't started.
     var isPreparing = false
     var isPaused = false
+    /// Strict mode: a wrong word stays hidden until recited correctly (then shows red). Off: it shows red and the
+    /// reciter moves on.
+    var isStrict = true
     var elapsed: TimeInterval = 0
 
     /// % of recited words that were right, and counted wrong spots (see `MistakeLedger`).
@@ -97,11 +100,12 @@ struct RecitationControlBar: View {
 
     private let idleSize: CGFloat = 56
     private let expandedIdleWidth: CGFloat = 190
+    private let preparingWidth: CGFloat = 236
     private let recordingWidth: CGFloat = 220
     private let recordingHeight: CGFloat = 150
 
     private var idleLabelWidth: CGFloat {
-        (state.isExpanded || state.isPreparing) ? expandedIdleWidth : idleSize
+        state.isPreparing ? preparingWidth : (state.isExpanded ? expandedIdleWidth : idleSize)
     }
 
     private var width: CGFloat {
@@ -203,9 +207,27 @@ struct RecitationControlBar: View {
             }
             .foregroundStyle(.primary)
             .frame(width: idleLabelWidth, height: idleSize)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(state.isPreparing)
+        .overlay(alignment: .trailing) {
+            if state.isPreparing { strictButton.padding(.trailing, 20) }
+        }
+    }
+
+    private var strictButton: some View {
+        Button {
+            state.isStrict.toggle()
+        } label: {
+            Image(systemName: state.isStrict ? "checkmark.shield.fill" : "shield")
+                .font(.system(size: 15, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(state.isStrict ? Color.primary : Color.secondary)
+        .help(state.isStrict ? "Strict mode on: wrong words stay hidden" : "Strict mode off: wrong words show red, keep going")
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isStrict)
     }
 
     private var recordingContent: some View {
@@ -254,6 +276,10 @@ struct RecitationControlBar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isPaused)
+
+                Spacer()
+
+                strictButton
 
                 Spacer()
 

@@ -14,6 +14,8 @@ nonisolated struct MistakeLedger: Equatable {
 
     /// Flat word indices of counted mistakes.
     private(set) var confirmed: Set<Int> = []
+    /// Mistakes the reciter overruled ("not a mistake"): never counted again this session.
+    private var dismissed: Set<Int> = []
     /// Flat index -> consecutive decodes it has been flagged.
     private var streaks: [Int: Int] = [:]
 
@@ -25,7 +27,7 @@ nonisolated struct MistakeLedger: Equatable {
     mutating func tick(flagged: Set<Int>) -> [Int] {
         var next: [Int: Int] = [:]
         var newlyConfirmed: [Int] = []
-        for index in flagged where !confirmed.contains(index) {
+        for index in flagged where !confirmed.contains(index) && !dismissed.contains(index) {
             let streak = (streaks[index] ?? 0) + 1
             if streak >= Self.confirmTicks {
                 confirmed.insert(index)
@@ -36,6 +38,16 @@ nonisolated struct MistakeLedger: Equatable {
         }
         streaks = next
         return newlyConfirmed.sorted()
+    }
+
+    /// Counts mistakes at once (non-strict mode: the frontier has already moved on, so there is no standing flag).
+    mutating func confirm(_ indices: [Int]) { confirmed.formUnion(indices.filter { !dismissed.contains($0) }) }
+
+    /// The reciter says this word was fine (e.g. the ASR misheard): uncount it for good.
+    mutating func dismiss(_ index: Int) {
+        confirmed.remove(index)
+        streaks[index] = nil
+        dismissed.insert(index)
     }
 
     /// Drops pending candidates (not counted ones), e.g. after a replay of

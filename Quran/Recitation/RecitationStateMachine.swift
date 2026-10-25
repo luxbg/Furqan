@@ -23,6 +23,9 @@ struct RecitationStrictness {
     /// The one knob to relax when false-halt rate on correct recitation is
     /// too high - e.g. swap for a token-logprob gate later.
     var haltOnTashkeel = true
+    /// Strict mode: a wrong/skipped/tashkeel-diff word halts at the frontier until it is recited correctly. Off:
+    /// the word is counted as a mistake (shown red) and the frontier moves on without it.
+    var haltOnMistake = true
     /// Commit a word that already matches the expected text off a single
     /// decode instead of waiting for a second agreeing one (saves a whole
     /// decode of latency). Mistakes still need agreement.
@@ -75,6 +78,8 @@ struct RecitationStateMachine {
         /// the reciter corrected within the same stable tail, which never
         /// leave a standing halt.
         var errors: [FrontierError] = []
+        /// Non-strict only: flat indices the frontier moved past as mistakes.
+        var mistakesPassed: [Int] = []
     }
 
     struct FrontierError: Equatable {
@@ -149,10 +154,14 @@ struct RecitationStateMachine {
                 if cursor == frontier, strictness.haltOnTashkeel, !m.loose,
                    !tashkeelAcceptable(words, at: i, observed: m.observed, expected: m.expected, flat: flat, atPause: atPause) {
                     if i + m.observed > settled { break }
-                    pending = .tashkeel
-                    outcome.errors.append(FrontierError(flatIndex: cursor, reason: .tashkeel, heard: words[i..<(i + m.observed)].map(\.tashkeel).joined()))
-                    i += m.observed
-                    continue
+                    let error = FrontierError(flatIndex: cursor, reason: .tashkeel, heard: words[i..<(i + m.observed)].map(\.tashkeel).joined())
+                    outcome.errors.append(error)
+                    if strictness.haltOnMistake {
+                        pending = .tashkeel
+                        i += m.observed
+                        continue
+                    }
+                    outcome.mistakesPassed.append(error.flatIndex)
                 }
                 lastMatched = cursor + m.expected - 1
                 cursor += m.expected
@@ -174,9 +183,21 @@ struct RecitationStateMachine {
             }
 
             if i >= settled { break }
-            if cursor == frontier, pending == nil, standing == nil, let reason = classifyMismatch(words[i], cursor: cursor, flat: flat) {
-                pending = reason
+            if cursor == frontier, pending == nil, standing == nil, let (reason, ahead) = classifyMismatch(words[i], cursor: cursor, flat: flat) {
                 outcome.errors.append(FrontierError(flatIndex: cursor, reason: reason, heard: words[i].tashkeel))
+                if strictness.haltOnMistake {
+                    pending = reason
+                } else {
+                    // Non-strict: the wrong word(s) are passed over; a skip lands on the word actually heard.
+                    let passed = reason == .skippedWord ? ahead : 1
+                    for k in 0..<passed { outcome.mistakesPassed.append(cursor + k) }
+                    cursor += passed
+                    frontier = cursor
+                    outcome.matchedWords += passed
+                    if reason == .skippedWord { continue }
+                    lastMatched = cursor - 1
+                    outcome.lastConsumedIndex = i
+                }
             }
             i += 1
         }
@@ -327,13 +348,13 @@ struct RecitationStateMachine {
 
     /// At the frontier, a word that isn't the expected one: an attempt at
     /// it (near-miss), a later word (skip), or unrelated speech (nil).
-    private func classifyMismatch(_ word: ObservedWord, cursor c: Int, flat: [FlatWord]) -> HaltReason? {
+    private func classifyMismatch(_ word: ObservedWord, cursor c: Int, flat: [FlatWord]) -> (HaltReason, ahead: Int)? {
         for ahead in 1...3 where c + ahead < flat.count && flat[c + ahead].skeleton == word.skeleton {
-            return .skippedWord
+            return (.skippedWord, ahead)
         }
         let expected = flat[c].skeleton
         let limit = min(strictness.wrongWordEditDistance, max(1, expected.count / 3))
-        if Self.editDistance(word.skeleton, expected) <= limit { return .wrongWord }
+        if Self.editDistance(word.skeleton, expected) <= limit { return (.wrongWord, 1) }
         return nil
     }
 

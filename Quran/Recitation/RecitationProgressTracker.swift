@@ -1,5 +1,15 @@
 import Foundation
 
+/// What the reciter did at a counted mistake - for the tap-to-inspect popover.
+struct MistakeInfo: Equatable {
+    let flatIndex: Int
+    /// The word as written (with tashkeel).
+    let expected: String
+    /// What the recognizer heard instead; empty when unknown or the word was skipped.
+    let heard: String
+    let reason: HaltReason?
+}
+
 struct RecitationProgressSnapshot: Equatable {
     /// Page to follow: the page of the frontier word (next un-recited
     /// word). `nil` before the first lock of the session.
@@ -27,6 +37,8 @@ struct RecitationProgressSnapshot: Equatable {
     let mistakeCount: Int
     /// Words recited so far, incl. a mistaken word still being retried.
     let attemptedCount: Int
+    /// Detail of each counted mistake already recited, keyed per page by SVG id (same ids as `mistakeIDsByPage`).
+    var mistakeInfoByPage: [Int: [String: MistakeInfo]] = [:]
 
     var accuracy: Int { MistakeLedger.accuracy(attempted: attemptedCount, wrong: mistakeCount) }
 
@@ -44,9 +56,15 @@ struct RecitationProgressSnapshot: Equatable {
 /// included, per the "only words from lock start onward are gated" rule).
 /// A glyph fused across several Tanzil words (see `WordSlot`) reveals only
 /// once every word sharing it is recited.
+/// Why and with what a word was flagged, remembered by the tracker for the popover.
+struct MistakeNote: Equatable {
+    let reason: HaltReason
+    let heard: String
+}
+
 enum RecitationProgressTracker {
     static func snapshot(
-        machine: RecitationStateMachine, database: QuranDatabase, mistakes: Set<Int> = [], attempted: Int = 0
+        machine: RecitationStateMachine, database: QuranDatabase, mistakes: Set<Int> = [], attempted: Int = 0, notes: [Int: MistakeNote] = [:]
     ) -> RecitationProgressSnapshot {
         guard machine.isLocked, !database.flatWords.isEmpty else { return .empty }
         let flat = database.flatWords
@@ -92,14 +110,20 @@ enum RecitationProgressTracker {
         }
         let errorIDs = machine.halt != nil ? frontierIDs : []
         var mistakeIDsByPage: [Int: Set<String>] = [:]
+        var mistakeInfoByPage: [Int: [String: MistakeInfo]] = [:]
         for index in mistakes where index < limit {
             let slot = database.slot(atFlatIndex: index)
             mistakeIDsByPage[slot.page, default: []].formUnion(slot.svgElementIds)
+            let info = MistakeInfo(
+                flatIndex: index, expected: flat[index].groundTruth, heard: notes[index]?.heard ?? "", reason: notes[index]?.reason
+            )
+            for id in slot.svgElementIds { mistakeInfoByPage[slot.page, default: [:]][id] = info }
         }
         return RecitationProgressSnapshot(
             activePage: activePage, revealedIDsByPage: revealed, highlightPage: highlightPage,
             highlightedWordIDs: highlighted, errorWordIDs: errorIDs, frontierWordIDs: frontierIDs, halt: machine.halt,
-            mistakeIDsByPage: mistakeIDsByPage, mistakeCount: mistakes.count, attemptedCount: attempted
+            mistakeIDsByPage: mistakeIDsByPage, mistakeCount: mistakes.count, attemptedCount: attempted,
+            mistakeInfoByPage: mistakeInfoByPage
         )
     }
 }

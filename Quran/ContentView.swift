@@ -119,8 +119,12 @@ struct ContentView: View {
                     .gesture(dragGesture(width: geo.size.width))
                     .simultaneousGesture(
                         TapGesture().onEnded {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                recitationBar.toggle()
+                            // This overlay takes every click, so a click on a red word is forwarded to its page.
+                            MushafPageView.hitTestMistake { hit in
+                                guard !hit else { return }
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    recitationBar.toggle()
+                                }
                             }
                         }
                     )
@@ -286,6 +290,13 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func showMistake(id: String, page: Int, rect: CGRect, in view: NSView) {
+        guard let info = recitationProgress.snapshot.mistakeInfoByPage[page]?[id] else { return }
+        MistakePopover.show(info, relativeTo: rect, of: view) {
+            recitationSession?.dismissMistake(flatIndex: info.flatIndex)
+        }
+    }
+
     @ViewBuilder
     private func pageView(for page: Int) -> some View {
         if let url = store.svgURL(for: page) {
@@ -294,6 +305,7 @@ struct ContentView: View {
                 isOpenerPage: page <= 2,
                 wordDisplayState: wordDisplayState(for: page),
                 mistakeIDs: recitationProgress.isActive ? recitationProgress.snapshot.mistakeIDsByPage[page] ?? [] : [],
+                onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) },
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)

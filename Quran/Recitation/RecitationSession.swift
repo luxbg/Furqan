@@ -45,6 +45,25 @@ nonisolated final class RecitationSession {
     private var lastPrintedAyahIndex: Int?
 
     private let strictness = RecitationStrictness()
+    private let dismissLock = NSLock()
+    private var pendingDismissals: [Int] = []
+
+    /// UI -> tick loop: the reciter says this counted mistake was not one. Applied on the next tick.
+    func dismissMistake(flatIndex: Int) {
+        dismissLock.lock()
+        pendingDismissals.append(flatIndex)
+        dismissLock.unlock()
+    }
+
+    private func applyDismissals() {
+        dismissLock.lock()
+        let indices = pendingDismissals
+        pendingDismissals = []
+        dismissLock.unlock()
+        guard !indices.isEmpty, let tracker else { return }
+        for index in indices { tracker.dismissMistake(flatIndex: index) }
+        publish(tracker.snapshot())
+    }
 
     init(
         audio: AudioSource = MicrophoneCapture(),
@@ -132,6 +151,7 @@ nonisolated final class RecitationSession {
     }
 
     private func tick(database: QuranDatabase) async {
+        applyDismissals()
         let isPaused = barState.isPaused
 
         if isPaused, !wasPaused {
@@ -163,6 +183,7 @@ nonisolated final class RecitationSession {
         guard total - lastDecodedTotal >= 800 else { return }
         lastDecodedTotal = total
         guard let asr, let tracker else { return }
+        tracker.strictness.haltOnMistake = barState.isStrict
         let update = asr.poll(samples: allSamples, total: total)
         didDecode = update.chunks > 0
         let decodeMs = update.ms

@@ -32,6 +32,8 @@ nonisolated final class RecitationTracker {
     private var displayMachine: RecitationStateMachine?
     private var shownFrontier = 0
     private var ledger = MistakeLedger()
+    /// Latest reason/heard text per flagged word, for the mistake popover.
+    private var notes: [Int: MistakeNote] = [:]
     /// Words attempted in earlier locks of this session (pause/resume relocks).
     private var bankedAttempted = 0
     /// Recent decodes seen while unlocked, replayed on lock (see `identify`).
@@ -50,6 +52,9 @@ nonisolated final class RecitationTracker {
     }
 
     var isLocked: Bool { machine.isLocked }
+
+    /// The reciter overruled a counted mistake (the ASR misheard): uncount it.
+    func dismissMistake(flatIndex: Int) { ledger.dismiss(flatIndex) }
 
     /// Relock (pause/resume): the lock state restarts, but the session's
     /// counted mistakes and attempted words carry over.
@@ -77,7 +82,7 @@ nonisolated final class RecitationTracker {
     func snapshot() -> RecitationProgressSnapshot {
         RecitationProgressTracker.snapshot(
             machine: displayMachine ?? machine, database: database,
-            mistakes: ledger.confirmed, attempted: bankedAttempted + attemptedInLock
+            mistakes: ledger.confirmed, attempted: bankedAttempted + attemptedInLock, notes: notes
         )
     }
 
@@ -214,6 +219,9 @@ nonisolated final class RecitationTracker {
         var flagged = Set(outcome.errors.map(\.flatIndex))
         if machine.halt != nil { flagged.insert(machine.frontier) }
         ledger.tick(flagged: flagged)
+        ledger.confirm(outcome.mistakesPassed)
+        for error in outcome.errors { notes[error.flatIndex] = MistakeNote(reason: error.reason, heard: error.reason == .skippedWord ? "" : error.heard) }
+        for index in outcome.mistakesPassed where notes[index] == nil { notes[index] = MistakeNote(reason: .skippedWord, heard: "") }
 
         var events: [Event] = []
         for index in before..<machine.frontier { events.append(.recited(flatIndex: index)) }
