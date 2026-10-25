@@ -75,6 +75,31 @@ final class RecitationStateMachineTests: XCTestCase {
         XCTAssertEqual(m.frontier, s + 1)
     }
 
+    /// The ASR put the first word's last letter onto the second word: same letters and harakat, so it matches.
+    private func shiftLastLetter(_ s: Int, tashkeel: (String) -> String = { $0 }) -> [ObservedWord] {
+        let a = flat[s].groundTruth, b = flat[s + 1].groundTruth
+        let a2 = String(a.dropLast()), b2 = tashkeel(String(a.last!) + b)
+        return [a2, b2].map { ObservedWord(skeleton: normalizeArabicSkeleton($0), tashkeel: normalizeGroundTruthTashkeel($0)) }
+    }
+
+    func testShiftedWordBoundaryMatches() {
+        let s = flatIndex(2, 2)
+        var m = machine(at: s)
+        _ = feed(&m, shiftLastLetter(s) + say((s + 2)..<(s + 3)))
+        XCTAssertEqual(m.frontier, s + 3)
+        XCTAssertNil(m.halt)
+    }
+
+    func testShiftedWordBoundaryStillJudgesTashkeel() {
+        let s = flatIndex(2, 2)
+        var m = machine(at: s)
+        let words = shiftLastLetter(s) { $0.replacingOccurrences(of: "\u{064E}", with: "\u{064F}") }
+        XCTAssertNotEqual(words[1].tashkeel, shiftLastLetter(s)[1].tashkeel, "test word needs a fatha")
+        _ = feed(&m, words)
+        XCTAssertEqual(m.frontier, s)
+        XCTAssertEqual(m.halt, .tashkeel)
+    }
+
     func testStrictnessKnobDisablesTashkeelHalt() {
         let s = flatIndex(2, 2)
         var m = machine(at: s)

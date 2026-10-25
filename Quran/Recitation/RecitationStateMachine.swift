@@ -216,6 +216,12 @@ struct RecitationStateMachine {
            words[i].skeleton == expected + flat[c + 1].skeleton {
             return (1, 2, false)
         }
+        // Same letters, word boundary in the wrong place: the ASR moved a letter onto the neighbouring word
+        // ("الحم دلله"). Harakat are still judged, on the joined pair.
+        if i + 1 < words.count, c + 1 < flat.count, flat[c + 1].ayahIndex == flat[c].ayahIndex,
+           words[i].skeleton + words[i + 1].skeleton == expected + flat[c + 1].skeleton {
+            return (2, 2, false)
+        }
         // A bare trailing alif is the tanween-fatha seat (أَجَلًا vs أَجَلٌ): the harakah is the evidence there, so
         // it is judged, not waved through as spelling.
         // The ASR writes ص for a س it heard (قِرْطَاصٍ for قِرْطَاسٍ): same word, spelling only; harakat still judged.
