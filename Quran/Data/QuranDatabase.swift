@@ -22,17 +22,15 @@ struct Ayah {
     let groundTruthWordsAlt: [String]
     /// Skeleton (harakat-stripped, hamza-folded) form of each entry in
     /// `groundTruthWords` - same count/positions by construction (both
-    /// derived from the same Tanzil "Simple Plain" source), used by
-    /// `AyahAligner` for candidate identification search.
+    /// derived from the same Tanzil "Simple Plain" source), for searching
+    /// the text by letters alone.
     let groundTruthSkeletonWords: [String]
     let startPage: Int
     let endPage: Int
 }
 
 /// One entry in the whole-Quran flattened word stream (`QuranDatabase.flatWords`),
-/// used uniformly by `AyahAligner` for both identification and tracking so
-/// tracking can flow across ayah boundaries with no discrete "transition"
-/// event.
+/// so the text can be walked across ayah boundaries as one sequence.
 struct FlatWord {
     let ayahIndex: Int
     let surah: Int
@@ -47,7 +45,7 @@ struct FlatWord {
 }
 
 /// Loads every ayah from `quran.sqlite` once at launch and holds them in
-/// memory, plus a flattened whole-Quran word stream for `AyahAligner`.
+/// memory, plus a flattened whole-Quran word stream.
 nonisolated final class QuranDatabase {
     let ayahs: [Ayah]
     let flatWords: [FlatWord]
@@ -65,8 +63,7 @@ nonisolated final class QuranDatabase {
     /// set rather than silently growing as the data changes.
     let wordSlotFallbackAyahIndices: Set<Int>
     /// Ayah indices grouped by `startPage`, in ascending order within each
-    /// page - lets `RecitationProgressTracker` reveal "every ayah on this
-    /// page up to the current one" without scanning all of `ayahs`.
+    /// page - finds a page's ayahs without scanning all of `ayahs`.
     let ayahIndicesByPage: [Int: [Int]]
     /// Flat-word indices whose glyph is drawn on each page (by per-word
     /// `WordSlot.page`, so an ayah spanning a page break contributes to
@@ -305,8 +302,7 @@ nonisolated final class QuranDatabase {
 
     /// The flat-word index of the first word of the earliest ayah whose
     /// `startPage` is on or after `pagesBack` pages before `page` (clamped to
-    /// the very first word of the Quran) - used to bound the backtrack
-    /// tracking window (`AyahAligner`'s local-backtrack tier). `ayahs` is
+    /// the very first word of the Quran). `ayahs` is
     /// sorted in canonical mushaf order, and `startPage` is non-decreasing
     /// along that order, so the first ayah meeting the threshold is the
     /// earliest one on or after that page.

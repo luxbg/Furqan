@@ -255,47 +255,4 @@ final class StreamingEngineTests: XCTestCase {
             XCTAssertFalse(eng.committed.isEmpty, url.lastPathComponent)
         }
     }
-
-    /// Same wiring as RecitationSession: engine commits -> tracker.ingest. Correct recitation must reveal words with no halts.
-    func testEngineFeedsStrictTrackerOnCorrectRecitation() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_STREAMING_REPLAY"] == "1", "set QURAN_STREAMING_REPLAY=1")
-        var url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/audio/Al sajadah ayah 2-4 correct.m4a")
-        let custom = ProcessInfo.processInfo.environment["QURAN_AUDIO_FILE"]
-        if let custom { url = URL(fileURLWithPath: custom) }
-        let audio = try WAVLoader.load(url: url) + [Float](repeating: 0, count: 5 * sr)
-        let eng = StreamingEngine(decoder: QuranTranscriber())
-        let tracker = RecitationTracker(database: ReplayFixtureTests.database)
-        var events: [RecitationTracker.Event] = []
-        var t = 0.0
-        while t < Double(audio.count) / Double(sr) {
-            let total = Int(t * 100) * 160
-            let window = Array(audio[..<total].suffix(30 * sr))
-            if let u = eng.poll(samples: window, total: total) {
-                t += Double(u.ms) / 1000
-                let new = tracker.ingest(transcript: eng.committed.suffix(40).joined(separator: " "),
-                                         trailingSilence: u.trailingSilence || SpeechActivity.hasTrailingSilence(window), currentPages: ProcessInfo.processInfo.environment["QURAN_PAGE"].flatMap(Int.init).map { $0...$0 })
-                if custom != nil, !new.isEmpty { print(String(format: "[ev] t=%.1f committed=%d events=%d first=%@", t, eng.committed.count, new.count, "\(new[0])")) }
-                events += new
-            } else { t += 0.02 }
-        }
-        let recited = events.filter { if case .recited = $0 { return true } else { return false } }.count
-        let halts = events.filter { if case .mistake = $0 { return true } else { return false } }
-        print("[streaming] tracker recited=\(recited) halts=\(halts)")
-        print("[streaming] committed: \(eng.committed.joined(separator: " "))")
-        if custom != nil {
-            let flat = ReplayFixtureTests.database.flatWords
-            for e in events {
-                switch e {
-                case .recited(let i): print("[ev] recited \(flat[i].surah):\(flat[i].ayahNumber) w\(flat[i].wordIndexInAyah + 1)")
-                case .mistake(let i, let r, let h): print("[ev] HALT \(flat[i].surah):\(flat[i].ayahNumber) w\(flat[i].wordIndexInAyah + 1) \(r) heard \(h)")
-                case .identified(let i): print("[ev] identified \(flat[i].surah):\(flat[i].ayahNumber) w\(flat[i].wordIndexInAyah + 1)")
-                case .resumed: print("[ev] resumed")
-                case .shown: break
-                }
-            }
-            return
-        }
-        XCTAssertTrue(halts.isEmpty)
-        XCTAssertGreaterThan(recited, 40)
-    }
 }

@@ -48,9 +48,8 @@ func normalizeArabicSkeleton(_ s: String) -> String {
         .trimmingCharacters(in: .whitespaces)
 }
 
-/// Tashkeel-aware normalization for per-word correctness checking
-/// (`AyahAligner`/`RecitationSession`, applied to both `Ayah.groundTruthWords`
-/// and the live transcript). Keeps the 8 standard diacritics the ASR's
+/// Tashkeel-aware normalization for per-word comparison (applied to
+/// `Ayah.groundTruthWords`; meant for the live transcript too). Keeps the 8 standard diacritics the ASR's
 /// vocabulary can actually produce (U+064B-U+0652:
 /// fathatan/dammatan/kasratan/fatha/damma/kasra/shadda/sukun), folds alif
 /// variants, strips tatweel and purely-decorative Quran-specific annotation
@@ -91,8 +90,8 @@ func normalizeGroundTruthTashkeel(_ s: String) -> String {
     return collapsed.precomposedStringWithCanonicalMapping
 }
 
-/// Folds ة (ta marbuta) to ت, for *tashkeel-correctness comparison only*
-/// (see `AyahAligner.buildResult`) - never applied to the ground truth
+/// Folds ة (ta marbuta) to ت, for *tashkeel-correctness comparison only* -
+/// never applied to the ground truth
 /// string actually displayed/printed, which must keep the Uthmani/imlaei
 /// ة spelling. Same phonetic-equivalence rationale as the skeleton-level
 /// fold in `normalizeArabicSkeleton`: connected-state ة sounds like /t/,

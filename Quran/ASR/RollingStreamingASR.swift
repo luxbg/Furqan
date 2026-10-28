@@ -29,8 +29,6 @@ nonisolated final class RollingStreamingASR: LiveASR {
     var overlapSeconds = 2.0
     var minBoundarySeconds = 1.0
     var restartOnEmpty = true
-    /// A pause this long settles its words even before the window decodes past it (the reciter may have stopped).
-    var settleAfterPauseMs = 1000
     var maxChunksPerPoll = 6
 
     static let muqattaat: Set<String> = Set("الميم الم المص الر المر كهيعص طه طسم طس يس ص حم عسق ق ن".split(separator: " ").map { StreamingText.skeleton(String($0)) })
@@ -83,8 +81,6 @@ nonisolated final class RollingStreamingASR: LiveASR {
     private var finishedOpening = true           // a surah can open right after finishedShown
     private var finishedPauses: Set<Int> = []    // indices into finishedShown
     private var openPauses: Set<Int> = []        // shown-word counts of the open window's text at its pauses
-    private var finishedWaqf: [Int: WaqfEvidence] = [:]  // by index into finishedShown
-    private var openWaqf: [Int: WaqfEvidence] = [:]      // by shown-word count, like openPauses
 
     private let log = RollingLog()
 
@@ -98,7 +94,7 @@ nonisolated final class RollingStreamingASR: LiveASR {
         audio = []; origin = 0; db = []; loc = []; frameOrigin = 0; lastTotal = 0
         start = 0; joinNext = false; windowIndex = 0
         restartWindow()
-        finished = []; finishedShown = []; finishedOpening = true; finishedPauses = []; finishedWaqf = [:]
+        finished = []; finishedShown = []; finishedOpening = true; finishedPauses = []
     }
 
     private var boundary: Boundary? { bounds.last }
@@ -173,37 +169,15 @@ nonisolated final class RollingStreamingASR: LiveASR {
 
     private func update(chunks: Int, ms: Int) -> CausalStreamingASR.Update {
         let openRaw = pauseFlush ?? Self.words(lastText)
-        var open = dropMuqattaat(openRaw, opening: finishedOpening).words
-        // Final: committed words, the open window's words up to its last validated boundary (shown as that pause's
-        // settled text, which is what a cut there commits), or all of a pause's words once it has lasted.
-        var settledOpen = 0
-        if pauseFlush != nil, let since = inPauseSince, fed - since >= settleAfterPauseMs * 16 {
-            settledOpen = open.count
-        } else if let words = bounds.last(where: \.valid)?.words {
-            let valid = dropMuqattaat(words, opening: finishedOpening).words
-            if valid.count <= open.count {
-                open = valid + open.dropFirst(valid.count)
-                settledOpen = valid.count
-            }
-        }
+        let open = dropMuqattaat(openRaw, opening: finishedOpening).words
         let all = finishedShown + open
         let pauses = finishedPauses.union(openPauses.filter { $0 > 0 && $0 <= open.count }.map { finishedShown.count + $0 - 1 })
-        var waqf = finishedWaqf
-        for (n, e) in openWaqf where n > 0 && n <= open.count { waqf[finishedShown.count + n - 1] = e }
-        // Words the decoder can no longer roll back are final too (the pause flush runs on a copy of this same
-        // state, so it can only change what this leaves open).
-        if let stream {
-            let stable = dropMuqattaat(Array(Self.words(stream.text).prefix(stream.stableWordCount)), opening: finishedOpening).words.count
-            settledOpen = max(settledOpen, min(stable, open.count))
-        }
-        let settled = finishedShown.count + settledOpen
         // settled (a pause) or nothing open: everything is committed; else the last word is a preview
         if pauseFlush != nil || open.isEmpty {
-            return .init(committed: all, preview: [], pauseAfter: pauses, trailingSilence: true, chunks: chunks, ms: ms,
-                         settled: settled, waqf: waqf)
+            return .init(committed: all, preview: [], pauseAfter: pauses, trailingSilence: true, chunks: chunks, ms: ms)
         }
         return .init(committed: Array(all.dropLast()), preview: Array(all.suffix(1)), pauseAfter: pauses,
-                     trailingSilence: false, chunks: chunks, ms: ms, settled: settled, waqf: waqf)
+                     trailingSilence: false, chunks: chunks, ms: ms)
     }
 
     /// Feeds one chunk once the pause decision for its end is known. nil when waiting for audio.
@@ -302,16 +276,11 @@ nonisolated final class RollingStreamingASR: LiveASR {
             // first boundary of this pause: settle its text once; later points of the pause hold only silence, so the
             // cut reuses these words and costs no decode
             inPauseSince = c.pos
-            let snap = c.snap.copy()
-            let words = flush(snap)
+            let words = flush(c.snap.copy())
             chunks = 2
             pauseFlush = words
-            let shown = dropMuqattaat(words, opening: finishedOpening).words
-            if !shown.isEmpty {
-                openPauses.insert(shown.count)
-                // how sure the model is of the stopped-on word's final mark, from the same flushed state
-                if shown.last == words.last, let e = snap.finalMarkEvidence() { openWaqf[shown.count] = e }
-            }
+            let shown = dropMuqattaat(words, opening: finishedOpening).words.count
+            if shown > 0 { openPauses.insert(shown) }
         }
         let b = Boundary(pos: c.pos, snap: c.snap, words: pauseFlush)
         if let last = bounds.last, last.words != nil, last.words == b.words {
@@ -411,7 +380,7 @@ nonisolated final class RollingStreamingASR: LiveASR {
         fed -= r.dropped
         changedAt = max(0, changedAt - r.dropped)
         candidate = nil; bounds = []; boundaries = 0; shadow = nil
-        pauseFlush = nil; inPauseSince = nil; openPauses = []; openWaqf = [:]
+        pauseFlush = nil; inPauseSince = nil; openPauses = []
         lastText = s.text
         windowIndex += 1
         return true
@@ -453,7 +422,6 @@ nonisolated final class RollingStreamingASR: LiveASR {
             finishedShown += d.words
             finishedOpening = d.opening
             for n in openPauses where n > 0 && n < d.words.count { finishedPauses.insert(before + n - 1) }
-            for (n, e) in openWaqf where n > 0 && n <= d.words.count { finishedWaqf[before + n - 1] = e }
         }
         joinNext = false
         if !finishedShown.isEmpty, !kind.contains("no pause") { finishedPauses.insert(finishedShown.count - 1) }
@@ -464,7 +432,7 @@ nonisolated final class RollingStreamingASR: LiveASR {
 
     private func restartWindow() {
         stream = nil; fed = 0; lastText = ""; changedAt = 0; bounds = []; candidate = nil; boundaries = 0; boundaryNew = false
-        pauseFlush = nil; inPauseSince = nil; openPauses = []; openWaqf = [:]; shadow = nil
+        pauseFlush = nil; inPauseSince = nil; openPauses = []; shadow = nil
     }
 
     /// Drop audio and frames well before the window (the dip cut may reach `overlapSeconds` back, the floor 10 s).

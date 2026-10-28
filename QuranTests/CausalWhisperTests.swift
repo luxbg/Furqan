@@ -26,45 +26,10 @@ final class CausalWhisperTests: XCTestCase {
         }
         let sorted = ms.sorted()
         print("[causal-test] chunks=\(ms.count) ms/chunk median=\(sorted[sorted.count / 2]) p90=\(sorted[sorted.count * 9 / 10]) max=\(sorted.last!)")
-        print("[causal-test] \(RecitationTracker.transcript(words: last.committed + last.preview, pauseAfter: last.pauseAfter, limit: .max))")
+        let words = last.committed + last.preview
+        print("[causal-test] \(words.indices.map { last.pauseAfter.contains($0) ? words[$0] + " |" : words[$0] }.joined(separator: " "))")
         if let expected = env["QURAN_EXPECT"] {
             XCTAssertEqual((last.committed + last.preview).joined(separator: " "), expected)
-        }
-    }
-
-    /// Same file through the live loop's ASR -> tracker path (QURAN_TRACK=1; QURAN_ROLLING=1 for the rolling window): prints
-    /// each judged word and mistake.
-    func testTrackFile() throws {
-        let env = ProcessInfo.processInfo.environment
-        try XCTSkipUnless(env["QURAN_TRACK"] == "1", "set QURAN_TRACK=1")
-        let path = try XCTUnwrap(env["QURAN_AUDIO_FILE"], "set QURAN_AUDIO_FILE")
-        var samples = try WAVLoader.load(url: URL(fileURLWithPath: path))
-        samples += [Float](repeating: 0, count: 16_000 * 2)
-        let database = QuranDatabase()
-        let tracker = RecitationTracker(database: database)
-        let asr: LiveASR = env["QURAN_ROLLING"] == "1"
-            ? RollingStreamingASR(model: CausalWhisperModel(), shadowModel: CausalWhisperModel(),
-                                  quranWords: Set(database.flatWords.map { StreamingText.skeleton($0.groundTruth) }))
-            : CausalStreamingASR(model: CausalWhisperModel())
-        var total = 0
-        while total < samples.count {
-            total = min(samples.count, total + 800)
-            let window = Array(samples[max(0, total - 16_000 * 30)..<total])
-            let u = asr.poll(samples: window, total: total)
-            let silent = u.trailingSilence || (SpeechActivity.hasTrailingSilence(window)
-                && SpeechActivity.hasTrailingSilence(Array(window.dropLast(asr.chunkMs * 16 + 400))))
-            if u.chunks > 0 {
-                print(String(format: "[track] %6.2fs", Double(total) / 16_000), "heard: \(u.committed.suffix(3).joined(separator: " ")) | \(u.preview.joined(separator: " "))\(u.trailingSilence ? " [asr-pause]" : "")\(silent ? " [silent]" : "")")
-            }
-            for event in tracker.ingest(u, trailingSilence: silent) {
-                switch event {
-                case .identified(let i): print("[track] identified \(database.flatWords[i].surah):\(database.flatWords[i].ayahNumber)")
-                case .recited(let i): print(String(format: "[track] %6.2fs", Double(total) / 16_000), "ok \(database.flatWords[i].ayahNumber):\(database.flatWords[i].wordIndexInAyah + 1) \(database.flatWords[i].groundTruth)")
-                case .mistake(let i, let reason, let heard):
-                    print(String(format: "[track] %6.2fs", Double(total) / 16_000), "MISTAKE \(reason) \(database.flatWords[i].ayahNumber):\(database.flatWords[i].wordIndexInAyah + 1) expected \(database.flatWords[i].groundTruth) heard \(heard)")
-                default: break
-                }
-            }
         }
     }
 

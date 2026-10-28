@@ -28,15 +28,6 @@ struct ContentView: View {
     @State private var mountedRightPages: [Int]
     @State private var recitationBar = RecitationBarState()
     @State private var recitationSession: RecitationSession?
-    @State private var recitationProgress = RecitationProgress()
-    @State private var showRecitationDebug = false
-    /// Opacity for the whole spread stack, used only for the cross-fade
-    /// transition on a non-adjacent recitation-driven page jump (see
-    /// `jumpToPage(_:)`) - the geometric offset system `xOffset(for:)`
-    /// drives isn't built for jumps that aren't to a neighboring spread, so
-    /// a big jump fades out, snaps instantly, then fades back in instead of
-    /// sliding across every mounted spread in between.
-    @State private var spreadOpacity: Double = 1
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
     /// speculatively warm, in whichever direction the user just paged -
@@ -110,7 +101,6 @@ struct ContentView: View {
                             )
                         )
                 }
-                .opacity(spreadOpacity)
 
                 // Sits above the page WKWebViews so the drag is never
                 // swallowed by their own event handling.
@@ -119,12 +109,8 @@ struct ContentView: View {
                     .gesture(dragGesture(width: geo.size.width))
                     .simultaneousGesture(
                         TapGesture().onEnded {
-                            // This overlay takes every click, so a click on a red word is forwarded to its page.
-                            MushafPageView.hitTestMistake { hit in
-                                guard !hit else { return }
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    recitationBar.toggle()
-                                }
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                recitationBar.toggle()
                             }
                         }
                     )
@@ -151,15 +137,6 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .background(pageBackground)
-        .overlay(alignment: .topTrailing) {
-            if showRecitationDebug {
-                RecitationDebugPanel(
-                    progress: recitationProgress, rightPage: rightPage,
-                    onPageJump: { jumpToPage($0) }, onClose: { showRecitationDebug = false }
-                )
-                .padding(12)
-            }
-        }
         .overlay(alignment: .bottom) {
             RecitationControlBar(state: recitationBar) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
@@ -171,20 +148,12 @@ struct ContentView: View {
                         audio = file
                     }
                 }
-                let session = RecitationSession(
-                    audio: audio,
-                    currentPages: { singlePage ? rightPage...rightPage : rightPage...(rightPage + 1) },
-                    barState: recitationBar,
-                    onProgress: { recitationProgress.apply($0) },
-                    onPageJump: { jumpToPage($0) }
-                )
+                let session = RecitationSession(audio: audio, barState: recitationBar)
                 recitationSession = session
-                recitationProgress.beginSession()
                 session.start()
             } onStopReciting: {
                 recitationSession?.stop()
                 recitationSession = nil
-                recitationProgress.endSession()
             }
         }
         .onAppear {
@@ -290,83 +259,18 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func showMistake(id: String, page: Int, rect: CGRect, in view: NSView) {
-        guard let info = recitationProgress.snapshot.mistakeInfoByPage[page]?[id] else { return }
-        MistakePopover.show(info, relativeTo: rect, of: view) {
-            recitationSession?.dismissMistake(flatIndex: info.flatIndex)
-        }
-    }
-
     @ViewBuilder
     private func pageView(for page: Int) -> some View {
         if let url = store.svgURL(for: page) {
             MushafPageView(
                 svgURL: url,
                 isOpenerPage: page <= 2,
-                wordDisplayState: wordDisplayState(for: page),
-                mistakeIDs: recitationProgress.isActive ? recitationProgress.snapshot.mistakeIDsByPage[page] ?? [] : [],
-                onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) },
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             pageBackground
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    /// Pure function of a page number, so it's correct even for a page
-    /// that isn't currently mounted. The active page (frontier word) is
-    /// masked progressively; pages before it are fully recited/revealed
-    /// (masked only to carry the highlight when it's still on the page
-    /// just finished); pages after it are fully hidden.
-    private func wordDisplayState(for page: Int)
-        -> MushafPageView.WordDisplayState
-    {
-        guard recitationProgress.isActive else { return .unmasked }
-        let snapshot = recitationProgress.snapshot
-        guard let active = snapshot.activePage else {
-            return .masked(revealedIDs: [], highlightedIDs: [], errorIDs: [], frontierIDs: [])
-        }
-        if page > active {
-            return .masked(revealedIDs: [], highlightedIDs: [], errorIDs: [], frontierIDs: [])
-        }
-        let onHighlightPage = snapshot.highlightPage == page
-        if page < active, !onHighlightPage { return .unmasked }
-        return .masked(
-            revealedIDs: snapshot.revealedIDsByPage[page] ?? [],
-            highlightedIDs: onHighlightPage ? snapshot.highlightedWordIDs : [],
-            errorIDs: page == active ? snapshot.errorWordIDs : [],
-            frontierIDs: page == active ? snapshot.frontierWordIDs : []
-        )
-    }
-
-    /// Follows the reciter to whichever page they're currently on. Reuses
-    /// the neighbor-carry spring only when the target is exactly one
-    /// spread away (the common case as recitation continues page by page);
-    /// anything farther - typically just the first jump of a session, from
-    /// wherever the app happened to be showing to wherever the reciter
-    /// actually started - cross-fades instead, since the spring's
-    /// carry-offset math only makes sense for a single-step neighbor swap.
-    private func jumpToPage(_ page: Int) {
-        let target = singlePage ? page : oddPageAtOrBelow(page)
-        guard target != rightPage else { return }
-        registerVisit(target)
-
-        guard abs(target - rightPage) == pageStep else {
-            withAnimation(.easeOut(duration: 0.15)) {
-                spreadOpacity = 0
-            } completion: {
-                rightPage = target
-                withAnimation(.easeIn(duration: 0.2)) {
-                    spreadOpacity = 1
-                }
-            }
-            return
-        }
-
-        withAnimation(DragPhysics.commitSpring) {
-            rightPage = target
         }
     }
 
@@ -475,10 +379,6 @@ struct ContentView: View {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
-        if event.keyCode == 2, event.modifierFlags.contains([.command, .option]) {  // ⌥⌘D
-            showRecitationDebug.toggle()
-            return nil
-        }
         switch event.keyCode {
         case 123:  // left arrow -> forward in reading order (right-to-left)
             if adjacentRightPage(after: rightPage) != nil {

@@ -1,88 +1,39 @@
 import Foundation
 
-/// Orchestrates live recitation: mic capture -> causal streaming Whisper
-/// (`LiveASR`: rolling window or pause segments) -> `RecitationTracker` (identification, then word-by-word `TrackState`)
-/// -> `RecitationProgressTracker` projection for the mushaf UI.
+/// Live transcription: mic capture -> causal streaming Whisper (`LiveASR`: rolling window or pause segments) -> the
+/// transcript in the control bar. Nothing else: no alignment, no tracking.
 ///
-/// Once locked, Quran text far from where the reciter is (more than an ayah ahead, another surah) is ignored:
-/// moving elsewhere means ending the session and starting a new one.
-///
-/// `nonisolated` so its background tick loop can call the blocking ASR
-/// decode without hopping through the main actor; only the UI-facing
-/// `barState`/`onProgress`/`onPageJump` writes hop back via `@MainActor`.
+/// `nonisolated` so its background tick loop can call the blocking ASR decode without hopping through the main actor;
+/// only the `barState` writes hop back via `@MainActor`.
 nonisolated final class RecitationSession {
     private let audio: AudioSource
-    private let currentPages: () -> ClosedRange<Int>
     private let barState: RecitationBarState
-    private let onProgress: @MainActor (RecitationProgressSnapshot) -> Void
-    private let onPageJump: @MainActor (Int) -> Void
 
     private var loopTask: Task<Void, Never>?
 
-    private var tracker: RecitationTracker?
-    /// Streaming ASR between the mic and the tracker: committed words, plus the open segment's last word as a
-    /// provisional preview (it can still change).
+    /// Streaming ASR: committed words, plus the open segment's last word as a preview (it can still change).
     private var asr: LiveASR?
     /// Which front end `asr` is (`RecitationBarState.isRolling` when it was made): a toggle mid-session swaps it.
     private var asrRolling = true
     /// Set by `tick` when it ran a decode; the loop only idles-sleeps otherwise.
     private var didDecode = false
-    /// Total samples the mic had at the last decode - skip re-decoding until
-    /// enough new audio has arrived to matter.
+    /// Total samples the mic had at the last decode - skip re-decoding until enough new audio has arrived to matter.
     private var lastDecodedTotal = 0
-    private var lastTranscript = ""
-    private var lastDispatched = RecitationProgressSnapshot.empty
-    /// Ayah index of the most recently logged recited word.
-    private var lastPrintedAyahIndex: Int?
 
-    private let strictness = RecitationStrictness()
-    private let dismissLock = NSLock()
-    private var pendingDismissals: [Int] = []
-
-    /// UI -> tick loop: the reciter says this counted mistake was not one. Applied on the next tick.
-    func dismissMistake(flatIndex: Int) {
-        dismissLock.lock()
-        pendingDismissals.append(flatIndex)
-        dismissLock.unlock()
-    }
-
-    private func applyDismissals() {
-        dismissLock.lock()
-        let indices = pendingDismissals
-        pendingDismissals = []
-        dismissLock.unlock()
-        guard !indices.isEmpty, let tracker else { return }
-        for index in indices { tracker.dismissMistake(flatIndex: index) }
-        publish(tracker.snapshot())
-    }
-
-    init(
-        audio: AudioSource = MicrophoneCapture(),
-        currentPages: @escaping () -> ClosedRange<Int>,
-        barState: RecitationBarState,
-        onProgress: @escaping @MainActor (RecitationProgressSnapshot) -> Void,
-        onPageJump: @escaping @MainActor (Int) -> Void
-    ) {
+    init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState) {
         self.audio = audio
-        self.currentPages = currentPages
         self.barState = barState
-        self.onProgress = onProgress
-        self.onPageJump = onPageJump
     }
 
     func start() {
         setvbuf(stdout, nil, _IOLBF, 0)    // line-buffered: a log redirected to a file keeps up with the session
-        resetTracking()
         lastDecodedTotal = 0
-        lastTranscript = ""
 
         let barState = barState
         loopTask = Task {
-            // Models first (the slow part; cached after the first
-            // session), then the mic, then flip the UI to recording - so
-            // the button shows loading until the pipeline can actually
-            // keep up, and no stale audio is buffered during the load.
-            let (database, model) = RecitationResources.load()
+            // Model first (the slow part; cached after the first session), then the mic, then flip the UI to
+            // recording - so the button shows loading until the pipeline can keep up.
+            let model = RecitationResources.load().1
             guard !Task.isCancelled else { return }
             do {
                 try await audio.start()
@@ -97,23 +48,19 @@ nonisolated final class RecitationSession {
             }
             await MainActor.run { barState.startRecording() }
 
-            let tracker = RecitationTracker(database: database)
-            tracker.strictness = strictness
-            self.tracker = tracker
             self.asr = makeASR(model: model)
             while !Task.isCancelled {
-                // Decode-bound: no fixed sleep - a new decode starts as
-                // soon as the last one finishes (tick idles itself when no
-                // new audio has arrived).
+                // Decode-bound: a new decode starts as soon as the last one finishes (tick idles itself when no new
+                // audio has arrived).
                 didDecode = false
-                await tick(database: database)
+                tick()
                 if !didDecode { try? await Task.sleep(nanoseconds: 50_000_000) }
             }
         }
     }
 
     func stop() {
-        // Keep the last ~30 s of audio so a misbehaving recitation can be replayed (QURAN_AUDIO_FILE in StreamingEngineTests).
+        // Keep the last ~30 s of audio so a misbehaving recitation can be replayed (QURAN_AUDIO_FILE in CausalWhisperTests).
         let (samples, _) = audio.snapshot()
         if samples.count > 16_000 { Self.saveDebugWAV(samples) }
         loopTask?.cancel()
@@ -142,34 +89,19 @@ nonisolated final class RecitationSession {
             : CausalStreamingASR(model: model)
     }
 
-    private func resetTracking() {
-        asr?.reset()
-        lastPrintedAyahIndex = nil
-        lastDispatched = .empty
-    }
-
-    private func tick(database: QuranDatabase) async {
-        applyDismissals()
+    private func tick() {
         let (allSamples, total) = audio.snapshot()
         guard !allSamples.isEmpty else { return }
-        // Chunks are 600 ms; polling every ~50 ms keeps the added wait small.
+        // Chunks are 300 ms; polling every ~50 ms keeps the added wait small.
         guard total - lastDecodedTotal >= 800 else { return }
         lastDecodedTotal = total
-        guard var asr, var tracker else { return }
+        guard var asr else { return }
         if barState.isRolling != asrRolling {
             asr = makeASR(model: RecitationResources.load().1)
             self.asr = asr
-            // the new front end's words start over: so does tracking
-            tracker = RecitationTracker(database: database)
-            tracker.strictness = strictness
-            self.tracker = tracker
-            resetTracking()
-            dispatch(.empty)
         }
-        tracker.strictness.haltOnMistake = barState.isStrict
         let update = asr.poll(samples: allSamples, total: total)
         didDecode = update.chunks > 0
-        let decodeMs = update.ms
         if update.chunks > 0 {
             print("[causal] \(update.ms)ms/chunk committed=\(update.committed.count) preview=\(update.preview.joined(separator: " "))")
         }
@@ -180,76 +112,6 @@ nonisolated final class RecitationSession {
         Task { @MainActor in
             barState.liveTranscript = shown
             barState.liveProvisional = provisional
-        }
-
-        // The tracker gets every word including the open segment's unfinished last one: it only counts mistakes on
-        // settled words, but shows a right word as soon as it is heard. Raw-audio silence only counts once the decoder
-        // has had a chunk to hear it (else a pause judges a word whose last letters are still in the next chunk) and the
-        // reciter is still quiet now (else a word started right after the pause is judged half-heard).
-        let events = tracker.ingest(
-            update,
-            trailingSilence: update.trailingSilence || (SpeechActivity.hasTrailingSilence(allSamples) && SpeechActivity.hasTrailingSilence(Array(allSamples.dropLast(asr.chunkMs * 16 + 400)))), currentPages: currentPages()
-        )
-        if !events.isEmpty { print("[latency] chunk=\(decodeMs)ms") }
-        log(events, database: database)
-        publish(tracker.snapshot())
-    }
-
-    private func log(_ events: [RecitationTracker.Event], database: QuranDatabase) {
-        let flat = database.flatWords
-        for event in events {
-            switch event {
-            case .identified(let index):
-                let ayah = database.ayahs[flat[index].ayahIndex]
-                print("[ayah] identified \(ayah.surah):\(ayah.ayahNumber)  \(ayah.textUthmani)")
-                lastPrintedAyahIndex = nil
-            case .recited(let index):
-                let word = flat[index]
-                let ayah = database.ayahs[word.ayahIndex]
-                if lastPrintedAyahIndex != word.ayahIndex {
-                    print("[ayah] advancing to \(ayah.surah):\(ayah.ayahNumber)")
-                    lastPrintedAyahIndex = word.ayahIndex
-                }
-                print("  \u{2713} \(ayah.surah):\(ayah.ayahNumber) word \(word.wordIndexInAyah + 1)/\(ayah.groundTruthWords.count): \"\(word.groundTruth)\"")
-            case .mistake(let index, let reason, let heard):
-                guard index < flat.count else { continue }
-                let word = flat[index]
-                let ayah = database.ayahs[word.ayahIndex]
-                print("  \u{2717} \(ayah.surah):\(ayah.ayahNumber) word \(word.wordIndexInAyah + 1) \(Self.describe(reason)): expected \"\(word.groundTruth)\", heard \"\(heard)\"")
-            case .resumed, .shown:
-                break
-            }
-        }
-    }
-
-    private static func describe(_ reason: HaltReason) -> String {
-        switch reason {
-        case .wrongWord: return "wrong word"
-        case .skippedWord: return "skipped word"
-        case .tashkeel: return "wrong tashkeel"
-        case .addedWord: return "added word before"
-        }
-    }
-
-    private func publish(_ snapshot: RecitationProgressSnapshot) {
-        guard snapshot != lastDispatched else { return }
-        lastDispatched = snapshot
-        dispatch(snapshot)
-    }
-
-    private func dispatch(_ snapshot: RecitationProgressSnapshot) {
-        let onProgress = onProgress
-        let onPageJump = onPageJump
-        let barState = barState
-        Task { @MainActor in
-            onProgress(snapshot)
-            if snapshot.activePage != nil {
-                barState.accuracy = snapshot.accuracy
-                barState.mistakes = snapshot.mistakeCount
-            }
-            if let page = snapshot.activePage {
-                onPageJump(page)
-            }
         }
     }
 }

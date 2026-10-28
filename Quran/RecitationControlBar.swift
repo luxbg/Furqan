@@ -18,16 +18,9 @@ final class RecitationBarState {
     /// Between tapping start and the pipeline (models + mic) being ready:
     /// the button shows a spinner and the timer hasn't started.
     var isPreparing = false
-    /// Strict mode: a wrong word stays hidden until recited correctly (then shows red). Off: it shows red and the
-    /// reciter moves on.
-    var isStrict = true
     /// ASR front end: rolling ~29 s window cut at pauses (any length) vs. the older pause-segment engine. Swaps live.
     var isRolling = true
     var elapsed: TimeInterval = 0
-
-    /// % of recited words that were right, and counted wrong spots (see `MistakeLedger`).
-    var accuracy: Int = 100
-    var mistakes: Int = 0
 
     /// Live in-progress Arabic ASR transcript, written to from elsewhere as
     /// recognition results stream in. Purely display data - no logic here.
@@ -47,8 +40,6 @@ final class RecitationBarState {
         isPreparing = false
         isRecording = true
         elapsed = 0
-        accuracy = 100
-        mistakes = 0
         startTimer()
     }
 
@@ -77,7 +68,7 @@ final class RecitationBarState {
 /// stretch (circle -> pill -> rounded rectangle) instead of cross-fading
 /// between separately-shaped views. Only the content inside cross-fades.
 /// Idle tap starts a recording session; the same control then shows
-/// elapsed time and live accuracy/mistake stats with quiet strict/Done
+/// elapsed time and the live transcript with quiet Rolling/Done
 /// controls. Tapping the page content anywhere toggles the whole control's
 /// visibility - `state.toggle()` - independent of whether a session is in
 /// progress.
@@ -92,7 +83,7 @@ struct RecitationControlBar: View {
     private let expandedIdleWidth: CGFloat = 190
     private let preparingWidth: CGFloat = 236
     private let recordingWidth: CGFloat = 220
-    private let recordingHeight: CGFloat = 150
+    private let recordingHeight: CGFloat = 120
 
     private var idleLabelWidth: CGFloat {
         state.isPreparing ? preparingWidth : (state.isExpanded ? expandedIdleWidth : idleSize)
@@ -201,23 +192,6 @@ struct RecitationControlBar: View {
         }
         .buttonStyle(.plain)
         .disabled(state.isPreparing)
-        .overlay(alignment: .trailing) {
-            if state.isPreparing { strictButton.padding(.trailing, 20) }
-        }
-    }
-
-    private var strictButton: some View {
-        Button {
-            state.isStrict.toggle()
-        } label: {
-            Image(systemName: state.isStrict ? "checkmark.shield.fill" : "shield")
-                .font(.system(size: 15, weight: .medium))
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(state.isStrict ? Color.primary : Color.secondary)
-        .help(state.isStrict ? "Strict mode on: wrong words stay hidden" : "Strict mode off: wrong words show red, keep going")
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isStrict)
     }
 
     private var rollingButton: some View {
@@ -249,29 +223,18 @@ struct RecitationControlBar: View {
                 Color.clear.frame(width: 8, height: 8)
             }
 
-            Text("\(state.accuracy)% accuracy \u{00B7} \(state.mistakes) spots")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Self.statColor(accuracy: state.accuracy))
-
-            // Quiet, secondary readout of the in-progress ASR transcript -
-            // deliberately small/low-contrast and single-line so it never
-            // competes with the accuracy stat above, which stays the primary
-            // focus. Right-aligned for Arabic text.
-            (Text(state.liveTranscript).foregroundStyle(.tertiary)
-                + Text(state.liveProvisional.isEmpty ? "" : " " + state.liveProvisional).foregroundStyle(.quaternary))
-                .font(.system(size: 10.5))
+            // The in-progress ASR transcript, right-aligned for Arabic text; the still-changing last word lighter.
+            (Text(state.liveTranscript).foregroundStyle(.secondary)
+                + Text(state.liveProvisional.isEmpty ? "" : " " + state.liveProvisional).foregroundStyle(.tertiary))
+                .font(.system(size: 13))
                 .lineLimit(1)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .environment(\.layoutDirection, .rightToLeft)
 
             HStack {
-                // balances "Done" so the strict toggle stays centred
+                // balances "Done" so the Rolling toggle stays centred
                 Text("Done").hidden()
-
-                Spacer()
-
-                strictButton
 
                 Spacer()
 
@@ -291,18 +254,6 @@ struct RecitationControlBar: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .frame(width: recordingWidth, height: recordingHeight)
-    }
-
-    /// 100% = the dock's green (`Color.green`, as on the recording dot) -> 80% and
-    /// below = the app's muted error red (#D9453B), blended in HSB so the middle
-    /// is a clean orange/yellow rather than the muddy brown/olive of an RGB blend.
-    static func statColor(accuracy: Int) -> Color {
-        let t = min(1, max(0, Double(accuracy - 80) / 20))
-        var green: (h: CGFloat, s: CGFloat, b: CGFloat) = (0, 0, 0)
-        NSColor(Color.green).usingColorSpace(.sRGB)?.getHue(&green.h, saturation: &green.s, brightness: &green.b, alpha: nil)
-        let red: (h: CGFloat, s: CGFloat, b: CGFloat) = (0.0, 0.72, 0.85)
-        func mix(_ a: CGFloat, _ b: CGFloat) -> Double { Double(a + (b - a) * CGFloat(t)) }
-        return Color(hue: mix(red.h, green.h), saturation: mix(red.s, green.s), brightness: mix(red.b, green.b))
     }
 
     private var formattedElapsed: String {
