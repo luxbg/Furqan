@@ -2,11 +2,21 @@ import SwiftUI
 
 @main
 struct QuranApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .frame(minWidth: 420, idealWidth: 1512, minHeight: 760, idealHeight: 912)
         }
         .windowResizability(.contentSize)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // The Dock's icon comes from LaunchServices' cache, which loses it for a rebuilt or moved bundle (stale or
+        // duplicate Quran.app copies); setting it from the asset catalog keeps it showing while the app runs.
+        if let icon = NSImage(named: "AppIcon") { NSApp.applicationIconImage = icon }
     }
 }

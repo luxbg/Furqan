@@ -163,7 +163,7 @@ final class RecitationStateMachineTests: XCTestCase {
     }
 
     func testWaqfFormAcceptedOnlyBeforePause() {
-        // last word of 1:2 - pausing on it is said with sukun
+        // last word of 1:3 - pausing on it is said with sukun
         let last = flatIndex(1, 3, 1)
         let w = flat[last].groundTruth
         let paused = RecitationStateMachine.stripFinalHaraka(w) + "\u{0652}"
@@ -262,6 +262,46 @@ final class RecitationStateMachineTests: XCTestCase {
         XCTAssertEqual(m.frontier, s + 1)
         XCTAssertNil(m.halt)
         XCTAssertFalse(RecitationStateMachine.differsOnlyByLongVowelLetter("من", "مي"), "short words stay strict")
+    }
+
+    func testModelLetterConfusionsAreForgiven() {
+        // live: صَنَعُوا heard as صَلَعُوا (11:16), حَسَنًا as حَسَدًا (11:3)
+        for (surah, ayah, word, heard) in [(11, 16, 10, "صلعوا"), (11, 3, 8, "حسدا")] {
+            let s = flatIndex(surah, ayah, word)
+            var m = machine(at: s)
+            _ = feed(&m, [ObservedWord(skeleton: heard, tashkeel: heard)])
+            XCTAssertEqual(m.frontier, s + 1, "\(flat[s].skeleton) vs \(heard)")
+            XCTAssertNil(m.halt)
+        }
+        XCTAssertTrue(RecitationStateMachine.differsByConfusableLetter("يثلون", "يثنون"))
+        XCTAssertFalse(RecitationStateMachine.differsByConfusableLetter("ليستخفروا", "ليستخفوا"), "an inserted letter is not forgiven")
+        XCTAssertFalse(RecitationStateMachine.differsByConfusableLetter("ما", "لا"), "short words stay strict")
+        XCTAssertFalse(RecitationStateMachine.differsByConfusableLetter("كتاب", "كتاض"), "unrelated letters stay strict")
+    }
+
+    func testStoppingOnAnyWordWaivesItsLastHarakah() {
+        // live: 11:5 ends الصُّدُورِ; the reciter stopped (sukun) and the ASR wrote الصُّدُورَ. Only a real pause counts:
+        // joined to the next ayah the harakah is judged.
+        let s = flatIndex(11, 5, 18)
+        XCTAssertEqual(flat[s].skeleton, "الصدور")
+        let next = ObservedWord(skeleton: "و", tashkeel: "وَ")
+        var joined = machine(at: s)
+        _ = feed(&joined, [ObservedWord(skeleton: "الصدور", tashkeel: "الصُّدُورَ"), next])
+        XCTAssertEqual(joined.halt, .tashkeel)
+        var stopped = machine(at: s)
+        _ = feed(&stopped, [ObservedWord(skeleton: "الصدور", tashkeel: "الصُّدُورَ", pauseAfter: true), next])
+        XCTAssertNil(stopped.halt)
+        XCTAssertEqual(stopped.frontier, s + 1)
+    }
+
+    func testSplitIdghamIsOneWord() {
+        // 11:14: the text spells فَإِلَّمْ as one word; the ASR hears "فَإِنْ لَمْ"
+        let s = flatIndex(11, 14)
+        XCTAssertEqual(flat[s].skeleton, "فالم")
+        var m = machine(at: s)
+        _ = feed(&m, [ObservedWord(skeleton: "فان", tashkeel: "فَإِنْ"), ObservedWord(skeleton: "لم", tashkeel: "لَمْ")])
+        XCTAssertEqual(m.frontier, s + 1)
+        XCTAssertNil(m.halt)
     }
 
     func testUnsettledLastWordIsNotJudged() {

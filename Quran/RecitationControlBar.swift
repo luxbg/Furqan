@@ -22,6 +22,8 @@ final class RecitationBarState {
     /// Strict mode: a wrong word stays hidden until recited correctly (then shows red). Off: it shows red and the
     /// reciter moves on.
     var isStrict = true
+    /// ASR front end: rolling ~29 s window cut at pauses (any length) vs. the older pause-segment engine. Swaps live.
+    var isRolling = true
     var elapsed: TimeInterval = 0
 
     /// % of recited words that were right, and counted wrong spots (see `MistakeLedger`).
@@ -230,6 +232,19 @@ struct RecitationControlBar: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isStrict)
     }
 
+    private var rollingButton: some View {
+        Button {
+            state.isRolling.toggle()
+        } label: {
+            Text(state.isRolling ? "Rolling" : "Segments")
+                .font(.system(size: 12, weight: .medium))
+                .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help(state.isRolling ? "ASR: rolling 29 s window cut at pauses (tap for pause segments)" : "ASR: pause segments (tap for rolling window)")
+    }
+
     private var recordingContent: some View {
         VStack(spacing: 10) {
             HStack {
@@ -280,6 +295,10 @@ struct RecitationControlBar: View {
                 Spacer()
 
                 strictButton
+
+                Spacer()
+
+                rollingButton
 
                 Spacer()
 

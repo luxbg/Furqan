@@ -254,7 +254,36 @@ struct RecitationStateMachine {
         if Self.differsOnlyByLongVowelLetter(words[i].skeleton, expected) {
             return (1, 1, !Self.differsOnlyByFinalAlif(words[i].skeleton, expected))
         }
+        // The model's known letter mix-ups (ن for ل, ز for ذ ...): its error, not the reciter's. Spelling only, so
+        // harakat are not judged.
+        if Self.differsByConfusableLetter(words[i].skeleton, expected) { return (1, 1, true) }
+        // Idgham: a nun assimilated into the next word's ل/ر/م/و/ي is written once (فَإِلَّمْ) but the ASR splits
+        // it back out ("فَإِنْ لَمْ").
+        if i + 1 < words.count, words[i].skeleton.hasSuffix("ن"),
+           String(words[i].skeleton.dropLast()) + words[i + 1].skeleton == expected {
+            return (2, 1, true)
+        }
         return nil
+    }
+
+    /// Letter pairs the streaming model confuses (its CER is ~0.7%, so a hit is nearly always the model, not the
+    /// reciter). From its eval transcripts (ز/ذ, ز/س, ث/ف, ج/ش, د/ذ, د/ج) and live sessions (ن/ل, ن/د, ن/ر, م/ب, خ/ف).
+    private static let confusableLetters: Set<String> = {
+        let pairs = ["نل", "نر", "لر", "ند", "مب", "زذ", "زس", "ثف", "ثس", "جش", "خف", "خك", "دذ", "دج", "هح", "عخ"]
+        return Set(pairs.flatMap { [$0, String($0.reversed())] })
+    }()
+
+    /// Same word but for one letter the model confuses, in a word of 4+ letters (short
+    /// words are too often a different word: لا/ما).
+    static func differsByConfusableLetter(_ heard: String, _ expected: String) -> Bool {
+        let h = Array(heard), e = Array(expected)
+        guard e.count >= 4, !heard.contains(" ") else { return false }
+        if h.count == e.count {
+            let diff = zip(h, e).enumerated().filter { $0.element.0 != $0.element.1 }
+            guard diff.count == 1, let d = diff.first else { return false }
+            return confusableLetters.contains(String([d.element.0, d.element.1]))
+        }
+        return false
     }
 
     /// Whisper's orthography routinely drops/adds a long-vowel letter

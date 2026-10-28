@@ -31,7 +31,9 @@ nonisolated final class RecitationSession {
     private var tracker: RecitationTracker?
     /// Streaming ASR between the mic and the tracker: committed words, plus the open segment's last word as a
     /// provisional preview (it can still change).
-    private var asr: CausalStreamingASR?
+    private var asr: LiveASR?
+    /// Which front end `asr` is (`RecitationBarState.isRolling` when it was made): a toggle mid-session swaps it.
+    private var asrRolling = true
     private var wasPaused = false
     /// Set by `tick` when it ran a decode; the loop only idles-sleeps otherwise.
     private var didDecode = false
@@ -80,6 +82,7 @@ nonisolated final class RecitationSession {
     }
 
     func start() {
+        setvbuf(stdout, nil, _IOLBF, 0)    // line-buffered: a log redirected to a file keeps up with the session
         resetTracking()
         wasPaused = false
         lastDecodedTotal = 0
@@ -109,7 +112,7 @@ nonisolated final class RecitationSession {
             let tracker = RecitationTracker(database: database)
             tracker.strictness = strictness
             self.tracker = tracker
-            self.asr = CausalStreamingASR(model: model)
+            self.asr = makeASR(model: model)
             while !Task.isCancelled {
                 // Decode-bound: no fixed sleep - a new decode starts as
                 // soon as the last one finishes (tick idles itself when no
@@ -141,6 +144,14 @@ nonisolated final class RecitationSession {
         for v in pcm { put(v) }
         try? data.write(to: url)
         print("[stream] saved last session audio to \(url.path)")
+    }
+
+    private func makeASR(model: CausalWhisperModel) -> LiveASR {
+        asrRolling = barState.isRolling
+        print("[asr] \(asrRolling ? "rolling window" : "pause segments")")
+        return asrRolling
+            ? RollingStreamingASR(model: model, shadowModel: RecitationResources.shadowModel(), quranWords: RecitationResources.quranWords())
+            : CausalStreamingASR(model: model)
     }
 
     private func resetTracking() {
@@ -179,10 +190,16 @@ nonisolated final class RecitationSession {
 
         let (allSamples, total) = audio.snapshot()
         guard !allSamples.isEmpty else { return }
-        // Chunks are 300 ms; polling every ~50 ms keeps the added wait small.
+        // Chunks are 600 ms; polling every ~50 ms keeps the added wait small.
         guard total - lastDecodedTotal >= 800 else { return }
         lastDecodedTotal = total
-        guard let asr, let tracker else { return }
+        guard var asr, let tracker else { return }
+        if barState.isRolling != asrRolling {
+            asr = makeASR(model: RecitationResources.load().1)
+            self.asr = asr
+            resetTracking()
+            dispatch(.empty)
+        }
         tracker.strictness.haltOnMistake = barState.isStrict
         let update = asr.poll(samples: allSamples, total: total)
         didDecode = update.chunks > 0
@@ -201,10 +218,12 @@ nonisolated final class RecitationSession {
 
         // The tracker gets every word including the open segment's unfinished last one: it never judges or commits
         // a final word until another word has started (or the reciter paused), but shows it tentatively. Holding
-        // it back here as well delayed every word by one more word.
+        // it back here as well delayed every word by one more word. Raw-audio silence only counts once the decoder
+        // has had a chunk to hear it (else a pause judges a word whose last letters are still in the next chunk) and the
+        // reciter is still quiet now (else a word started right after the pause is judged half-heard).
         let events = tracker.ingest(
             transcript: RecitationTracker.transcript(words: update.committed + update.preview, pauseAfter: update.pauseAfter),
-            trailingSilence: update.trailingSilence || SpeechActivity.hasTrailingSilence(allSamples), currentPages: currentPages()
+            trailingSilence: update.trailingSilence || (SpeechActivity.hasTrailingSilence(allSamples) && SpeechActivity.hasTrailingSilence(Array(allSamples.dropLast(asr.chunkMs * 16 + 400)))), currentPages: currentPages()
         )
         if !events.isEmpty { print("[latency] chunk=\(decodeMs)ms") }
         log(events, database: database)
@@ -285,5 +304,29 @@ nonisolated enum RecitationResources {
         let loaded = (QuranDatabase(), CausalWhisperModel())
         cached = loaded
         return loaded
+    }
+
+    private static var shadow: CausalWhisperModel?
+    private static var words: Set<String>?
+
+    /// Second model instance for the rolling window's shadow stream (decodes the next window ahead of a cut).
+    static func shadowModel() -> CausalWhisperModel {
+        lock.lock()
+        defer { lock.unlock() }
+        if let shadow { return shadow }
+        let m = CausalWhisperModel()
+        shadow = m
+        return m
+    }
+
+    /// Skeletons of every Quran word (glued-muqatta'at check in the rolling window).
+    static func quranWords() -> Set<String> {
+        let database = load().0
+        lock.lock()
+        defer { lock.unlock() }
+        if let words { return words }
+        let w = Set(database.flatWords.map { StreamingText.skeleton($0.groundTruth) })
+        words = w
+        return w
     }
 }
