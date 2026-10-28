@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Drives the real mushaf UI through `RecitationStateMachine` by hand - no
+/// Drives the real mushaf UI through `TrackState` by hand - no
 /// mic, no ASR. Toggled with ⌥⌘D from `ContentView`.
 struct RecitationDebugPanel: View {
     let progress: RecitationProgress
@@ -9,7 +9,8 @@ struct RecitationDebugPanel: View {
     let onClose: () -> Void
 
     @State private var database: QuranDatabase?
-    @State private var machine = RecitationStateMachine()
+    @State private var state = TrackState()
+    @State private var textIndex: QuranTextIndex?
     @State private var status = "not locked"
 
     var body: some View {
@@ -55,8 +56,8 @@ struct RecitationDebugPanel: View {
         let db = db()
         let page = rightPage
         guard let ayah = (db.ayahIndicesByPage[page] ?? db.ayahIndicesByPage[page + 1])?.first else { return }
-        machine = RecitationStateMachine()
-        machine.lock(at: db.flatStart(ofAyahIndex: ayah))
+        state = TrackState()
+        state.lock(at: db.flatStart(ofAyahIndex: ayah))
         refresh()
     }
 
@@ -68,24 +69,31 @@ struct RecitationDebugPanel: View {
     }
 
     private func feed(_ words: [ObservedWord]) {
-        _ = machine.process(words: words, pauseAfterLast: true, flat: db().flatWords)
+        let flat = db().flatWords
+        let index = textIndex ?? QuranTextIndex(flat: flat)
+        textIndex = index
+        var (i, steps) = (0, 0)
+        while i < words.count, steps < 1_000, case .move(let move) = state.decide(words, at: i, end: true, flat: flat, index: index) {
+            i += state.apply(move, flat: flat)
+            steps += 1
+        }
         refresh()
     }
 
-    private func say(correct n: Int) { feed(observed(machine.cursor..<(machine.cursor + n))) }
+    private func say(correct n: Int) { feed(observed(state.cursor..<(state.cursor + n))) }
 
     private func sayAyah() {
         let flat = db().flatWords
-        guard flat.indices.contains(machine.cursor) else { return }
-        let ayah = flat[machine.cursor].ayahIndex
+        guard flat.indices.contains(state.cursor) else { return }
+        let ayah = flat[state.cursor].ayahIndex
         let end = db().flatStart(ofAyahIndex: ayah) + db().ayahs[ayah].groundTruthWords.count
-        feed(observed(machine.cursor..<max(end, machine.cursor + 1)))
+        feed(observed(state.cursor..<max(end, state.cursor + 1)))
     }
 
     private func saySlip(_ slip: Slip) {
         let flat = db().flatWords
-        guard flat.indices.contains(machine.cursor) else { return }
-        let w = flat[machine.cursor]
+        guard flat.indices.contains(state.cursor) else { return }
+        let w = flat[state.cursor]
         switch slip {
         case .wrong: feed([ObservedWord(skeleton: w.skeleton + "ن", tashkeel: w.skeleton + "ن")])
         case .tashkeel:
@@ -94,20 +102,20 @@ struct RecitationDebugPanel: View {
         }
     }
 
-    private func saySkip() { feed(observed((machine.cursor + 1)..<(machine.cursor + 2))) }
+    private func saySkip() { feed(observed((state.cursor + 1)..<(state.cursor + 2))) }
 
     private func sayBack(_ n: Int) {
-        let from = max(machine.start, machine.cursor - n)
+        let from = max(state.start, state.cursor - n)
         feed(observed(from..<(from + n + 1)))
     }
 
     private func refresh() {
         let db = db()
-        let snapshot = RecitationProgressTracker.snapshot(machine: machine, database: db)
+        let snapshot = RecitationProgressTracker.snapshot(state: state, database: db)
         progress.apply(snapshot)
         if let page = snapshot.activePage { onPageJump(page) }
-        var line = "S=\(machine.start) c=\(machine.cursor) F=\(machine.frontier)"
-        if let halt = machine.halt { line += "  HALT(\(halt))" }
+        var line = "S=\(state.start) c=\(state.cursor) F=\(state.frontier)"
+        if let halt = state.halt { line += "  HALT(\(halt))" }
         status = line
     }
 }

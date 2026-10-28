@@ -1,276 +1,173 @@
 import Foundation
 
-/// Transcript-in, events-out core of live recitation: identification,
-/// stabilization, strict state machine. No mic/ASR/UI - `RecitationSession`
-/// drives it from live audio, tests and the replay harness from recorded
-/// or synthetic hypotheses, so both exercise the identical logic.
+/// ASR-words-in, events-out core of live recitation: identification, then word-by-word tracking (`TrackState`).
+/// No mic/ASR/UI - `RecitationSession` drives it from live audio, tests and the replay harness from recorded or
+/// synthetic words, so both exercise the identical logic.
+///
+/// Two folds over the heard words: `state` over settled words only (they never change, so every verdict there is
+/// final - mistakes are only ever counted here), and a display copy continued over the still-open words that only
+/// takes correct moves, so a right word shows as soon as one decode has it.
 nonisolated final class RecitationTracker {
     enum Event: Equatable {
-        case identified(flatIndex: Int, provisional: Bool)
-        /// A provisional lock failed verification and was dropped.
-        case reopened
-        /// Frontier word `flatIndex` was recited correctly (revealed).
+        case identified(flatIndex: Int)
+        /// Frontier word `flatIndex` was reached (revealed for good).
         case recited(flatIndex: Int)
-        case halted(flatIndex: Int, reason: HaltReason, heard: String)
-        /// A halt cleared (the expected word was recited correctly).
+        /// A word was counted wrong.
+        case mistake(flatIndex: Int, reason: HaltReason, heard: String)
+        /// A strict-mode halt cleared (the frontier word was recited correctly).
         case resumed
-        /// Word `flatIndex` first became visible - possibly tentatively,
-        /// a decode before `.recited` confirms it. Latency is measured on
-        /// this.
+        /// Word `flatIndex` first became visible - possibly tentatively, before `.recited` confirms it. Latency is
+        /// measured on this.
         case shown(flatIndex: Int)
     }
 
     let database: QuranDatabase
-    private(set) var machine = RecitationStateMachine()
-    private var anchorWords: [String] = []
-    private var previousSkeletons: [String] = []
-    private var excludedAyahIndices: Set<Int> = []
-    private var lastHalt: HaltReason?
-    private var lastReportedError: RecitationStateMachine.FrontierError?
-    /// Confirmed machine plus a tentative last-word extension - what the
-    /// UI shows. Equal to `machine` whenever nothing is tentative.
-    private var displayMachine: RecitationStateMachine?
+    private(set) var state = TrackState()
+    private var display: TrackState?
+    private var stream = RecitationWordStream()
+    /// Settled words, as observed words (append-only).
+    private var words: [ObservedWord] = []
+    private var convertedSettled = 0
+    /// Settled words already folded into `state`.
+    private var consumed = 0
+    /// First word identification still looks at.
+    private var identifyFrom = 0
+    private var dismissed: Set<Int> = []
     private var shownFrontier = 0
-    private var ledger = MistakeLedger()
-    /// Latest reason/heard text per flagged word, for the mistake popover.
-    private var notes: [Int: MistakeNote] = [:]
-    /// Words attempted in earlier locks of this session (pause/resume relocks).
-    private var bankedAttempted = 0
-    /// Recent decodes seen while unlocked, replayed on lock (see `identify`).
-    private var unlockedFrames: [(words: [ObservedWord], trailingSilence: Bool)] = []
-    private static let maxBufferedFrames = 80
-    private static let minReplayMatches = 3
-    private static let anchorWordCount = 3
-    private static let basmala = ["بسم", "الله", "الرحمن", "الرحيم"]
+    private lazy var textIndex = QuranTextIndex(flat: database.flatWords)
+
+    /// Words identification aligns at most (the most recent ones).
+    private static let identificationTail = 25
 
     var strictness = RecitationStrictness() {
-        didSet { machine.strictness = strictness }
+        didSet { state.strictness = strictness }
     }
 
     init(database: QuranDatabase) {
         self.database = database
     }
 
-    var isLocked: Bool { machine.isLocked }
+    var isLocked: Bool { state.isLocked }
 
-    /// The reciter overruled a counted mistake (the ASR misheard): uncount it.
-    func dismissMistake(flatIndex: Int) { ledger.dismiss(flatIndex) }
-
-    /// Relock (pause/resume): the lock state restarts, but the session's
-    /// counted mistakes and attempted words carry over.
-    func reset() {
-        bankedAttempted += attemptedInLock
-        ledger.clearCandidates()
-        machine = RecitationStateMachine()
-        machine.strictness = strictness
-        anchorWords = []
-        previousSkeletons = []
-        excludedAyahIndices = []
-        lastHalt = nil
-        lastReportedError = nil
-        displayMachine = nil
-        shownFrontier = 0
-        unlockedFrames = []
-    }
-
-    /// Words recited in the current lock, plus the mistaken word the reciter is stuck on.
-    private var attemptedInLock: Int {
-        guard machine.isLocked else { return 0 }
-        return max(0, machine.frontier - machine.start) + (ledger.confirmed.contains(machine.frontier) ? 1 : 0)
-    }
+    /// The reciter overruled a counted mistake (the ASR misheard): uncount it for the session.
+    func dismissMistake(flatIndex: Int) { dismissed.insert(flatIndex) }
 
     func snapshot() -> RecitationProgressSnapshot {
-        RecitationProgressTracker.snapshot(
-            machine: displayMachine ?? machine, database: database,
-            mistakes: ledger.confirmed, attempted: bankedAttempted + attemptedInLock, notes: notes
+        let shown = display ?? state
+        let notes = state.marks.compactMapValues { if case .wrong(let note) = $0 { note } else { nil } }
+        return RecitationProgressTracker.snapshot(
+            state: shown, database: database, mistakes: state.wrongIndices.subtracting(dismissed),
+            attempted: max(state.attempted, shown.attempted), notes: notes
         )
     }
 
-    /// Feeds one fresh full re-decode of the rolling audio window.
+    /// Feeds a front end that reports its current words (the last few may still change).
+    func ingest(words: [String], pauseAfter: Set<Int>, trailingSilence: Bool, currentPages: ClosedRange<Int>? = nil) -> [Event] {
+        ingest(stream.update(words: words, pauseAfter: pauseAfter, trailingSilence: trailingSilence), currentPages: currentPages)
+    }
+
+    /// Same, from a transcript string with `pauseToken` after stopped-on words.
     func ingest(transcript: String, trailingSilence: Bool, currentPages: ClosedRange<Int>? = nil) -> [Event] {
-        let words = Self.observedWords(from: transcript)
-        guard machine.isLocked else { return identify(words: words, trailingSilence: trailingSilence, currentPages: currentPages) }
-        return ingestLocked(words: words, trailingSilence: trailingSilence)
-    }
-
-    private static func identificationTail(_ words: [ObservedWord]) -> [String] {
-        var tail = Array(words.map(\.skeleton).suffix(25))
-        // A spoken basmala isn't part of any surah's own text.
-        if tail.count > 4, Array(tail.prefix(4)) == basmala { tail.removeFirst(4) }
-        return tail
-    }
-
-    private func identify(words: [ObservedWord], trailingSilence: Bool, currentPages: ClosedRange<Int>?) -> [Event] {
-        unlockedFrames.append((words, trailingSilence))
-        if unlockedFrames.count > Self.maxBufferedFrames { unlockedFrames.removeFirst() }
-        guard let result = AyahAligner.identifyAyah(
-            tailWords: Self.identificationTail(words), database: database, currentPages: currentPages,
-            excluding: excludedAyahIndices
-        ) else { return [] }
-
-        // Identification can lag the recitation by many seconds (a text
-        // shared with another ayah only resolves once the next ayah's
-        // words are heard), by which time the rolling window has dropped
-        // the opening words. Re-feed the buffered decodes from the
-        // earliest one that still aligns to the resolved ayah, so the
-        // lock lands where the reciter actually began and the words
-        // heard meanwhile are revealed, instead of locking mid-ayah on a
-        // window the reciter has already moved past.
-        let ayah = database.ayahs[result.ayahIndex]
-        let ayahStart = database.flatStart(ofAyahIndex: result.ayahIndex)
-        let windowEnd = min(database.flatWords.count, ayahStart + ayah.groundTruthSkeletonWords.count + 6)
-        let window = database.flatWords[ayahStart..<windowEnd].map(\.skeleton)
-        var replayFrom = unlockedFrames.count - 1
-        var lockAt = result.flatPosition
-        for (k, frame) in unlockedFrames.enumerated().dropLast() {
-            let tail = Self.identificationTail(frame.words)
-            guard let alignment = AyahAligner.align(observed: tail, candidate: window, freeLeadingCandidate: true),
-                  alignment.cost <= AyahAligner.maxConsecutiveErrors,
-                  alignment.steps.filter({ $0.kind == .match }).count >= Self.minReplayMatches
-            else { continue }
-            let position = ayahStart + alignment.candidateStart
-            if position < lockAt { lockAt = position; replayFrom = k }
-        }
-        // The identifying frame itself is left for the next tick (as when
-        // locking happens right away), so a decode glitch in it can't halt.
-        let frames = Array(unlockedFrames[replayFrom...].dropLast())
-
-        machine.lock(at: lockAt, provisionalWords: result.isProvisional ? AyahAligner.provisionalVerificationWordCount : 0)
-        anchorWords = []
-        previousSkeletons = []
-        lastHalt = nil
-        lastReportedError = nil
-        displayMachine = nil
-        shownFrontier = lockAt
-        unlockedFrames = []
-
-        var events: [Event] = [.identified(flatIndex: lockAt, provisional: result.isProvisional)]
-        var replayed: [Event] = []
-        for frame in frames {
-            replayed += ingestLocked(words: frame.words, trailingSilence: frame.trailingSilence)
-            if !machine.isLocked { break }
-        }
-        // Mistakes the reciter / decoder corrected during the replayed span
-        // are history, not news.
-        ledger.clearCandidates()
-        if machine.halt == nil {
-            replayed.removeAll { if case .halted = $0 { return true } else { return $0 == .resumed } }
-        }
-        events += replayed
-        return events
-    }
-
-    private func ingestLocked(words: [ObservedWord], trailingSilence: Bool) -> [Event] {
-        let skeletons = words.map(\.skeleton)
-        let observed = AyahAligner.observedTail(transcript: skeletons, anchor: anchorWords)
-        let previousTail = AyahAligner.observedTail(transcript: previousSkeletons, anchor: anchorWords)
-        previousSkeletons = skeletons
-        guard !observed.isEmpty else { return [] }
-        let tailWords = Array(words.suffix(observed.count))
-        let stable = HypothesisStabilizer.stableCount(current: observed, previous: previousTail, trailingSilence: trailingSilence)
-        // Mistakes need a second decode's agreement (and a finished last
-        // word). Correct words commit off the freshest single decode - but
-        // never the final word: Whisper's guess at the last word's
-        // harakah right at the audio edge leans canonical (it showed
-        // "الأرضَ" where the reciter said "الأرضِ", then corrected itself
-        // once more audio followed). A word is trusted once another word
-        // has started after it, or the reciter paused, or two decodes agree.
-        let settled = trailingSilence ? observed.count : min(stable, observed.count - 1)
-        let commitable = trailingSilence ? observed.count : max(stable, observed.count - 1)
-        let before = machine.frontier
-        let outcome: RecitationStateMachine.Outcome
-        if strictness.commitMatchesImmediately {
-            outcome = machine.process(
-                words: Array(tailWords.prefix(commitable)), pauseAfterLast: trailingSilence && commitable == observed.count,
-                settledCount: min(settled, commitable), flat: database.flatWords
-            )
-        } else {
-            guard stable > 0 else { return [] }
-            outcome = machine.process(
-                words: Array(tailWords.prefix(stable)), pauseAfterLast: trailingSilence && stable == observed.count,
-                settledCount: trailingSilence || stable < observed.count ? stable : stable - 1, flat: database.flatWords
-            )
-        }
-
-        if outcome.rejectProvisional {
-            let rejected = database.flatWords[min(machine.start, database.flatWords.count - 1)].ayahIndex
-            excludedAyahIndices.insert(rejected)
-            machine.unlock()
-            anchorWords = []
-            previousSkeletons = []
-            lastHalt = nil
-            displayMachine = nil
-            return [.reopened]
-        }
-        if case .locked = machine.phase { excludedAyahIndices = [] }
-
-        if let last = outcome.lastConsumedIndex {
-            anchorWords = Array((anchorWords + observed[0...last]).suffix(Self.anchorWordCount))
-        }
-
-        var display = machine
-        if strictness.tentativeLastWord, machine.phase == .locked, machine.halt == nil, commitable < observed.count {
-            _ = display.process(
-                words: Array(tailWords[commitable...]), pauseAfterLast: false, settledCount: 0, flat: database.flatWords
-            )
-        }
-        displayMachine = display
-
-        var flagged = Set(outcome.errors.map(\.flatIndex))
-        if machine.halt != nil { flagged.insert(machine.frontier) }
-        ledger.tick(flagged: flagged)
-        ledger.confirm(outcome.mistakesPassed)
-        for error in outcome.errors { notes[error.flatIndex] = MistakeNote(reason: error.reason, heard: error.reason == .skippedWord ? "" : error.heard) }
-        for index in outcome.mistakesPassed where notes[index] == nil { notes[index] = MistakeNote(reason: .skippedWord, heard: "") }
-
-        var events: [Event] = []
-        for index in before..<machine.frontier { events.append(.recited(flatIndex: index)) }
-        if display.frontier > shownFrontier {
-            for index in shownFrontier..<display.frontier { events.append(.shown(flatIndex: index)) }
-            shownFrontier = display.frontier
-        }
-        for error in outcome.errors where error != lastReportedError {
-            events.append(.halted(flatIndex: error.flatIndex, reason: error.reason, heard: error.heard))
-            lastReportedError = error
-        }
-        if machine.halt == nil, lastHalt != nil { events.append(.resumed) }
-        lastHalt = machine.halt
-        return events
-    }
-
-    /// Transcript token after a word the reciter stopped on (see `ObservedWord.pauseAfter`).
-    static let pauseToken = "|"
-
-    /// The last `limit` words as a transcript, with `pauseToken` after the words at `pauseAfter`.
-    static func transcript(words: [String], pauseAfter: Set<Int>, limit: Int = 40) -> String {
-        words.indices.suffix(limit).flatMap { pauseAfter.contains($0) ? [words[$0], pauseToken] : [words[$0]] }
-            .joined(separator: " ")
-    }
-
-    /// Words of a transcript as `ObservedWord`s: loops collapsed,
-    /// muqatta'at letter names folded back to the written opener.
-    static func observedWords(from transcript: String) -> [ObservedWord] {
         var raw: [String] = []
         var paused: Set<Int> = []
         for token in transcript.split(separator: " ") {
-            if token == pauseToken { if !raw.isEmpty { paused.insert(raw.count - 1) } } else { raw.append(String(token)) }
+            if token == Self.pauseToken { if !raw.isEmpty { paused.insert(raw.count - 1) } } else { raw.append(String(token)) }
         }
-        let skeleton = raw.map(normalizeArabicSkeleton)
-        let tashkeel = raw.map(normalizeGroundTruthTashkeel)
-        let keep = HypothesisStabilizer.indicesAfterCollapsingLoops(skeleton).filter { !skeleton[$0].isEmpty }
-        let kept = keep.map { ObservedWord(skeleton: skeleton[$0], tashkeel: tashkeel[$0], pauseAfter: paused.contains($0)) }
-        let folded = MuqattaatFolding.fold(kept.map(\.skeleton))
-        var out: [ObservedWord] = []
-        var start = 0
-        for (word, lastSource) in zip(folded.words, folded.lastSourceIndex) {
-            if lastSource == start {
-                out.append(kept[start])
-            } else {
-                // folded opener: no tashkeel to judge
-                out.append(ObservedWord(skeleton: word, tashkeel: word, pauseAfter: kept[lastSource].pauseAfter))
+        return ingest(words: raw, pauseAfter: paused, trailingSilence: trailingSilence, currentPages: currentPages)
+    }
+
+    func ingest(_ output: ASROutput, currentPages: ClosedRange<Int>? = nil) -> [Event] {
+        for word in output.settled.dropFirst(convertedSettled) { append(word, to: &words) }
+        convertedSettled = output.settled.count
+        var open: [ObservedWord] = []
+        for word in output.open { append(word, to: &open) }
+        let end = output.trailingSilence && open.isEmpty
+
+        var events: [Event] = []
+        if !state.isLocked {
+            guard let at = identify(open: open, currentPages: currentPages) else { return [] }
+            events.append(.identified(flatIndex: at))
+            shownFrontier = at
+        }
+
+        let before = state
+        let flat = database.flatWords
+        var steps = 0
+        while consumed < words.count, steps < 10_000 {
+            steps += 1
+            guard case .move(let move) = state.decide(words, at: consumed, end: end, flat: flat, index: textIndex) else { break }
+            consumed += state.apply(move, flat: flat)
+        }
+
+        var shown = state
+        let all = words + open
+        var i = consumed
+        while i < all.count, steps < 20_000 {
+            steps += 1
+            guard case .move(let move) = shown.decide(all, at: i, end: true, flat: flat, index: textIndex), !move.isMistake else { break }
+            i += shown.apply(move, flat: flat)
+        }
+        display = shown
+
+        for index in before.frontier..<max(before.frontier, state.frontier) { events.append(.recited(flatIndex: index)) }
+        if shown.frontier > shownFrontier {
+            for index in shownFrontier..<shown.frontier { events.append(.shown(flatIndex: index)) }
+            shownFrontier = shown.frontier
+        }
+        for (index, mark) in state.marks.sorted(by: { $0.key < $1.key }) where before.marks[index]?.isWrong != true {
+            if case .wrong(let note) = mark { events.append(.mistake(flatIndex: index, reason: note.reason, heard: note.heard)) }
+        }
+        if before.halt != nil, state.halt == nil { events.append(.resumed) }
+        return events
+    }
+
+    private func append(_ word: ASRWord, to list: inout [ObservedWord]) {
+        let observed = ObservedWord(text: word.text, pauseAfter: word.pauseAfter, waqf: word.waqf)
+        if observed.skeleton.isEmpty {
+            // punctuation / a stray mark: keep its pause on the word before
+            if word.pauseAfter, !list.isEmpty { list[list.count - 1].pauseAfter = true }
+            return
+        }
+        list.append(observed)
+    }
+
+    /// Locks once the heard words point at exactly one place (biased to the visible pages); returns its flat index.
+    /// Words before the aligned start (noise, isti'adha, basmala) are skipped; the rest are tracked from the lock on,
+    /// mistakes included.
+    private func identify(open: [ObservedWord], currentPages: ClosedRange<Int>?) -> Int? {
+        let pool = Array(words[identifyFrom...]) + open
+        var lead = 0
+        phrases: while lead < pool.count {
+            for phrase in WordJudge.Phrase.allCases {
+                if case .length(let n) = WordJudge.phrase(phrase, in: pool, at: lead, end: true) {
+                    lead += n
+                    continue phrases
+                }
             }
-            start = lastSource + 1
+            break
         }
-        return out
+        let tailStart = max(lead, pool.count - Self.identificationTail)
+        let folded = MuqattaatFolding.fold(pool[tailStart...].map(\.skeleton))
+        guard let found = AyahAligner.locate(tailWords: folded.words, database: database, currentPages: currentPages) else {
+            // Keep identification to recent words: a long unidentified stretch is noise.
+            if words.count - identifyFrom > Self.identificationTail * 2 { identifyFrom = words.count - Self.identificationTail }
+            return nil
+        }
+        let firstSource = found.observedIndex == 0 ? 0 : folded.lastSourceIndex[found.observedIndex - 1] + 1
+        state = TrackState()
+        state.strictness = strictness
+        state.lock(at: found.flatPosition)
+        consumed = identifyFrom + tailStart + firstSource
+        return found.flatPosition
+    }
+
+    /// Transcript token after a word the reciter stopped on.
+    static let pauseToken = "|"
+
+    /// The last `limit` words as a transcript, with `pauseToken` after the words at `pauseAfter`. Fed back to
+    /// `ingest(transcript:)` it must not be cut: word positions have to stay put.
+    static func transcript(words: [String], pauseAfter: Set<Int>, limit: Int = .max) -> String {
+        words.indices.suffix(limit).flatMap { pauseAfter.contains($0) ? [words[$0], pauseToken] : [words[$0]] }
+            .joined(separator: " ")
     }
 }

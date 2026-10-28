@@ -244,36 +244,22 @@ enum AyahAligner {
         let isProvisional: Bool
     }
 
-    /// Whole-Quran identification: a cheap per-ayah word-overlap prefilter,
-    /// then precise alignment against each surviving candidate's word
-    /// window (widened a few words into the next ayah so a tail straddling
-    /// an ayah boundary before anything resolves still works), ranked by
-    /// alignment cost (edit distance) rather than treating every candidate
-    /// that merely passes as equally valid. Resolves outright on a uniquely
-    /// best-cost candidate - even off a single, sufficiently distinctive
-    /// word (e.g. a word that appears exactly once in the whole Quran):
-    /// a cost-0 match with every other candidate strictly worse is real
-    /// evidence regardless of tail length, so there's no separate minimum-
-    /// word gate on this path. On a genuine tie at the best cost (a shared
-    /// opening, not a uniquely distinctive word), narrows using
-    /// `currentPages` only once enough words have been heard and the tie
-    /// isn't too wide (see `minWordsForPageAssistedResolve`/
-    /// `maxPageAssistedTieSize`) - ties are where premature commitment is
-    /// actually risky. Otherwise returns nil ("still searching" - deliberate
-    /// on genuine ambiguity, e.g. a bare repeated refrain, rather than
-    /// guessing). `excluding` skips ayahs already rejected by a prior
-    /// identification attempt this session (see `RecitationSession`), so a
-    /// single mis-transcribed word can't cause the same wrong ayah to be
-    /// re-picked immediately after being reopened.
-    static func identifyAyah(
-        tailWords: [String], database: QuranDatabase, currentPages: ClosedRange<Int>?, excluding: Set<Int> = []
-    ) -> IdentificationResult? {
-        guard tailWords.reduce(0, { $0 + $1.count }) >= minEvidenceLetters else { return nil }
+    struct Candidate {
+        let ayahIndex: Int
+        let flatPosition: Int
+        let cost: Int
+        /// Flat index of `alignment`'s candidate index 0.
+        let windowStart: Int
+        let alignment: Alignment
+    }
+
+    /// Every ayah the tail aligns to, one (cheapest) per resolved ayah.
+    static func scoredCandidates(tailWords: [String], database: QuranDatabase, excluding: Set<Int> = []) -> [Candidate] {
+        guard tailWords.reduce(0, { $0 + $1.count }) >= minEvidenceLetters else { return [] }
 
         let tailSet = Set(tailWords)
         let minOverlap = max(0, tailWords.count - maxConsecutiveErrors)
 
-        struct Candidate { let ayahIndex: Int; let flatPosition: Int; let cost: Int }
         let minMatches = min(tailWords.count, minMatchesWhenNotExact)
         var candidates: [Candidate] = []
         for (ayahIndex, ayah) in database.ayahs.enumerated() {
@@ -308,7 +294,9 @@ enum AyahAligner {
             // out of what both really identify as the same position.
             let resolvedAyahIndex = database.flatWords[min(flatPosition, database.flatWords.count - 1)].ayahIndex
             guard !excluding.contains(resolvedAyahIndex) else { continue }
-            candidates.append(Candidate(ayahIndex: resolvedAyahIndex, flatPosition: flatPosition, cost: alignment.cost))
+            candidates.append(Candidate(
+                ayahIndex: resolvedAyahIndex, flatPosition: flatPosition, cost: alignment.cost, windowStart: start, alignment: alignment
+            ))
         }
 
         // Collapse duplicates: different loop iterations resolving to the
@@ -318,7 +306,34 @@ enum AyahAligner {
         for c in candidates where bestByAyah[c.ayahIndex].map({ c.cost < $0.cost }) ?? true {
             bestByAyah[c.ayahIndex] = c
         }
-        candidates = Array(bestByAyah.values)
+        return Array(bestByAyah.values)
+    }
+
+    /// Whole-Quran identification: a cheap per-ayah word-overlap prefilter,
+    /// then precise alignment against each surviving candidate's word
+    /// window (widened a few words into the next ayah so a tail straddling
+    /// an ayah boundary before anything resolves still works), ranked by
+    /// alignment cost (edit distance) rather than treating every candidate
+    /// that merely passes as equally valid. Resolves outright on a uniquely
+    /// best-cost candidate - even off a single, sufficiently distinctive
+    /// word (e.g. a word that appears exactly once in the whole Quran):
+    /// a cost-0 match with every other candidate strictly worse is real
+    /// evidence regardless of tail length, so there's no separate minimum-
+    /// word gate on this path. On a genuine tie at the best cost (a shared
+    /// opening, not a uniquely distinctive word), narrows using
+    /// `currentPages` only once enough words have been heard and the tie
+    /// isn't too wide (see `minWordsForPageAssistedResolve`/
+    /// `maxPageAssistedTieSize`) - ties are where premature commitment is
+    /// actually risky. Otherwise returns nil ("still searching" - deliberate
+    /// on genuine ambiguity, e.g. a bare repeated refrain, rather than
+    /// guessing). `excluding` skips ayahs already rejected by a prior
+    /// identification attempt this session (see `RecitationSession`), so a
+    /// single mis-transcribed word can't cause the same wrong ayah to be
+    /// re-picked immediately after being reopened.
+    static func identifyAyah(
+        tailWords: [String], database: QuranDatabase, currentPages: ClosedRange<Int>?, excluding: Set<Int> = []
+    ) -> IdentificationResult? {
+        let candidates = scoredCandidates(tailWords: tailWords, database: database, excluding: excluding)
 
         guard !candidates.isEmpty else { return nil }
         let isProvisional = tailWords.count < solidEvidenceWordCount
@@ -339,6 +354,48 @@ enum AyahAligner {
         guard onPage.count == 1 else { return nil }
         return IdentificationResult(ayahIndex: onPage[0].ayahIndex, flatPosition: onPage[0].flatPosition, isProvisional: isProvisional)
     }
+
+    /// Where the tracker locks: the reciter can be anywhere, but the visible pages are strongly preferred, and an
+    /// ambiguous place (a refrain, a shared phrase) is never guessed - nil until it is unique.
+    /// - a unique cheapest candidate on a visible page locks at once;
+    /// - off the visible pages it needs `minWordsOffPage` words and no visible-page candidate within one edit;
+    /// - a tie locks only when exactly one tied candidate is on a visible page, after `minWordsOffPage` words.
+    /// `observedIndex` is the first tail word that aligned (earlier ones are noise).
+    static func locate(
+        tailWords: [String], database: QuranDatabase, currentPages: ClosedRange<Int>?
+    ) -> (flatPosition: Int, observedIndex: Int)? {
+        guard tailWords.count >= minWordsToLock else { return nil }
+        let candidates = scoredCandidates(tailWords: tailWords, database: database)
+        guard let minCost = candidates.map(\.cost).min() else { return nil }
+        func onPage(_ c: Candidate) -> Bool {
+            guard let pages = currentPages else { return false }
+            let a = database.ayahs[c.ayahIndex]
+            return a.startPage <= pages.upperBound && a.endPage >= pages.lowerBound
+        }
+        let best = candidates.filter { $0.cost == minCost }
+        let chosen: Candidate
+        if best.count == 1 {
+            if onPage(best[0]) {
+                chosen = best[0]
+            } else {
+                guard tailWords.count >= minWordsOffPage, !candidates.contains(where: { onPage($0) && $0.cost <= minCost + 1 }) else { return nil }
+                chosen = best[0]
+            }
+        } else {
+            let visible = best.filter(onPage)
+            guard visible.count == 1, tailWords.count >= minWordsOffPage else { return nil }
+            chosen = visible[0]
+        }
+        guard let first = chosen.alignment.steps.first(where: { $0.kind == .match }),
+              let observed = first.mergedObservedIndex ?? first.observedIndex, let candidate = first.candidateIndex
+        else { return nil }
+        return (chosen.windowStart + candidate, observed)
+    }
+
+    /// Fewest heard words to lock anywhere.
+    static let minWordsToLock = 3
+    /// Fewest heard words to lock off the visible pages, or to break a tie by them.
+    static let minWordsOffPage = 4
 
     // MARK: - Provisional-state bookkeeping
 

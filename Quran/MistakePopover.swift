@@ -39,6 +39,7 @@ struct MistakeCard: View {
         case .wrongWord: "Wrong word"
         case .skippedWord: "Skipped"
         case .tashkeel: "Vowel marks"
+        case .addedWord: "Added word before"
         case nil: "Mistake"
         }
     }

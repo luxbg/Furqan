@@ -1,9 +1,9 @@
 import XCTest
 @testable import Quran
 
-/// Audio-free end-to-end: simulates a reciter + Whisper (rolling window,
-/// last-word instability, trailing silence) over real surah text with
-/// injected mistakes, and checks the tracker's halts / metrics.
+/// Audio-free end-to-end: simulates a reciter + the streaming ASR (a growing transcript whose last word is
+/// sometimes cut short, trailing silence) over real surah text with injected mistakes, and checks the tracker's
+/// mistakes / metrics.
 final class SyntheticRecitationTests: XCTestCase {
     static let database = QuranDatabase()
     var db: QuranDatabase { Self.database }
@@ -33,9 +33,8 @@ final class SyntheticRecitationTests: XCTestCase {
         return out
     }
 
-    /// Frames at 0.25 s; the reciter says 0.7 words per frame (~2.8 words/s). The decode
-    /// shows the last 20 words; the last visible word is sometimes
-    /// truncated (instability) unless speech has ended.
+    /// Frames at 0.25 s; the reciter says 0.7 words per frame (~2.8 words/s). The decode shows every word so far;
+    /// the last one is sometimes truncated (instability) unless speech has ended.
     private func frames(_ spoken: [(String, String)], unstableLastWord: Bool = true) -> [HypothesisFrame] {
         var frames: [HypothesisFrame] = []
         var said = 0.0
@@ -44,14 +43,14 @@ final class SyntheticRecitationTests: XCTestCase {
             said += 0.7
             t += 0.25
             let n = min(spoken.count, Int(said))
-            var window = Array(spoken[max(0, n - 20)..<n])
+            var window = Array(spoken[0..<n])
             if unstableLastWord, n < spoken.count, let last = window.last, last.0.count > 2, Int(t * 4) % 3 == 0 {
                 window[window.count - 1] = (String(last.0.dropLast()), String(last.1.dropLast(2)))
             }
             frames.append(HypothesisFrame(t: t, transcript: window.map(\.1).joined(separator: " "), trailingSilence: false, minTokenP: nil))
         }
         // utterance ends: a few silent re-decodes of the final window
-        let tail = Array(spoken.suffix(20))
+        let tail = spoken
         for _ in 0..<3 {
             t += 0.25
             frames.append(HypothesisFrame(t: t, transcript: tail.map(\.1).joined(separator: " "), trailingSilence: true, minTokenP: nil))
@@ -67,9 +66,9 @@ final class SyntheticRecitationTests: XCTestCase {
         let start = flat(32, 1), end = flat(32, 11)
         let tracker = RecitationTracker(database: db)
         let events = RecitationReplay.run(frames: frames(script(start..<end)), tracker: tracker)
-        let halts = events.filter { if case .halted = $0.event { return true } else { return false } }
+        let halts = events.filter { if case .mistake = $0.event { return true } else { return false } }
         XCTAssertTrue(halts.isEmpty, "false halts: \(halts)")
-        XCTAssertGreaterThanOrEqual(tracker.machine.frontier, end - 1, "should reach the end (last word may hold until silence)")
+        XCTAssertGreaterThanOrEqual(tracker.state.frontier, end - 1, "should reach the end (last word may hold until silence)")
         XCTAssertTrue(tracker.isLocked)
     }
 
@@ -115,8 +114,8 @@ final class SyntheticRecitationTests: XCTestCase {
         let spoken = script(start..<(start + 40), [bad: .wrong(db.flatWords[bad].skeleton + "ن")])
         let tracker = RecitationTracker(database: db)
         let events = RecitationReplay.run(frames: frames(spoken), tracker: tracker)
-        XCTAssertEqual(tracker.machine.frontier, bad, "frontier must stay on the halted word")
-        XCTAssertEqual(tracker.machine.halt, .wrongWord)
+        XCTAssertEqual(tracker.state.frontier, bad, "frontier must stay on the halted word")
+        XCTAssertEqual(tracker.state.halt, .wrongWord)
         let maxRecited = events.compactMap { e -> Int? in if case .recited(let i) = e.event { return i } else { return nil } }.max()
         XCTAssertEqual(maxRecited, bad - 1)
     }
@@ -125,12 +124,12 @@ final class SyntheticRecitationTests: XCTestCase {
         let start = flat(32, 4, 0)
         let tracker = RecitationTracker(database: db)
         let events = RecitationReplay.run(frames: frames(script(start..<(start + 30))), tracker: tracker)
-        guard case .identified(let index, _)? = events.first(where: { if case .identified = $0.event { return true } else { return false } })?.event else {
+        guard case .identified(let index)? = events.first(where: { if case .identified = $0.event { return true } else { return false } })?.event else {
             return XCTFail("never locked")
         }
         XCTAssertEqual(db.flatWords[index].surah, 32)
         XCTAssertEqual(db.flatWords[index].ayahNumber, 4)
-        XCTAssertGreaterThan(tracker.machine.frontier, index + 5)
+        XCTAssertGreaterThan(tracker.state.frontier, index + 5)
     }
 
     func testCrossesSurahBoundaryWithAndWithoutBasmala() {
@@ -142,8 +141,8 @@ final class SyntheticRecitationTests: XCTestCase {
             spoken += script(flat(33, 1)..<end)
             let tracker = RecitationTracker(database: db)
             _ = RecitationReplay.run(frames: frames(spoken), tracker: tracker)
-            XCTAssertGreaterThanOrEqual(tracker.machine.frontier, end - 1, "basmala=\(basmala)")
-            XCTAssertNil(tracker.machine.halt, "basmala=\(basmala)")
+            XCTAssertGreaterThanOrEqual(tracker.state.frontier, end - 1, "basmala=\(basmala)")
+            XCTAssertNil(tracker.state.halt, "basmala=\(basmala)")
         }
     }
 }

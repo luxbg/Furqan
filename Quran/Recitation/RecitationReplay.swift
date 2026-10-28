@@ -93,7 +93,7 @@ enum RecitationReplay {
         var recited = Set<Int>()
         for e in events {
             switch e.event {
-            case .halted(let index, let reason, _): halts[index] = reason
+            case .mistake(let index, let reason, _): halts[index] = reason
             case .recited(let index): recited.insert(index)
             default: break
             }

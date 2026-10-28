@@ -18,7 +18,6 @@ final class RecitationBarState {
     /// Between tapping start and the pipeline (models + mic) being ready:
     /// the button shows a spinner and the timer hasn't started.
     var isPreparing = false
-    var isPaused = false
     /// Strict mode: a wrong word stays hidden until recited correctly (then shows red). Off: it shows red and the
     /// reciter moves on.
     var isStrict = true
@@ -47,26 +46,15 @@ final class RecitationBarState {
     func startRecording() {
         isPreparing = false
         isRecording = true
-        isPaused = false
         elapsed = 0
         accuracy = 100
         mistakes = 0
         startTimer()
     }
 
-    func togglePause() {
-        isPaused.toggle()
-        if isPaused {
-            timer?.invalidate()
-        } else {
-            startTimer()
-        }
-    }
-
     func endRecording() {
         isPreparing = false
         isRecording = false
-        isPaused = false
         timer?.invalidate()
         timer = nil
     }
@@ -89,7 +77,7 @@ final class RecitationBarState {
 /// stretch (circle -> pill -> rounded rectangle) instead of cross-fading
 /// between separately-shaped views. Only the content inside cross-fades.
 /// Idle tap starts a recording session; the same control then shows
-/// elapsed time and live accuracy/mistake stats with quiet pause/Done
+/// elapsed time and live accuracy/mistake stats with quiet strict/Done
 /// controls. Tapping the page content anywhere toggles the whole control's
 /// visibility - `state.toggle()` - independent of whether a session is in
 /// progress.
@@ -249,13 +237,10 @@ struct RecitationControlBar: View {
         VStack(spacing: 10) {
             HStack {
                 Circle()
-                    .fill(state.isPaused ? Color.secondary : Color.green)
+                    .fill(Color.green)
                     .frame(width: 8, height: 8)
-                    .opacity(state.isPaused ? 0.6 : (pulse ? 1 : 0.4))
-                    .animation(
-                        state.isPaused ? nil : .easeInOut(duration: 1).repeatForever(autoreverses: true),
-                        value: pulse
-                    )
+                    .opacity(pulse ? 1 : 0.4)
+                    .animation(.easeInOut(duration: 1).repeatForever(autoreverses: true), value: pulse)
                 Spacer()
                 Text(formattedElapsed)
                     .font(.system(size: 28, weight: .semibold, design: .rounded))
@@ -281,16 +266,8 @@ struct RecitationControlBar: View {
                 .environment(\.layoutDirection, .rightToLeft)
 
             HStack {
-                Button {
-                    state.togglePause()
-                } label: {
-                    Image(systemName: state.isPaused ? "play.fill" : "pause.fill")
-                        .font(.system(size: 13, weight: .medium))
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isPaused)
+                // balances "Done" so the strict toggle stays centred
+                Text("Done").hidden()
 
                 Spacer()
 

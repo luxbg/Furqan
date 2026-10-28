@@ -48,7 +48,7 @@ struct RecitationProgressSnapshot: Equatable {
     )
 }
 
-/// Projects `RecitationStateMachine` state to word-reveal/highlight state
+/// Projects `TrackState` to word-reveal/highlight state
 /// for the mushaf UI. Stateless: reveal is a pure function of the
 /// frontier, so it can only grow within a lock.
 ///
@@ -64,11 +64,11 @@ struct MistakeNote: Equatable {
 
 enum RecitationProgressTracker {
     static func snapshot(
-        machine: RecitationStateMachine, database: QuranDatabase, mistakes: Set<Int> = [], attempted: Int = 0, notes: [Int: MistakeNote] = [:]
+        state: TrackState, database: QuranDatabase, mistakes: Set<Int> = [], attempted: Int = 0, notes: [Int: MistakeNote] = [:]
     ) -> RecitationProgressSnapshot {
-        guard machine.isLocked, !database.flatWords.isEmpty else { return .empty }
+        guard state.isLocked, !database.flatWords.isEmpty else { return .empty }
         let flat = database.flatWords
-        let frontier = machine.frontier
+        let frontier = state.frontier
         let frontierSlotIndex = min(frontier, flat.count - 1)
         let activePage = database.slot(atFlatIndex: frontierSlotIndex).page
 
@@ -85,7 +85,7 @@ enum RecitationProgressTracker {
 
         var highlightPage: Int?
         var highlighted: Set<String> = []
-        if let last = machine.lastMatched, last < limit {
+        if let last = state.lastMatched, last < limit {
             let slot = database.slot(atFlatIndex: last)
             highlightPage = slot.page
             highlighted = Set(slot.svgElementIds)
@@ -108,7 +108,7 @@ enum RecitationProgressTracker {
         if frontier < flat.count {
             frontierIDs = Set(database.slot(atFlatIndex: frontier).svgElementIds)
         }
-        let errorIDs = machine.halt != nil ? frontierIDs : []
+        let errorIDs = state.halt != nil ? frontierIDs : []
         var mistakeIDsByPage: [Int: Set<String>] = [:]
         var mistakeInfoByPage: [Int: [String: MistakeInfo]] = [:]
         for index in mistakes where index < limit {
@@ -121,7 +121,7 @@ enum RecitationProgressTracker {
         }
         return RecitationProgressSnapshot(
             activePage: activePage, revealedIDsByPage: revealed, highlightPage: highlightPage,
-            highlightedWordIDs: highlighted, errorWordIDs: errorIDs, frontierWordIDs: frontierIDs, halt: machine.halt,
+            highlightedWordIDs: highlighted, errorWordIDs: errorIDs, frontierWordIDs: frontierIDs, halt: state.halt,
             mistakeIDsByPage: mistakeIDsByPage, mistakeCount: mistakes.count, attemptedCount: attempted,
             mistakeInfoByPage: mistakeInfoByPage
         )

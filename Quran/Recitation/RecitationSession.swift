@@ -1,20 +1,11 @@
 import Foundation
 
 /// Orchestrates live recitation: mic capture -> causal streaming Whisper
-/// (`CausalStreamingASR`, 300 ms chunks) -> `RecitationStateMachine` (strict word-level tracker) ->
-/// `RecitationProgressTracker` projection for the mushaf UI.
+/// (`LiveASR`: rolling window or pause segments) -> `RecitationTracker` (identification, then word-by-word `TrackState`)
+/// -> `RecitationProgressTracker` projection for the mushaf UI.
 ///
-/// Pipeline per decode: transcript -> words (muqatta'at letter names
-/// folded, hallucination loops collapsed) -> cold start: `AyahAligner
-/// .identifyAyah` locks the machine; locked: `observedTail` after the
-/// anchor -> `HypothesisStabilizer` (only words agreed by two consecutive
-/// decodes, or all of them after trailing silence) -> `machine.process`.
-///
-/// The machine is strict: a wrong/skipped/tashkeel-diff word halts at the
-/// frontier and nothing past it reveals until that word is recited
-/// correctly. Jumping to an unrelated part of the Quran requires an
-/// explicit pause -> resume (polled from `barState.isPaused`); unrelated
-/// speech while locked is simply ignored.
+/// Once locked, Quran text far from where the reciter is (more than an ayah ahead, another surah) is ignored:
+/// moving elsewhere means ending the session and starting a new one.
 ///
 /// `nonisolated` so its background tick loop can call the blocking ASR
 /// decode without hopping through the main actor; only the UI-facing
@@ -34,14 +25,12 @@ nonisolated final class RecitationSession {
     private var asr: LiveASR?
     /// Which front end `asr` is (`RecitationBarState.isRolling` when it was made): a toggle mid-session swaps it.
     private var asrRolling = true
-    private var wasPaused = false
     /// Set by `tick` when it ran a decode; the loop only idles-sleeps otherwise.
     private var didDecode = false
     /// Total samples the mic had at the last decode - skip re-decoding until
     /// enough new audio has arrived to matter.
     private var lastDecodedTotal = 0
     private var lastTranscript = ""
-    private var lastMinTokenP: Float?
     private var lastDispatched = RecitationProgressSnapshot.empty
     /// Ayah index of the most recently logged recited word.
     private var lastPrintedAyahIndex: Int?
@@ -84,7 +73,6 @@ nonisolated final class RecitationSession {
     func start() {
         setvbuf(stdout, nil, _IOLBF, 0)    // line-buffered: a log redirected to a file keeps up with the session
         resetTracking()
-        wasPaused = false
         lastDecodedTotal = 0
         lastTranscript = ""
 
@@ -155,7 +143,6 @@ nonisolated final class RecitationSession {
     }
 
     private func resetTracking() {
-        tracker?.reset()
         asr?.reset()
         lastPrintedAyahIndex = nil
         lastDispatched = .empty
@@ -163,40 +150,19 @@ nonisolated final class RecitationSession {
 
     private func tick(database: QuranDatabase) async {
         applyDismissals()
-        let isPaused = barState.isPaused
-
-        if isPaused, !wasPaused {
-            wasPaused = true
-            audio.stop()
-            return
-        }
-        if !isPaused, wasPaused {
-            wasPaused = false
-            lastDecodedTotal = 0
-            lastTranscript = ""
-            // A pause/resume is how the reciter signals "I'm jumping to an
-            // unrelated part of the Quran" - everything from before the
-            // pause resets exactly like a fresh session start.
-            resetTracking()
-            dispatch(.empty)
-            do {
-                try await audio.start()
-            } catch {
-                print("MicrophoneCapture failed to resume: \(error)")
-            }
-            return
-        }
-        guard !isPaused else { return }
-
         let (allSamples, total) = audio.snapshot()
         guard !allSamples.isEmpty else { return }
         // Chunks are 600 ms; polling every ~50 ms keeps the added wait small.
         guard total - lastDecodedTotal >= 800 else { return }
         lastDecodedTotal = total
-        guard var asr, let tracker else { return }
+        guard var asr, var tracker else { return }
         if barState.isRolling != asrRolling {
             asr = makeASR(model: RecitationResources.load().1)
             self.asr = asr
+            // the new front end's words start over: so does tracking
+            tracker = RecitationTracker(database: database)
+            tracker.strictness = strictness
+            self.tracker = tracker
             resetTracking()
             dispatch(.empty)
         }
@@ -216,13 +182,12 @@ nonisolated final class RecitationSession {
             barState.liveProvisional = provisional
         }
 
-        // The tracker gets every word including the open segment's unfinished last one: it never judges or commits
-        // a final word until another word has started (or the reciter paused), but shows it tentatively. Holding
-        // it back here as well delayed every word by one more word. Raw-audio silence only counts once the decoder
+        // The tracker gets every word including the open segment's unfinished last one: it only counts mistakes on
+        // settled words, but shows a right word as soon as it is heard. Raw-audio silence only counts once the decoder
         // has had a chunk to hear it (else a pause judges a word whose last letters are still in the next chunk) and the
         // reciter is still quiet now (else a word started right after the pause is judged half-heard).
         let events = tracker.ingest(
-            transcript: RecitationTracker.transcript(words: update.committed + update.preview, pauseAfter: update.pauseAfter),
+            words: update.committed + update.preview, pauseAfter: update.pauseAfter,
             trailingSilence: update.trailingSilence || (SpeechActivity.hasTrailingSilence(allSamples) && SpeechActivity.hasTrailingSilence(Array(allSamples.dropLast(asr.chunkMs * 16 + 400)))), currentPages: currentPages()
         )
         if !events.isEmpty { print("[latency] chunk=\(decodeMs)ms") }
@@ -234,12 +199,10 @@ nonisolated final class RecitationSession {
         let flat = database.flatWords
         for event in events {
             switch event {
-            case .identified(let index, let provisional):
+            case .identified(let index):
                 let ayah = database.ayahs[flat[index].ayahIndex]
-                print("[ayah] identified\(provisional ? " (provisional)" : "") \(ayah.surah):\(ayah.ayahNumber)  \(ayah.textUthmani)")
+                print("[ayah] identified \(ayah.surah):\(ayah.ayahNumber)  \(ayah.textUthmani)")
                 lastPrintedAyahIndex = nil
-            case .reopened:
-                print("[ayah] reopening identification, previous guess didn't hold")
             case .recited(let index):
                 let word = flat[index]
                 let ayah = database.ayahs[word.ayahIndex]
@@ -248,12 +211,11 @@ nonisolated final class RecitationSession {
                     lastPrintedAyahIndex = word.ayahIndex
                 }
                 print("  \u{2713} \(ayah.surah):\(ayah.ayahNumber) word \(word.wordIndexInAyah + 1)/\(ayah.groundTruthWords.count): \"\(word.groundTruth)\"")
-            case .halted(let index, let reason, let heard):
+            case .mistake(let index, let reason, let heard):
                 guard index < flat.count else { continue }
                 let word = flat[index]
                 let ayah = database.ayahs[word.ayahIndex]
-                let p = lastMinTokenP.map { String(format: " minTokenP=%.2f", $0) } ?? ""
-                print("  \u{2717} \(ayah.surah):\(ayah.ayahNumber) word \(word.wordIndexInAyah + 1) \(Self.describe(reason)): expected \"\(word.groundTruth)\", heard \"\(heard)\"\(p)")
+                print("  \u{2717} \(ayah.surah):\(ayah.ayahNumber) word \(word.wordIndexInAyah + 1) \(Self.describe(reason)): expected \"\(word.groundTruth)\", heard \"\(heard)\"")
             case .resumed, .shown:
                 break
             }
@@ -265,6 +227,7 @@ nonisolated final class RecitationSession {
         case .wrongWord: return "wrong word"
         case .skippedWord: return "skipped word"
         case .tashkeel: return "wrong tashkeel"
+        case .addedWord: return "added word before"
         }
     }
 

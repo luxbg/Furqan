@@ -279,7 +279,7 @@ final class StreamingEngineTests: XCTestCase {
             } else { t += 0.02 }
         }
         let recited = events.filter { if case .recited = $0 { return true } else { return false } }.count
-        let halts = events.filter { if case .halted = $0 { return true } else { return false } }
+        let halts = events.filter { if case .mistake = $0 { return true } else { return false } }
         print("[streaming] tracker recited=\(recited) halts=\(halts)")
         print("[streaming] committed: \(eng.committed.joined(separator: " "))")
         if custom != nil {
@@ -287,9 +287,8 @@ final class StreamingEngineTests: XCTestCase {
             for e in events {
                 switch e {
                 case .recited(let i): print("[ev] recited \(flat[i].surah):\(flat[i].ayahNumber) w\(flat[i].wordIndexInAyah + 1)")
-                case .halted(let i, let r, let h): print("[ev] HALT \(flat[i].surah):\(flat[i].ayahNumber) w\(flat[i].wordIndexInAyah + 1) \(r) heard \(h)")
-                case .identified(let i, let p): print("[ev] identified \(flat[i].surah):\(flat[i].ayahNumber) w\(flat[i].wordIndexInAyah + 1) prov=\(p)")
-                case .reopened: print("[ev] reopened")
+                case .mistake(let i, let r, let h): print("[ev] HALT \(flat[i].surah):\(flat[i].ayahNumber) w\(flat[i].wordIndexInAyah + 1) \(r) heard \(h)")
+                case .identified(let i): print("[ev] identified \(flat[i].surah):\(flat[i].ayahNumber) w\(flat[i].wordIndexInAyah + 1)")
                 case .resumed: print("[ev] resumed")
                 case .shown: break
                 }

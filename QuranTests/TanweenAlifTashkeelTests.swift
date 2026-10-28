@@ -17,7 +17,7 @@ final class TanweenAlifTashkeelTests: XCTestCase {
             for _ in 0..<2 { events += tracker.ingest(transcript: all.joined(separator: " "), trailingSilence: false) }
         }
         for _ in 0..<3 { events += tracker.ingest(transcript: all.joined(separator: " "), trailingSilence: true) }
-        return events.filter { if case .halted = $0 { return true } else { return false } }
+        return events.filter { if case .mistake = $0 { return true } else { return false } }
     }
 
     func testCorrectRecitationDoesNotHalt() { XCTAssertTrue(halts(truth).isEmpty) }
@@ -54,7 +54,7 @@ final class SadForSeenTests: XCTestCase {
             }
         }
         XCTAssertTrue(revealedQirtas, qirtas)
-        let h = events.filter { if case .halted = $0 { return true } else { return false } }; return h.count
+        let h = events.filter { if case .mistake = $0 { return true } else { return false } }; return h.count
     }
 
     func testSadSpellingMatches() { XCTAssertEqual(halts("قِرْطَاصٍ"), 0) }

@@ -56,12 +56,11 @@ final class CausalWhisperTests: XCTestCase {
             if u.chunks > 0 {
                 print(String(format: "[track] %6.2fs", Double(total) / 16_000), "heard: \(u.committed.suffix(3).joined(separator: " ")) | \(u.preview.joined(separator: " "))\(u.trailingSilence ? " [asr-pause]" : "")\(silent ? " [silent]" : "")")
             }
-            for event in tracker.ingest(transcript: RecitationTracker.transcript(words: u.committed + u.preview, pauseAfter: u.pauseAfter),
-                                        trailingSilence: silent) {
+            for event in tracker.ingest(words: u.committed + u.preview, pauseAfter: u.pauseAfter, trailingSilence: silent) {
                 switch event {
-                case .identified(let i, _): print("[track] identified \(database.flatWords[i].surah):\(database.flatWords[i].ayahNumber)")
+                case .identified(let i): print("[track] identified \(database.flatWords[i].surah):\(database.flatWords[i].ayahNumber)")
                 case .recited(let i): print(String(format: "[track] %6.2fs", Double(total) / 16_000), "ok \(database.flatWords[i].ayahNumber):\(database.flatWords[i].wordIndexInAyah + 1) \(database.flatWords[i].groundTruth)")
-                case .halted(let i, let reason, let heard):
+                case .mistake(let i, let reason, let heard):
                     print(String(format: "[track] %6.2fs", Double(total) / 16_000), "MISTAKE \(reason) \(database.flatWords[i].ayahNumber):\(database.flatWords[i].wordIndexInAyah + 1) expected \(database.flatWords[i].groundTruth) heard \(heard)")
                 default: break
                 }

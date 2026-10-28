@@ -29,6 +29,13 @@ enum MuqattaatFolding {
         2, 3, 7, 10, 11, 12, 13, 14, 15, 19, 20, 26, 27, 28, 29, 30, 31, 32, 36, 38, 40, 41, 42, 43, 44, 45, 46, 50, 68,
     ]
 
+    /// Length of the run of 2+ letter-name words at `i` ("الف لام ميم"), if any.
+    static func letterNameRun(_ words: [String], at i: Int) -> Int? {
+        var j = i
+        while j < words.count, letterByName[words[j]] != nil { j += 1 }
+        return j - i >= 2 ? j - i : nil
+    }
+
     /// Folds `words` (skeleton-normalized) - returns the folded words and,
     /// for each, the index of the last source word it consumed.
     static func fold(_ words: [String]) -> (words: [String], lastSourceIndex: [Int]) {

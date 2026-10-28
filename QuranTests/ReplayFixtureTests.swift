@@ -72,7 +72,8 @@ final class ReplayFixtureTests: XCTestCase {
                 let words = text.split(separator: " ").map { normalizeArabicSkeleton(String($0)) }.filter { !$0.isEmpty }
                 all += words.count
                 good += words.filter { truth.contains($0) }.count
-                if HypothesisStabilizer.indicesAfterCollapsingLoops(words).count < words.count { loops += 1 }
+                // a loop: some word 3+ times in one decode
+                if Dictionary(grouping: words, by: { $0 }).values.contains(where: { $0.count >= 3 }) { loops += 1 }
                 points += 1
                 t += 1.0
             }
@@ -162,47 +163,6 @@ final class ReplayFixtureTests: XCTestCase {
         }
     }
 
-    /// Wait-for-agreement vs single-decode commit vs +tentative last word,
-    /// on the same goldens: identical halts and final position, earlier
-    /// first-visible times.
-    func testLatencyModesKeepOutcomeAndGainSpeed() throws {
-        let files = audioFiles().filter { FileManager.default.fileExists(atPath: goldenURL(for: $0).path) }
-        try XCTSkipIf(files.isEmpty, "no goldens")
-        for audio in files {
-            let frames = try JSONDecoder().decode([HypothesisFrame].self, from: Data(contentsOf: goldenURL(for: audio)))
-            func run(immediate: Bool, tentative: Bool) -> (times: [Int: Double], halts: [Int], frontier: Int) {
-                let tracker = RecitationTracker(database: Self.database)
-                var s = RecitationStrictness()
-                s.commitMatchesImmediately = immediate
-                s.tentativeLastWord = tentative
-                tracker.strictness = s
-                var times: [Int: Double] = [:]
-                var halts = Set<Int>()
-                for e in RecitationReplay.run(frames: frames, tracker: tracker) {
-                    switch e.event {
-                    case .shown(let i): if times[i] == nil { times[i] = e.t }
-                    case .halted(let i, _, _): halts.insert(i)
-                    default: break
-                    }
-                }
-                return (times, halts.sorted(), tracker.machine.frontier)
-            }
-            let base = run(immediate: false, tentative: false)
-            let mid = run(immediate: true, tentative: false)
-            let top = run(immediate: true, tentative: true)
-            func gain(_ x: [Int: Double]) -> (Double, Int, Int) {
-                let g = base.times.keys.compactMap { k in x[k].map { base.times[k]! - $0 } }
-                return (g.isEmpty ? 0 : g.reduce(0, +) / Double(g.count), g.filter { $0 > 0 }.count, g.filter { $0 < 0 }.count)
-            }
-            let m = gain(mid.times), t = gain(top.times)
-            print("[latency] \(audio.lastPathComponent): immediate gain=\(String(format: "%.2f", m.0))s | +tentative gain=\(String(format: "%.2f", t.0))s earlier=\(t.1) later=\(t.2)")
-            XCTAssertEqual(base.halts, mid.halts, audio.lastPathComponent)
-            XCTAssertEqual(base.halts, top.halts, audio.lastPathComponent)
-            XCTAssertEqual(base.frontier, mid.frontier, audio.lastPathComponent)
-            XCTAssertEqual(base.frontier, top.frontier, audio.lastPathComponent)
-        }
-    }
-
     /// Surah 41:45 has the same text as 11:110; only the next ayah tells
     /// them apart. Identification must wait for it, then lock at ayah 45's
     /// first word (not mid-ayah) and track on through 41:46-47.
@@ -214,11 +174,10 @@ final class ReplayFixtureTests: XCTestCase {
         let tracker = RecitationTracker(database: db)
         let events = RecitationReplay.run(frames: frames, tracker: tracker).map(\.event)
         let ayah45 = db.ayahs.firstIndex { $0.surah == 41 && $0.ayahNumber == 45 }!
-        let identified = events.compactMap { e -> Int? in if case .identified(let i, _) = e { return i } else { return nil } }
+        let identified = events.compactMap { e -> Int? in if case .identified(let i) = e { return i } else { return nil } }
         XCTAssertEqual(identified, [db.flatStart(ofAyahIndex: ayah45)])
-        XCTAssertFalse(events.contains(.reopened))
         let ayah47 = db.ayahs.firstIndex { $0.surah == 41 && $0.ayahNumber == 47 }!
-        XCTAssertGreaterThan(tracker.machine.frontier, db.flatStart(ofAyahIndex: ayah47) + 10)
+        XCTAssertGreaterThan(tracker.state.frontier, db.flatStart(ofAyahIndex: ayah47) + 10)
     }
 
     /// Diagnostic: prints the tracker's event timeline for every golden.
@@ -244,16 +203,15 @@ final class ReplayFixtureTests: XCTestCase {
                         return "\(w.surah):\(w.ayahNumber)#\(w.wordIndexInAyah + 1) \(w.groundTruth)"
                     }
                     switch e {
-                    case .identified(let i, let p): print("[timeline]   -> identified\(p ? " (prov)" : "") at \(label(i))")
-                    case .reopened: print("[timeline]   -> reopened")
+                    case .identified(let i): print("[timeline]   -> identified at \(label(i))")
                     case .recited(let i): print("[timeline]   -> recited \(label(i))")
-                    case .halted(let i, let r, let heard): print("[timeline]   -> HALT \(r) at \(label(i)) heard \"\(heard)\"")
+                    case .mistake(let i, let r, let heard): print("[timeline]   -> MISTAKE \(r) at \(label(i)) heard \"\(heard)\"")
                     case .resumed: print("[timeline]   -> resumed")
                     case .shown(let i): print("[timeline]   -> shown \(label(i))")
                     }
                 }
             }
-            print("[timeline] final frontier=\(tracker.machine.frontier) \(tracker.machine.frontier < db.flatWords.count ? "next=\(db.flatWords[tracker.machine.frontier].groundTruth)" : "") halt=\(String(describing: tracker.machine.halt))")
+            print("[timeline] final frontier=\(tracker.state.frontier) \(tracker.state.frontier < db.flatWords.count ? "next=\(db.flatWords[tracker.state.frontier].groundTruth)" : "") halt=\(String(describing: tracker.state.halt))")
         }
     }
 
