@@ -49,8 +49,15 @@ nonisolated final class RecitationTracker {
 
     var isLocked: Bool { state.isLocked }
 
-    /// The reciter overruled a counted mistake (the ASR misheard): uncount it for the session.
-    func dismissMistake(flatIndex: Int) { dismissed.insert(flatIndex) }
+    /// The reciter overruled a counted mistake (the ASR misheard): uncount it for the session. On the word strict
+    /// mode is halted at, that also takes the word as recited and moves on.
+    func dismissMistake(flatIndex: Int) {
+        dismissed.insert(flatIndex)
+        if state.halt != nil, flatIndex == state.frontier {
+            state.acceptHalted()
+            display = nil
+        }
+    }
 
     func snapshot() -> RecitationProgressSnapshot {
         let shown = display ?? state
@@ -59,6 +66,15 @@ nonisolated final class RecitationTracker {
             state: shown, database: database, mistakes: state.wrongIndices.subtracting(dismissed),
             attempted: max(state.attempted, shown.attempted), notes: notes
         )
+    }
+
+    /// Feeds one ASR poll. `trailingSilence` may add the session's own raw-audio silence to the front end's.
+    func ingest(_ update: CausalStreamingASR.Update, trailingSilence: Bool, currentPages: ClosedRange<Int>? = nil) -> [Event] {
+        let output = stream.update(
+            words: update.committed + update.preview, pauseAfter: update.pauseAfter, waqf: update.waqf, settled: update.settled,
+            trailingSilence: trailingSilence
+        )
+        return ingest(output, currentPages: currentPages)
     }
 
     /// Feeds a front end that reports its current words (the last few may still change).

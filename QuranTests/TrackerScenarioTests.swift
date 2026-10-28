@@ -167,6 +167,23 @@ final class TrackerScenarioTests: XCTestCase {
         XCTAssertEqual(mistakes(t), [s + 5: .wrongWord])
     }
 
+    /// A misheard word strict mode is stuck on can be tapped (it stays hidden) and overruled: it is taken as recited.
+    func testStrictHaltOverruled() {
+        let t = tracker(strict: true)
+        let first = say(s..<(s + 5)) + [wrongLetter(s + 5)] + say(s + 6)
+        run(t, first, silenceAtEnd: false)
+        XCTAssertEqual(t.state.halt, .wrongWord)
+        XCTAssertNotNil(t.snapshot().mistakeInfoByPage.values.flatMap(\.values).first { $0.flatIndex == s + 5 }, "halted word is tappable")
+        XCTAssertTrue(t.snapshot().revealedIDsByPage.values.allSatisfy { ids in
+            db.slot(atFlatIndex: s + 5).svgElementIds.allSatisfy { !ids.contains($0) }
+        }, "and still hidden")
+        t.dismissMistake(flatIndex: s + 5)
+        XCTAssertNil(t.state.halt)
+        XCTAssertEqual(t.snapshot().mistakeCount, 0)
+        run(t, say((s + 6)..<(s + 12)), after: first)
+        XCTAssertEqual(t.state.frontier, s + 12)
+    }
+
     /// Rule 11: a stutter repeat of the word just said is a backtrack.
     func testStutterIsFree() {
         let t = tracker()
@@ -217,10 +234,12 @@ final class TrackerScenarioTests: XCTestCase {
         let last = at(32, 3) - 1   // ...الْعَالَمِينَ, end of 32:2
         let gt = flat[last].groundTruth
         let damma = String(gt.unicodeScalars.dropLast()) + "\u{064F}"
+        // written: fatha; heard: damma
         for (waqf, wrong) in [
             (nil, false),
-            (WaqfEvidence(emitted: 0.6, sukun: 0.3, none: 0.05, written: 0.05), false),
-            (WaqfEvidence(emitted: 0.97, sukun: 0.01, none: 0.01, written: 0.01), true),
+            (WaqfEvidence(emitted: 0x064F, endings: [0x064F: 0.6, 0x0652: 0.3, 0: 0.05, 0x064E: 0.05]), false),
+            (WaqfEvidence(emitted: 0x064F, endings: [0x064F: 0.6, 0x064E: 0.4]), false),
+            (WaqfEvidence(emitted: 0x064F, endings: [0x064F: 0.97, 0x0652: 0.01, 0: 0.01, 0x064E: 0.01]), true),
         ] as [(WaqfEvidence?, Bool)] {
             let t = tracker()
             run(t, say(s..<last) + [ASRWord(text: damma, pauseAfter: true, waqf: waqf)] + say(at(32, 3)..<(at(32, 3) + 5)))
@@ -254,5 +273,19 @@ final class TrackerScenarioTests: XCTestCase {
         }
         XCTAssertEqual(state.frontier, s + 4)
         XCTAssertEqual(state.wrongIndices, [])
+    }
+
+    /// The adapter keeps settled words append-only and takes the front end's own settled count when it has one.
+    func testWordStreamUsesFrontEndSettledCount() {
+        var stream = RecitationWordStream()
+        var out = stream.update(words: ["a", "b", "c", "d"], pauseAfter: [1], settled: 2, trailingSilence: true)
+        XCTAssertEqual(out.settled.map(\.text), ["a", "b"])
+        XCTAssertEqual(out.open.map(\.text), ["c", "d"])
+        XCTAssertTrue(out.settled[1].pauseAfter)
+        out = stream.update(words: ["a", "X", "c", "d", "e"], pauseAfter: [], settled: 1, trailingSilence: false)
+        XCTAssertEqual(out.settled.map(\.text), ["a", "b"], "settled words never change or shrink")
+        XCTAssertEqual(out.open.map(\.text), ["c", "d", "e"])
+        out = stream.update(words: ["a", "b", "c", "d", "e"], pauseAfter: [], trailingSilence: false)
+        XCTAssertEqual(out.settled.map(\.text), ["a", "b", "c"], "no count: all but the last two")
     }
 }

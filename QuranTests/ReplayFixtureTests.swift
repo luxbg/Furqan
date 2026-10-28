@@ -29,21 +29,17 @@ final class ReplayFixtureTests: XCTestCase {
         var files = audioFiles()
         if let only = ProcessInfo.processInfo.environment["QURAN_ONLY"] { files = files.filter { $0.lastPathComponent.contains(only) } }
         try XCTSkipIf(files.isEmpty, "no audio fixtures")
-        let transcriber = QuranTranscriber()
+        // the app's default front end: the rolling window
+        let (model, shadow) = (CausalWhisperModel(), CausalWhisperModel())
+        let quranWords = Set(Self.database.flatWords.map { StreamingText.skeleton($0.groundTruth) })
         for audio in files {
             let samples = try WAVLoader.load(url: audio)
-            let tracker = RecitationTracker(database: Self.database)
-            var decodeTimes: [Double] = []
-            let frames = RecitationReplay.generateFrames(samples: samples, tracker: tracker) { window in
-                let start = Date()
-                defer { decodeTimes.append(Date().timeIntervalSince(start)) }
-                return transcriber.transcribe(samples: window)
-            }
-            try JSONEncoder().encode(frames).write(to: goldenURL(for: audio))
-            decodeTimes.sort()
-            if let p50 = decodeTimes[safe: decodeTimes.count / 2], let p95 = decodeTimes[safe: decodeTimes.count * 95 / 100] {
-                print("[replay] \(audio.lastPathComponent): \(frames.count) frames, decode p50=\(p50)s p95=\(p95)s")
-            }
+            let start = Date()
+            let frames = RecitationReplay.generateFrames(samples: samples, asr: RollingStreamingASR(model: model, shadowModel: shadow, quranWords: quranWords))
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.sortedKeys]
+            try enc.encode(frames).write(to: goldenURL(for: audio))
+            print("[replay] \(audio.lastPathComponent): \(frames.count) frames in \(Int(Date().timeIntervalSince(start)))s")
         }
     }
 
@@ -191,7 +187,7 @@ final class ReplayFixtureTests: XCTestCase {
             print("[timeline] === \(audio.lastPathComponent) (\(frames.count) frames)")
             var lastTranscript = ""
             for frame in frames {
-                let events = tracker.ingest(transcript: frame.transcript, trailingSilence: frame.trailingSilence)
+                let events = tracker.ingest(frame.update, trailingSilence: frame.trailingSilence)
                 if frame.transcript != lastTranscript {
                     print("[timeline] t=\(String(format: "%.2f", frame.t)) sil=\(frame.trailingSilence) \"\(frame.transcript)\"")
                     lastTranscript = frame.transcript
@@ -234,8 +230,4 @@ final class ReplayFixtureTests: XCTestCase {
             XCTAssertEqual(metrics.falseHalts.count, 0, "\(audio.lastPathComponent) false halts at flat \(metrics.falseHalts)")
         }
     }
-}
-
-private extension Array {
-    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

@@ -4,9 +4,24 @@ import Foundation
 /// tracker deterministically without audio or Metal.
 struct HypothesisFrame: Codable, Equatable {
     var t: Double
+    /// Words with `RecitationTracker.pauseToken` after stopped-on ones.
     var transcript: String
     var trailingSilence: Bool
     var minTokenP: Float?
+    /// The front end's final-word count (`Update.settled`), when it reports one.
+    var settled: Int?
+    var waqf: [Int: WaqfEvidence]?
+
+    /// The ASR poll this frame recorded.
+    var update: CausalStreamingASR.Update {
+        var words: [String] = []
+        var pauses: Set<Int> = []
+        for token in transcript.split(separator: " ") {
+            if token == RecitationTracker.pauseToken { if !words.isEmpty { pauses.insert(words.count - 1) } } else { words.append(String(token)) }
+        }
+        return .init(committed: words, preview: [], pauseAfter: pauses, trailingSilence: trailingSilence, chunks: 1, ms: 0,
+                     settled: settled, waqf: waqf ?? [:])
+    }
 }
 
 /// A deliberately injected recitation error, 1-based ayah word position.
@@ -25,6 +40,9 @@ struct ReplayExpectation: Codable, Equatable {
     var startAyah: Int
     var mistakes: [InjectedMistake]
     var notes: String?
+    /// Words the model mishears on this recording (said right, transcribed wrong). Flagged by design (the model is
+    /// trusted), so not counted as false halts; listed so a better model shows up as these disappearing.
+    var modelErrors: [InjectedMistake]?
 }
 
 struct ReplayMetrics: CustomStringConvertible {
@@ -32,13 +50,14 @@ struct ReplayMetrics: CustomStringConvertible {
     var detected = 0
     var reasonMatches = 0
     var falseHalts: [Int] = []
+    var modelErrorsFlagged = 0
     var missed: [InjectedMistake] = []
     var recitedWords = 0
     var finalFrontier = 0
 
     var description: String {
         "injected=\(injected) detected=\(detected) reasonOK=\(reasonMatches) missed=\(missed.count) "
-            + "falseHalts=\(falseHalts.count) recited=\(recitedWords) finalFrontier=\(finalFrontier)"
+            + "falseHalts=\(falseHalts.count) modelErrors=\(modelErrorsFlagged) recited=\(recitedWords) finalFrontier=\(finalFrontier)"
     }
 }
 
@@ -51,34 +70,31 @@ enum RecitationReplay {
     static func run(frames: [HypothesisFrame], tracker: RecitationTracker) -> [TimedEvent] {
         var out: [TimedEvent] = []
         for frame in frames {
-            for event in tracker.ingest(transcript: frame.transcript, trailingSilence: frame.trailingSilence) {
+            for event in tracker.ingest(frame.update, trailingSilence: frame.trailingSilence) {
                 out.append(TimedEvent(t: frame.t, event: event))
             }
         }
         return out
     }
 
-    /// Offline equivalent of `RecitationSession`'s tick loop over `samples`
-    /// (16 kHz): same window sizes, VAD gate and ~0.25 s cadence.
-    /// `transcribe` is the (slow) ASR; the returned frames are the goldens.
-    static func generateFrames(
-        samples: [Float], tracker: RecitationTracker, transcribe: ([Float]) -> String, tick: Double = 0.25
-    ) -> [HypothesisFrame] {
+    /// Offline equivalent of `RecitationSession`'s tick loop over `samples` (16 kHz): the same front end polled every
+    /// 50 ms of audio, the same silence rule; one frame per poll that decoded. The returned frames are the goldens.
+    static func generateFrames(samples: [Float], asr: LiveASR) -> [HypothesisFrame] {
         var frames: [HypothesisFrame] = []
-        var t = tick
-        let total = Double(samples.count) / 16_000
-        while t <= total + tick {
-            let end = min(samples.count, Int(t * 16_000))
-            let all = Array(samples[max(0, end - 16_000 * 30)..<end])
-            t += tick
-            guard SpeechActivity.hasRecentSpeech(all) else { continue }
-            let seconds = tracker.isLocked ? 8 : 14
-            let transcript = transcribe(Array(all.suffix(16_000 * seconds)))
-            let frame = HypothesisFrame(
-                t: Double(end) / 16_000, transcript: transcript, trailingSilence: SpeechActivity.hasTrailingSilence(all)
-            )
-            frames.append(frame)
-            _ = tracker.ingest(transcript: transcript, trailingSilence: frame.trailingSilence)
+        let padded = samples + [Float](repeating: 0, count: 16_000 * 2)
+        var total = 0
+        while total < padded.count {
+            total = min(padded.count, total + 800)
+            let window = Array(padded[max(0, total - 16_000 * 30)..<total])
+            let u = asr.poll(samples: window, total: total)
+            guard u.chunks > 0 else { continue }
+            let silent = u.trailingSilence || (SpeechActivity.hasTrailingSilence(window)
+                && SpeechActivity.hasTrailingSilence(Array(window.dropLast(asr.chunkMs * 16 + 400))))
+            frames.append(HypothesisFrame(
+                t: Double(total) / 16_000,
+                transcript: RecitationTracker.transcript(words: u.committed + u.preview, pauseAfter: u.pauseAfter),
+                trailingSilence: silent, settled: u.settled, waqf: u.waqf.isEmpty ? nil : u.waqf
+            ))
         }
         return frames
     }
@@ -112,7 +128,9 @@ enum RecitationReplay {
                 m.missed.append(mistake)
             }
         }
-        m.falseHalts = halts.keys.filter { !expectedIndices.contains($0) }.sorted()
+        let modelErrors = Set((expectation.modelErrors ?? []).compactMap { flatIndex($0.surah, $0.ayah, $0.word) })
+        m.modelErrorsFlagged = halts.keys.filter { modelErrors.contains($0) }.count
+        m.falseHalts = halts.keys.filter { !expectedIndices.contains($0) && !modelErrors.contains($0) }.sorted()
         m.recitedWords = recited.count
         m.finalFrontier = (recited.max() ?? -1) + 1
         return m

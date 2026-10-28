@@ -118,8 +118,15 @@ enum WordJudge {
         // Only the final harakah differs: the model writes a near-random harakah on a stopped word, so it only
         // counts when the model is sure of it and gives every acceptable ending almost nothing.
         guard heard.unicodeScalars.last.map(isMark) == true, let waqf = words[i + m.observed - 1].waqf else { return true }
-        let acceptable = max(waqf.sukun, waqf.none, waqf.written)
-        return !(waqf.emitted >= strictness.waqfSureEmitted && acceptable <= strictness.waqfMaxAcceptable)
+        // acceptable at a stop: sukun, no mark, the written harakah (a written tanween fatha also as plain fatha)
+        var acceptable: Set<UInt32> = [0, 0x0652]
+        for raw in spellings {
+            guard let mark = finalHarakah(foldTanweenAlif(raw)) else { continue }
+            acceptable.insert(mark)
+            if mark == 0x064B { acceptable.insert(0x064E) }
+        }
+        let best = acceptable.map(waqf.probability).max() ?? 0
+        return !(waqf.probability(waqf.emitted) >= strictness.waqfSureEmitted && best <= strictness.waqfMaxAcceptable)
     }
 
     /// A cut-off start of the expected word ("الرَّحْ" before "الرَّحِيمِ"): its letters are a strict prefix.
@@ -218,6 +225,11 @@ enum WordJudge {
     }
 
     private static func isMark(_ s: Unicode.Scalar) -> Bool { (0x064B...0x0652).contains(s.value) }
+
+    /// The last letter's harakah/sukun/tanween (its shadda aside), if it has one.
+    static func finalHarakah(_ s: String) -> UInt32? {
+        s.unicodeScalars.reversed().prefix { isMark($0) }.first { $0.value != 0x0651 }?.value
+    }
 
     private static func endsWith(_ s: String, _ a: UInt32, _ b: UInt32) -> Bool {
         s.unicodeScalars.suffix(2).map(\.value) == [a, b]

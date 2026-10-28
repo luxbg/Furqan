@@ -111,7 +111,9 @@ enum RecitationProgressTracker {
         let errorIDs = state.halt != nil ? frontierIDs : []
         var mistakeIDsByPage: [Int: Set<String>] = [:]
         var mistakeInfoByPage: [Int: [String: MistakeInfo]] = [:]
-        for index in mistakes where index < limit {
+        // the word strict mode is halted on stays hidden, but can be tapped to overrule it
+        let tappable = mistakes.filter { $0 < limit || (state.halt != nil && $0 == frontier) }
+        for index in tappable {
             let slot = database.slot(atFlatIndex: index)
             mistakeIDsByPage[slot.page, default: []].formUnion(slot.svgElementIds)
             let info = MistakeInfo(

@@ -287,6 +287,19 @@ nonisolated final class CausalWhisperStream {
         return ends
     }
 
+    /// Words of `text` the decoder can no longer change: each step only re-checks (and may roll back) tokens from
+    /// `tokens.count - lookBack - 1` on, so a word whose next word already starts before that point is final.
+    var stableWordCount: Int {
+        let lo = tokens.count - lookBack - 1
+        let first = model.prefix.count
+        guard lo > first else { return 0 }
+        var starts = 0
+        for i in first..<lo where tokens[i] < model.eot {
+            if i == first || (whisper_token_to_str(model.context, tokens[i]).map { $0.pointee == 0x20 } ?? false) { starts += 1 }
+        }
+        return max(0, starts - 1)
+    }
+
     /// Chunk at which the first token of the word `back` words before the last (still open) one appeared.
     func wordStartChunk(back: Int = 0) -> Int? {
         var skip = back
@@ -301,6 +314,55 @@ nonisolated final class CausalWhisperStream {
 
     /// Chunk at which the last (still open) word's first token appeared.
     var lastWordStartChunk: Int { wordStartChunk() ?? 0 }
+
+    /// The text's last word with each possible final mark (none, a harakah, sukun, a tanween), scored as how the text
+    /// ends on the current audio: probabilities across those endings, and which one the model wrote. For a word the
+    /// reciter stopped on (call right after the flush), so a near-random final harakah can be told from a sure one.
+    func finalMarkEvidence() -> WaqfEvidence? {
+        model.lock.lock()
+        defer { model.lock.unlock() }
+        let prefixCount = model.prefix.count
+        func startsWord(_ t: Int32) -> Bool { whisper_token_to_str(model.context, t).map { $0.pointee == 0x20 } ?? false }
+        guard let i0 = tokens.indices.last(where: { $0 >= prefixCount && tokens[$0] < model.eot && startsWord(tokens[$0]) }),
+              let last = text.split(separator: " ").last.map(String.init)
+        else { return nil }
+        let head = Array(tokens[..<i0])
+        var scalars = Array(last.unicodeScalars)
+        // the trailing marks; the final harakah is the one that isn't a shadda (kept in place)
+        var markEnd = scalars.count
+        while markEnd > 0, (0x064B...0x0652).contains(scalars[markEnd - 1].value) { markEnd -= 1 }
+        let slot = scalars[markEnd...].firstIndex { $0.value != 0x0651 }
+        let emitted = slot.map { scalars[$0].value } ?? 0
+        if let slot { scalars.remove(at: slot) }
+        let at = slot ?? scalars.count
+        var scores: [UInt32: Float] = [:]
+        for mark in WaqfEvidence.marks {
+            var alt = scalars
+            if mark != 0 { alt.insert(Unicode.Scalar(mark)!, at: at) }
+            let word = " " + String(String.UnicodeScalarView(alt))
+            var buf = [Int32](repeating: 0, count: 64)
+            let n = Int(whisper_tokenize(model.context, word, &buf, 64))
+            guard n > 0 else { continue }
+            let seq = head + buf.prefix(n)
+            guard let rows = logits(seq, nPast: 0, first: head.count - 1), rows.count == n + 1 else { continue }
+            var score: Float = 0
+            for (j, row) in rows.enumerated() {
+                let target = j < n ? Int(buf[j]) : Int(model.eot)
+                guard target < row.count else { continue }
+                score += row[target] - logSumExp(row)
+            }
+            scores[mark] = score
+        }
+        guard let top = scores.values.max() else { return nil }
+        let total = scores.values.reduce(0) { $0 + exp($1 - top) }
+        return WaqfEvidence(emitted: emitted, endings: scores.mapValues { exp($0 - top) / total })
+    }
+
+    private func logSumExp(_ row: [Float]) -> Float {
+        var top: Float = 0
+        vDSP_maxv(row, 1, &top, vDSP_Length(row.count))
+        return top + log(row.reduce(0) { $0 + exp($1 - top) })
+    }
 
     private func argmax(_ row: [Float]) -> Int {
         var value: Float = 0
@@ -433,6 +495,10 @@ nonisolated final class CausalStreamingASR {
         var trailingSilence: Bool
         var chunks: Int
         var ms: Int
+        /// How many of `committed + preview` are final (never change again); nil = the front end can't tell.
+        var settled: Int?
+        /// The model's certainty about the final mark of stopped-on words, by index into `committed + preview`.
+        var waqf: [Int: WaqfEvidence] = [:]
     }
 
     let model: CausalWhisperModel

@@ -187,7 +187,7 @@ nonisolated final class RecitationSession {
         // has had a chunk to hear it (else a pause judges a word whose last letters are still in the next chunk) and the
         // reciter is still quiet now (else a word started right after the pause is judged half-heard).
         let events = tracker.ingest(
-            words: update.committed + update.preview, pauseAfter: update.pauseAfter,
+            update,
             trailingSilence: update.trailingSilence || (SpeechActivity.hasTrailingSilence(allSamples) && SpeechActivity.hasTrailingSilence(Array(allSamples.dropLast(asr.chunkMs * 16 + 400)))), currentPages: currentPages()
         )
         if !events.isEmpty { print("[latency] chunk=\(decodeMs)ms") }

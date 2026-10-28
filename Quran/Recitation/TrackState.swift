@@ -273,6 +273,14 @@ struct TrackState {
         }
     }
 
+    /// Strict mode: the reciter overruled the word they are halted on (the ASR misheard it): take it as recited.
+    mutating func acceptHalted() {
+        guard halt != nil else { return }
+        halt = nil
+        cursor = frontier
+        advance(by: 1)
+    }
+
     private mutating func markWrong(_ k: Int, _ note: MistakeNote) {
         if marks[k]?.isWrong != true { marks[k] = .wrong(note) }
     }

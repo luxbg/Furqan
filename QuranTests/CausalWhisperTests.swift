@@ -56,7 +56,7 @@ final class CausalWhisperTests: XCTestCase {
             if u.chunks > 0 {
                 print(String(format: "[track] %6.2fs", Double(total) / 16_000), "heard: \(u.committed.suffix(3).joined(separator: " ")) | \(u.preview.joined(separator: " "))\(u.trailingSilence ? " [asr-pause]" : "")\(silent ? " [silent]" : "")")
             }
-            for event in tracker.ingest(words: u.committed + u.preview, pauseAfter: u.pauseAfter, trailingSilence: silent) {
+            for event in tracker.ingest(u, trailingSilence: silent) {
                 switch event {
                 case .identified(let i): print("[track] identified \(database.flatWords[i].surah):\(database.flatWords[i].ayahNumber)")
                 case .recited(let i): print(String(format: "[track] %6.2fs", Double(total) / 16_000), "ok \(database.flatWords[i].ayahNumber):\(database.flatWords[i].wordIndexInAyah + 1) \(database.flatWords[i].groundTruth)")
