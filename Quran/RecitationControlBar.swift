@@ -256,7 +256,7 @@ struct RecitationControlBar: View {
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(hex: "E8A33D"))
+                .foregroundStyle(Color(hex: "6FB3F2"))
                 .disabled(state.tracking?.phase != .tracking)
                 .opacity(state.tracking?.phase == .tracking ? 1 : 0.4)
                 .help("Show the next word. It counts as a mistake.")

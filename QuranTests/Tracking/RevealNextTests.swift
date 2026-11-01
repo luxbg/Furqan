@@ -205,6 +205,51 @@ final class RevealNextTests: XCTestCase {
         XCTAssertEqual(t.snapshot.cursor, Q.lastFlat + 1)
     }
 
+    /// Gold: the word just recited, moving with the cursor and with a repeat.
+    func testCurrentWord() {
+        var t = locked()
+        let c = start + 3
+        XCTAssertEqual(t.snapshot.currentWord, c - 1)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word(Q.text(c), 30)]))
+        XCTAssertEqual(t.snapshot.currentWord, c)
+
+        // Repeating from the start: gold follows the repeat, and comes back at the end of it.
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word(Q.text(c), 30), word(Q.text(start), 31), word(Q.text(start + 1), 32)]))
+        XCTAssertEqual(t.snapshot.currentWord, start + 1)
+        XCTAssertEqual(t.snapshot.cursor, c + 1)
+        XCTAssertEqual(t.snapshot.status(of: start + 1), .correct, "the status itself doesn't change")
+
+        t.end()
+        XCTAssertNil(t.snapshot.currentWord, "none once finished")
+    }
+
+    func testRedAndRevealedWordsKeepTheirColour() {
+        var t = locked()
+        let c = start + 3
+        t.revealNext()
+        XCTAssertNil(t.snapshot.currentWord, "the last word was revealed by the button")
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word(Q.text(c + 1), 30)]))
+        XCTAssertEqual(t.snapshot.currentWord, c + 1)
+
+        var u = locked()
+        u.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [word("نَصَرَ", 30), word(Q.text(c), 31)], tentative: [word(Q.text(c + 1), 32)]))
+        XCTAssertEqual(u.snapshot.currentWord, c + 1)
+        u.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [word(Q.text(c + 1), 32)], tentative: []))
+        XCTAssertEqual(u.snapshot.status(of: c), .correctAfterMistake)
+    }
+
+    func testCurrentWordRendersGold() {
+        let db = Q.database
+        let flat = start + 2
+        var s = TrackerSnapshot()
+        s.phase = .tracking
+        s.bound = start
+        s.statuses = [flat: .correct]
+        s.currentWord = flat
+        let states = wordRenderStates(page: db.slot(atFlatIndex: flat).page, snapshot: s, database: db)
+        XCTAssertEqual(states[db.slot(atFlatIndex: flat).svgElementIds[0]], WordRenderState.current.rawValue)
+    }
+
     func testRenderState() {
         XCTAssertEqual(WordRenderState(.hinted), .hinted)
         XCTAssertEqual(WordRenderState.merged(.hinted, .masked), .hinted, "a press shows a shared glyph at once")

@@ -268,7 +268,7 @@ struct MushafPageView: NSViewRepresentable {
             var el = document.getElementById(id);
             if (!el) return;
             el.style.opacity = (state === 1 || state === 3) ? '0' : '';
-            el.style.fill = state === 2 ? '#E5534B' : (state === 4 ? '#E8A33D' : '');
+            el.style.fill = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A' }[state] || '';
             var old = document.getElementById(id + '-underline');
             if (old) old.remove();
             if (state !== 3) return;

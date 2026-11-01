@@ -97,6 +97,9 @@ nonisolated struct TrackerSnapshot: Equatable {
     /// Next expected word, committed + tail; nil while locating.
     var cursor: Int?
     var committed = CommittedState()
+    /// The word being recited: the last one revealed by reciting, or where a repeat has got to. Nil when that word
+    /// isn't plainly correct (red or revealed by the button keep their colour), and once finished.
+    var currentWord: Int?
     /// Non-default statuses by flat index; read through `status(of:)`.
     var statuses: [Int: WordStatus] = [:]
 
@@ -271,6 +274,11 @@ nonisolated struct RecitationTracker {
         }
         for flat in hinted { statuses[flat] = .hinted }
         out.statuses = statuses
+        if phase == .tracking {
+            let repeating = live.repeatPtr.flatMap { $0 < cursor ? $0 - 1 : nil }
+            let current = repeating ?? cursor - 1
+            if statuses[current] == .correct { out.currentWord = current }
+        }
         return out
     }
 
