@@ -169,6 +169,9 @@ struct ContentView: View {
         .onChange(of: rightPage) { _, newValue in
             UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
         }
+        .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
+            followCursor(cursor)
+        }
     }
 
     /// The immediate neighbor spreads are always mounted (needed for
@@ -265,7 +268,10 @@ struct ContentView: View {
             MushafPageView(
                 svgURL: url,
                 isOpenerPage: page <= 2,
-                textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing)
+                textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
+                wordStates: recitationBar.tracking.map {
+                    wordRenderStates(page: page, snapshot: $0, database: RecitationResources.load().0)
+                }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -345,6 +351,21 @@ struct ContentView: View {
         preload(ahead: rightPage, direction: direction, count: preloadLookahead)
         withAnimation(DragPhysics.commitSpring) {
             dragOffset = 0
+        }
+    }
+
+    /// Keeps the page of the next expected word on screen.
+    private func followCursor(_ cursor: Int?) {
+        guard let cursor, recitationBar.tracking?.phase == .tracking else { return }
+        let database = RecitationResources.load().0
+        let page = database.slot(atFlatIndex: min(cursor, database.flatWords.count - 1)).page
+        let target = singlePage ? page : oddPageAtOrBelow(page)
+        if target == adjacentRightPage(after: rightPage) {
+            commit(toward: .forward, width: containerWidth)
+        } else if target != rightPage {
+            rightPage = target
+            registerVisit(target)
+            preload(ahead: target, direction: .forward, count: preloadLookahead)
         }
     }
 

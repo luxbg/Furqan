@@ -18,8 +18,6 @@ final class RecitationBarState {
     /// Between tapping start and the pipeline (models + mic) being ready:
     /// the button shows a spinner and the timer hasn't started.
     var isPreparing = false
-    /// ASR front end: rolling ~29 s window cut at pauses (any length) vs. the older pause-segment engine. Swaps live.
-    var isRolling = true
     var elapsed: TimeInterval = 0
 
     /// Live in-progress Arabic ASR transcript, written to from elsewhere as
@@ -28,12 +26,22 @@ final class RecitationBarState {
     /// Not-yet-committed words the recognizer is sure of, shown lighter after `liveTranscript`.
     var liveProvisional: String = ""
 
+    /// The tracker's latest state; nil before the first session, when the pages show plain text.
+    var tracking: TrackerSnapshot?
+
     private var timer: Timer?
 
     func toggle() { isVisible.toggle() }
 
     func beginPreparing() {
         isPreparing = true
+    }
+
+    /// Clean revealed words / attempted, and mistakes, in words: "96% · 2 mistakes".
+    var stats: String {
+        guard let tracking, !tracking.committed.revealed.isEmpty || tracking.mistakeCount > 0 else { return "" }
+        let mistakes = tracking.mistakeCount == 1 ? "1 mistake" : "\(tracking.mistakeCount) mistakes"
+        return "\(Int((tracking.accuracy * 100).rounded()))% \u{00B7} \(mistakes)"
     }
 
     func startRecording() {
@@ -68,8 +76,8 @@ final class RecitationBarState {
 /// stretch (circle -> pill -> rounded rectangle) instead of cross-fading
 /// between separately-shaped views. Only the content inside cross-fades.
 /// Idle tap starts a recording session; the same control then shows
-/// elapsed time and the live transcript with quiet Rolling/Done
-/// controls. Tapping the page content anywhere toggles the whole control's
+/// elapsed time, the live transcript and the running score, with a quiet
+/// Done control; after Done it keeps the session's score beside the mic. Tapping the page content anywhere toggles the whole control's
 /// visibility - `state.toggle()` - independent of whether a session is in
 /// progress.
 struct RecitationControlBar: View {
@@ -86,7 +94,7 @@ struct RecitationControlBar: View {
     private let recordingHeight: CGFloat = 120
 
     private var idleLabelWidth: CGFloat {
-        state.isPreparing ? preparingWidth : (state.isExpanded ? expandedIdleWidth : idleSize)
+        state.isPreparing ? preparingWidth : (state.isExpanded || !state.stats.isEmpty ? expandedIdleWidth : idleSize)
     }
 
     private var width: CGFloat {
@@ -179,8 +187,8 @@ struct RecitationControlBar: View {
                     Image(systemName: "mic.fill")
                         .font(.system(size: 20, weight: .medium))
                 }
-                if state.isExpanded || state.isPreparing {
-                    Text(state.isPreparing ? "Loading\u{2026}" : "Start Reciting")
+                if state.isExpanded || state.isPreparing || !state.stats.isEmpty {
+                    Text(state.isPreparing ? "Loading\u{2026}" : state.isExpanded ? "Start Reciting" : state.stats)
                         .font(.system(size: 15, weight: .semibold))
                         .fixedSize()
                         .transition(.opacity)
@@ -192,19 +200,6 @@ struct RecitationControlBar: View {
         }
         .buttonStyle(.plain)
         .disabled(state.isPreparing)
-    }
-
-    private var rollingButton: some View {
-        Button {
-            state.isRolling.toggle()
-        } label: {
-            Text(state.isRolling ? "Rolling" : "Segments")
-                .font(.system(size: 12, weight: .medium))
-                .fixedSize()
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .help(state.isRolling ? "ASR: rolling 29 s window cut at pauses (tap for pause segments)" : "ASR: pause segments (tap for rolling window)")
     }
 
     private var recordingContent: some View {
@@ -233,12 +228,10 @@ struct RecitationControlBar: View {
                 .environment(\.layoutDirection, .rightToLeft)
 
             HStack {
-                // balances "Done" so the Rolling toggle stays centred
-                Text("Done").hidden()
-
-                Spacer()
-
-                rollingButton
+                Text(state.stats)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
 
                 Spacer()
 

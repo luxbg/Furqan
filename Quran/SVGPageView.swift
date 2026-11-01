@@ -17,6 +17,8 @@ struct MushafPageView: NSViewRepresentable {
     /// Facing pages pin their text to the inner edge so the gap between
     /// the two blocks of text stays fixed however wide the window is.
     var textAlign: TextAlign = .center
+    /// Glyph id -> `WordRenderState` raw value, for the words to mask or colour; nil shows the page as it is.
+    var wordStates: [String: Int]?
 
     enum TextAlign: String {
         case center = "xMidYMid", leading = "xMinYMid", trailing = "xMaxYMid"
@@ -35,9 +37,15 @@ struct MushafPageView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        guard context.coordinator.loadedURL != svgURL || context.coordinator.loadedAlign != textAlign else { return }
+        guard context.coordinator.loadedURL != svgURL || context.coordinator.loadedAlign != textAlign else {
+            context.coordinator.apply(wordStates, to: webView)
+            return
+        }
         context.coordinator.loadedURL = svgURL
         context.coordinator.loadedAlign = textAlign
+        context.coordinator.isLoaded = false
+        context.coordinator.latest = wordStates
+        context.coordinator.sent = wordStates
         loadFreshPage(into: webView, context: context)
     }
 
@@ -252,6 +260,38 @@ struct MushafPageView: NSViewRepresentable {
             }
             __layoutHizb();
         })();
+
+        // Word masking during recitation. Edits to the hidden source copy reach the rendered <use> copy. An underline
+        // is a rect in the word's line group, so it survives the word being masked and moves with the line.
+        var __wordStates = {};
+        function __applyWord(id, state) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            el.style.opacity = (state === 1 || state === 3) ? '0' : '';
+            el.style.fill = state === 2 ? '#E5534B' : '';
+            var old = document.getElementById(id + '-underline');
+            if (old) old.remove();
+            if (state !== 3) return;
+            var b = el.getBBox();
+            var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            r.setAttribute('id', id + '-underline');
+            r.setAttribute('x', b.x);
+            r.setAttribute('y', b.y + b.height);
+            r.setAttribute('width', b.width);
+            r.setAttribute('height', 1.2);
+            r.setAttribute('fill', '#E5534B');
+            el.parentNode.appendChild(r);
+        }
+        function setWordStates(next) {
+            Object.keys(__wordStates).forEach(function(id) {
+                if (!(id in next)) __applyWord(id, 0);
+            });
+            Object.keys(next).forEach(function(id) {
+                if (__wordStates[id] !== next[id]) __applyWord(id, next[id]);
+            });
+            __wordStates = next;
+        }
+        setWordStates(\(Self.json(wordStates)));
         </script>
         </body></html>
         """
@@ -259,6 +299,11 @@ struct MushafPageView: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
+
+    fileprivate static func json(_ states: [String: Int]?) -> String {
+        guard let data = try? JSONEncoder().encode(states ?? [:]) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
 
     /// `WKWebView.navigationDelegate` is a weak reference the web view
     /// itself doesn't retain, so this needs to live somewhere with a
@@ -273,6 +318,21 @@ struct MushafPageView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedURL: URL?
         var loadedAlign: TextAlign?
+        var isLoaded = false
+        var latest: [String: Int]?
+        var sent: [String: Int]?
+
+        func apply(_ states: [String: Int]?, to webView: WKWebView) {
+            latest = states
+            guard isLoaded, states != sent else { return }
+            sent = states
+            webView.evaluateJavaScript("setWordStates(\(MushafPageView.json(states)))")
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            isLoaded = true
+            apply(latest, to: webView)
+        }
     }
 }
 

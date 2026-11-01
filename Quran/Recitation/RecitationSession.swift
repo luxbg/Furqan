@@ -1,24 +1,23 @@
 import Foundation
 
-/// Live transcription: mic capture -> causal streaming Whisper (`LiveASR`: rolling window or pause segments) -> the
-/// transcript in the control bar. Nothing else: no alignment, no tracking.
+/// Live recitation: mic capture -> silence detector + tier0 ASR -> tracker -> the page masks and the control bar.
 ///
-/// `nonisolated` so its background tick loop can call the blocking ASR decode without hopping through the main actor;
-/// only the `barState` writes hop back via `@MainActor`.
+/// `nonisolated` so its background loop can call the blocking ASR decode without hopping through the main actor; only
+/// the `barState` writes hop back via `@MainActor`.
 nonisolated final class RecitationSession {
     private let audio: AudioSource
     private let barState: RecitationBarState
 
     private var loopTask: Task<Void, Never>?
-
-    /// Streaming ASR: committed words, plus the open segment's last word as a preview (it can still change).
-    private var asr: LiveASR?
-    /// Which front end `asr` is (`RecitationBarState.isRolling` when it was made): a toggle mid-session swaps it.
-    private var asrRolling = true
-    /// Set by `tick` when it ran a decode; the loop only idles-sleeps otherwise.
-    private var didDecode = false
-    /// Total samples the mic had at the last decode - skip re-decoding until enough new audio has arrived to matter.
-    private var lastDecodedTotal = 0
+    private var asr: Tier0ASR?
+    private var detector = SilenceDetector(config: .live)
+    private var tracker: RecitationTracker?
+    /// Samples already fed to the detector and the ASR.
+    private var fed = 0
+    /// Set by `tick` when it fed audio; the loop only idle-sleeps otherwise.
+    private var didFeed = false
+    private var finalWords: [String] = []
+    private var published: TrackerSnapshot?
 
     init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState) {
         self.audio = audio
@@ -27,13 +26,14 @@ nonisolated final class RecitationSession {
 
     func start() {
         setvbuf(stdout, nil, _IOLBF, 0)    // line-buffered: a log redirected to a file keeps up with the session
-        lastDecodedTotal = 0
 
         let barState = barState
         loopTask = Task {
-            // Model first (the slow part; cached after the first session), then the mic, then flip the UI to
+            // Models first (the slow part; cached after the first session), then the mic, then flip the UI to
             // recording - so the button shows loading until the pipeline can keep up.
             let model = RecitationResources.load().1
+            let shadow = RecitationResources.shadowModel()
+            let tracker = RecitationTracker(reference: RecitationResources.reference(), config: .live)
             guard !Task.isCancelled else { return }
             do {
                 try await audio.start()
@@ -46,26 +46,30 @@ nonisolated final class RecitationSession {
                 audio.stop()
                 return
             }
-            await MainActor.run { barState.startRecording() }
-
-            self.asr = makeASR(model: model)
-            while !Task.isCancelled {
-                // Decode-bound: a new decode starts as soon as the last one finishes (tick idles itself when no new
-                // audio has arrived).
-                didDecode = false
-                tick()
-                if !didDecode { try? await Task.sleep(nanoseconds: 50_000_000) }
+            let locating = tracker.snapshot
+            await MainActor.run {
+                barState.tracking = locating
+                barState.startRecording()
             }
+
+            self.tracker = tracker
+            self.asr = Tier0ASR(model: model, shadowModel: shadow)
+            while !Task.isCancelled {
+                didFeed = false
+                tick()
+                if !didFeed { try? await Task.sleep(nanoseconds: 50_000_000) }
+            }
+            finish()
+            audio.stop()
         }
     }
 
     func stop() {
-        // Keep the last ~30 s of audio so a misbehaving recitation can be replayed (QURAN_AUDIO_FILE in CausalWhisperTests).
+        // Keep the last ~30 s of audio so a misbehaving recitation can be replayed (QURAN_REPLAY_AUDIO).
         let (samples, _) = audio.snapshot()
         if samples.count > 16_000 { Self.saveDebugWAV(samples) }
         loopTask?.cancel()
         loopTask = nil
-        audio.stop()
     }
 
     private static func saveDebugWAV(_ samples: [Float]) {
@@ -81,38 +85,45 @@ nonisolated final class RecitationSession {
         print("[stream] saved last session audio to \(url.path)")
     }
 
-    private func makeASR(model: CausalWhisperModel) -> LiveASR {
-        asrRolling = barState.isRolling
-        print("[asr] \(asrRolling ? "rolling window" : "pause segments")")
-        return asrRolling
-            ? RollingStreamingASR(model: model, shadowModel: RecitationResources.shadowModel(), quranWords: RecitationResources.quranWords())
-            : CausalStreamingASR(model: model)
+    private func tick() {
+        let (samples, total) = audio.snapshot()
+        let count = min(total - fed, samples.count)
+        // Chunks are 300 ms; polling every ~50 ms keeps the added wait small.
+        guard count >= 800, let asr else { return }
+        let chunk = Array(samples.suffix(count))
+        let start = total - count
+        fed = total
+        didFeed = true
+        // Silence first: an update's stop decisions need the silences up to its audio.
+        for event in detector.process(chunk, start: start) { tracker?.silence(event) }
+        if let update = asr.push(chunk) {
+            tracker?.asr(update)
+            finalWords = (finalWords + update.final.map(\.text)).suffix(12)
+            let shown = finalWords.joined(separator: " ")
+            let provisional = update.tentative.map(\.text).joined(separator: " ")
+            let barState = barState
+            Task { @MainActor in
+                barState.liveTranscript = shown
+                barState.liveProvisional = provisional
+            }
+        }
+        tracker?.clock(total)
+        publish()
     }
 
-    private func tick() {
-        let (allSamples, total) = audio.snapshot()
-        guard !allSamples.isEmpty else { return }
-        // Chunks are 300 ms; polling every ~50 ms keeps the added wait small.
-        guard total - lastDecodedTotal >= 800 else { return }
-        lastDecodedTotal = total
-        guard var asr else { return }
-        if barState.isRolling != asrRolling {
-            asr = makeASR(model: RecitationResources.load().1)
-            self.asr = asr
-        }
-        let update = asr.poll(samples: allSamples, total: total)
-        didDecode = update.chunks > 0
-        if update.chunks > 0 {
-            print("[causal] \(update.ms)ms/chunk committed=\(update.committed.count) preview=\(update.preview.joined(separator: " "))")
-        }
+    /// Stop pressed: the last audio, a second of silence to flush the decoder, then everything is committed.
+    private func finish() {
+        tick()
+        if let update = asr?.push([Float](repeating: 0, count: 16_000)) { tracker?.asr(update) }
+        tracker?.end()
+        publish()
+    }
 
-        let shown = update.committed.suffix(12).joined(separator: " ")
-        let provisional = update.preview.joined(separator: " ")
+    private func publish() {
+        guard let snapshot = tracker?.snapshot, snapshot != published else { return }
+        published = snapshot
         let barState = barState
-        Task { @MainActor in
-            barState.liveTranscript = shown
-            barState.liveProvisional = provisional
-        }
+        Task { @MainActor in barState.tracking = snapshot }
     }
 }
 
@@ -132,9 +143,9 @@ nonisolated enum RecitationResources {
     }
 
     private static var shadow: CausalWhisperModel?
-    private static var words: Set<String>?
+    private static var trackerReference: TrackerReference?
 
-    /// Second model instance for the rolling window's shadow stream (decodes the next window ahead of a cut).
+    /// Second model instance for tier0's shadow window (decodes the next window ahead of a cut).
     static func shadowModel() -> CausalWhisperModel {
         lock.lock()
         defer { lock.unlock() }
@@ -144,14 +155,14 @@ nonisolated enum RecitationResources {
         return m
     }
 
-    /// Skeletons of every Quran word (glued-muqatta'at check in the rolling window).
-    static func quranWords() -> Set<String> {
+    /// The tracker's parsed copy of the Quran text.
+    static func reference() -> TrackerReference {
         let database = load().0
         lock.lock()
         defer { lock.unlock() }
-        if let words { return words }
-        let w = Set(database.flatWords.map { StreamingText.skeleton($0.groundTruth) })
-        words = w
-        return w
+        if let trackerReference { return trackerReference }
+        let reference = TrackerReference(database: database)
+        trackerReference = reference
+        return reference
     }
 }
