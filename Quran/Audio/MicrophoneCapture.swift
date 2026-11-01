@@ -2,8 +2,8 @@ import AVFoundation
 
 /// Taps the default input device, converts whatever native format the
 /// device gives (typically 44.1/48kHz) to 16kHz mono Float32, and keeps a
-/// rolling 30-second window of samples for periodic full re-decode (see
-/// RecitationSession) rather than growing the buffer for the whole session.
+/// rolling 30-second window of samples that RecitationSession reads the new
+/// ones from, rather than growing the buffer for the whole session.
 nonisolated final class MicrophoneCapture {
     private let engine = AVAudioEngine()
     private var converter: AVAudioConverter?

@@ -1,6 +1,5 @@
 // Thin C wrapper over whisper.cpp so debug_transcribe.py can call the same
-// decode as QuranTranscriber.transcribeDetailed without mirroring
-// whisper_full_params in ctypes.
+// whisper_full decode without mirroring whisper_full_params in ctypes.
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
