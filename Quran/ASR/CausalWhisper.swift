@@ -2,7 +2,7 @@ import Accelerate
 import CWhisper
 import Foundation
 
-/// The Quran Whisper turbo retrained to stream (~/Work/careless-whisper-quran, step 24,900, ggml q5_1): its encoder
+/// The Quran Whisper turbo retrained to stream (~/Work/careless-whisper-quran, epoch 2, ggml q5_1): its encoder
 /// is block-causal, so each 300 ms chunk only encodes its own frames. Needs the patched whisper.cpp
 /// (careless-whisper-quran/cpp/whisper.cpp-streaming.patch, built with scripts/build_whisper.sh): encoder and
 /// cross-attention caches (`whisper_encode_stream`) and per-position logits (`whisper_decode_logits_from`).
@@ -17,7 +17,7 @@ nonisolated final class CausalWhisperModel {
     let lock = NSLock()
 
     init() {
-        guard let modelPath = Bundle.main.path(forResource: "ggml-quran-stream-q5_1", ofType: "bin"),
+        guard let modelPath = Bundle.main.path(forResource: "ggml-quran-ep2-q5_1", ofType: "bin"),
               let melURL = Bundle.main.url(forResource: "mel_filters_128", withExtension: "f32"),
               let melData = try? Data(contentsOf: melURL)
         else { fatalError("streaming ASR model missing from bundle") }
