@@ -141,7 +141,7 @@ nonisolated final class Tier0ASR {
     private var nextWindowID = 1
     private var failed: [Int] = []             // spots that did not validate
     private var retryAt = 0
-    /// Tokens of `window.tokens` already sent as final.
+    /// Words of `window` already sent as final. Words, not tokens: a rollback can move token boundaries.
     private var emitted = 0
     /// Words closed by a cut, waiting for the next update.
     private var closed: [ASRWord] = []
@@ -290,7 +290,7 @@ nonisolated final class Tier0ASR {
             return false
         }
         let enc = sh.encoder
-        _ = enc.feed(samples: end - sh.origin, maxBlocks: Self.catchUpBlocks) { audio(sh, $0, $1) }
+        _ = enc.feed(samples: end - sh.origin, maxBlocks: age >= Self.hardCut ? 99 : Self.catchUpBlocks) { audio(sh, $0, $1) }
         guard enc.melBlocks >= enc.available(end - sh.origin) else { return false }  // still catching up
         let forced = age >= Self.hardCut
         let best = validate(sh)
@@ -371,8 +371,9 @@ nonisolated final class Tier0ASR {
             e = w.tokens.count
             prompt = promptFor(upTo: e)
         }
-        closed += words.filter { $0.lowerBound >= emitted && $0.upperBound <= e }.map { word($0, in: w) }
-        emitted = max(0, emitted - e)
+        let before = words.filter { $0.upperBound <= e }
+        closed += before.dropFirst(emitted).map { word($0, in: w) }
+        emitted = max(0, emitted - before.count)
         history = Array((history + w.tokens[..<e]).suffix(Self.promptTokens))
         handovers += 1
         print("[tier0] handover at \(Double(end) / 16_000)s -> window starts \(Double(sh.start) / 16_000)s, agree \(best?.score ?? 0)")
@@ -407,14 +408,14 @@ nonisolated final class Tier0ASR {
         while n > 0, Double(w.encoder.blocks) - w.born[n - 1] < Self.settleBlocks { n -= 1 }
         while n > 0, n < w.tokens.count, !startsWord(w.tokens[n]) { n -= 1 }
         // shortcut: a rollback into already-final tokens (about one per 3 min) keeps what was sent, only the rest revises
-        let words = wordRanges(w).filter { $0.lowerBound >= emitted }
+        let words = wordRanges(w).dropFirst(emitted)
         var final = closed
         var tentative: [ASRWord] = []
         closed = []
         for range in words {
             if range.upperBound <= n {
                 final.append(word(range, in: w))
-                emitted = range.upperBound
+                emitted += 1
             } else {
                 tentative.append(word(range, in: w))
             }
