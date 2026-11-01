@@ -72,35 +72,3 @@ enum WAVLoader {
         return Array(UnsafeBufferPointer(start: data[0], count: Int(output.frameLength)))
     }
 }
-
-/// Energy VAD over 100 ms frames, shared by the live loop and offline replay.
-enum SpeechActivity {
-    /// True when the newest ~0.4 s is below the speech threshold.
-    static func hasTrailingSilence(_ samples: [Float]) -> Bool {
-        guard let (rms, threshold) = frameEnergies(samples), rms.count >= 4 else { return false }
-        return !rms.prefix(4).contains { $0 > threshold }
-    }
-
-    /// Speech energy somewhere in roughly the last second. Threshold is
-    /// relative to the window's own noise floor with an absolute minimum.
-    static func hasRecentSpeech(_ samples: [Float]) -> Bool {
-        guard let (rms, threshold) = frameEnergies(samples) else { return false }
-        return rms.prefix(10).contains { $0 > threshold }
-    }
-
-    /// Per-100ms RMS (newest first) of the last 8s plus the speech threshold.
-    private static func frameEnergies(_ samples: [Float]) -> (rms: [Float], threshold: Float)? {
-        let frame = 1_600
-        let window = Array(samples.suffix(16_000 * 8))
-        guard window.count >= frame else { return nil }
-        var rms: [Float] = []
-        var i = window.count
-        while i - frame >= 0 {
-            var sum: Float = 0
-            for v in window[(i - frame)..<i] { sum += v * v }
-            rms.append((sum / Float(frame)).squareRoot())
-            i -= frame
-        }
-        return (rms, max(0.012, (rms.min() ?? 0) * 3))
-    }
-}

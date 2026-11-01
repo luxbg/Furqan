@@ -27,7 +27,19 @@ final class RecitationBarState {
     var liveProvisional: String = ""
 
     /// The tracker's latest state; nil before the first session, when the pages show plain text.
-    var tracking: TrackerSnapshot?
+    var tracking: TrackerSnapshot? {
+        didSet { renderStates = [:] }
+    }
+    /// Per-page results for `tracking`: SwiftUI asks again for every mounted page on every drag frame.
+    @ObservationIgnored private var renderStates: [Int: [String: Int]] = [:]
+
+    func wordStates(page: Int) -> [String: Int]? {
+        guard let tracking else { return nil }
+        if let cached = renderStates[page] { return cached }
+        let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0)
+        renderStates[page] = states
+        return states
+    }
 
     private var timer: Timer?
 
@@ -237,6 +249,7 @@ struct RecitationControlBar: View {
 
                 Button("Done") {
                     state.endRecording()
+                    state.beginPreparing()  // until the session has flushed: a new one can't share its model yet
                     onStopReciting()
                 }
                 .buttonStyle(.plain)

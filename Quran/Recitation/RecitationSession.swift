@@ -61,6 +61,7 @@ nonisolated final class RecitationSession {
             }
             finish()
             audio.stop()
+            await MainActor.run { barState.isPreparing = false }
         }
     }
 

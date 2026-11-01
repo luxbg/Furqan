@@ -67,6 +67,23 @@ final class TrackerE2ETests: XCTestCase {
         XCTAssertEqual(s.mistakeCount, 0)
         XCTAssertEqual(bar.stats, "100% \u{00B7} 0 mistakes")
         XCTAssertGreaterThan(cursors.count, 5, "published as it went")
+
+        // Starting again on the same bar and model: locating, not the old result.
+        let again = RecitationSession(audio: try FileAudioSource(url: Self.audio.appendingPathComponent(name), speed: 3), barState: bar)
+        again.start()
+        while bar.tracking?.phase == .finished, Date().timeIntervalSince(started) < 120 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(bar.tracking?.phase, .locating)
+        while bar.tracking?.phase != .tracking, Date().timeIntervalSince(started) < 140 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertEqual(bar.tracking?.bound, flat(32, 2))
+        again.stop()
+        while bar.tracking?.phase != .finished, Date().timeIntervalSince(started) < 160 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertEqual(bar.tracking?.phase, .finished)
     }
 
     /// What the model invents on room noise and silence, against its confidence on real words: picks `minWordConfidence`.
@@ -89,11 +106,14 @@ final class TrackerE2ETests: XCTestCase {
             noise["\(db) dB"] = (0..<12 * 16_000).map { _ in Float.random(in: -1...1) * rms * 1.73 }
         }
         for (name, samples) in noise.sorted(by: { $0.key < $1.key }) {
-            print("[conf] noise \(name): \(words(samples).map { "\($0.text) \(String(format: "%.2f", $0.confidence))" })")
+            let invented = words(samples)
+            print("[conf] noise \(name): \(invented.map { "\($0.text) \(String(format: "%.2f", $0.confidence))" })")
+            XCTAssertTrue(invented.allSatisfy { $0.confidence < TrackerConfig.live.minWordConfidence }, name)
         }
         let speech = try WAVLoader.load(url: Self.audio.appendingPathComponent("Al Sajdah ayah 2-4 with backtracking correct.m4a"))
         let c = words(speech).map(\.confidence).sorted()
         print("[conf] speech: n \(c.count) min \(c[0]) p5 \(c[c.count / 20]) median \(c[c.count / 2])")
+        XCTAssertGreaterThan(c[0], TrackerConfig.live.minWordConfidence)
     }
 
     func testFixtures() throws {

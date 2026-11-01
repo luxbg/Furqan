@@ -269,9 +269,7 @@ struct ContentView: View {
                 svgURL: url,
                 isOpenerPage: page <= 2,
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
-                wordStates: recitationBar.tracking.map {
-                    wordRenderStates(page: page, snapshot: $0, database: RecitationResources.load().0)
-                }
+                wordStates: recitationBar.wordStates(page: page)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -356,7 +354,7 @@ struct ContentView: View {
 
     /// Keeps the page of the next expected word on screen.
     private func followCursor(_ cursor: Int?) {
-        guard let cursor, recitationBar.tracking?.phase == .tracking else { return }
+        guard let cursor, recitationBar.tracking?.phase == .tracking, dragOffset == 0 else { return }  // never mid-drag
         let database = RecitationResources.load().0
         let page = database.slot(atFlatIndex: min(cursor, database.flatWords.count - 1)).page
         let target = singlePage ? page : oddPageAtOrBelow(page)
