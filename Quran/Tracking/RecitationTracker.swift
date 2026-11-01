@@ -8,6 +8,8 @@ nonisolated struct SilenceEvent: Equatable {
 
 nonisolated enum WordStatus: Equatable {
     case hidden, shown, pending, correct, correctAfterMistake, mistakeLive, mistakeCommitted
+    /// Revealed on request, not recited. Counts as a mistake.
+    case hinted
 }
 
 nonisolated enum TrackerPhase: Equatable {
@@ -95,11 +97,15 @@ nonisolated struct TrackerSnapshot: Equatable {
     /// Next expected word, committed + tail; nil while locating.
     var cursor: Int?
     var committed = CommittedState()
+    /// The word being recited: the last one revealed by reciting, or where a repeat has got to. Nil when that word
+    /// isn't plainly correct (red or revealed by the button keep their colour), and once finished.
+    var currentWord: Int?
     /// Non-default statuses by flat index; read through `status(of:)`.
     var statuses: [Int: WordStatus] = [:]
 
     /// Locating: `hidden`. Tracking: `shown` before the bound and for head words, `hidden` for untouched words.
     /// Finished: never `hidden` or a mistake status: untouched words are `shown`, red words are `correctAfterMistake`.
+    /// `hinted` holds in every phase after the press.
     func status(of flat: Int) -> WordStatus {
         if let status = statuses[flat] { return status }
         if phase == .finished { return .shown }
@@ -161,6 +167,12 @@ nonisolated struct RecitationTracker {
     private var stopLabel: [Int: Bool] = [:]
     /// Every word a reveal ever touched, committed or not.
     private var stuck: Set<Int> = []
+    /// Words revealed on request. Committed at once; the cursor passes over them in both layers.
+    private var hinted: Set<Int> = []
+    /// Words heard by the last reveal were aimed at it or earlier, so past it they can't be wrong: those starting
+    /// before `muteUntil`, which allows for the words the decoder hadn't delivered yet.
+    private var muteUntil: Sample = 0
+    private var lastHinted = 0
     private var lastWindowID = 0
     private var lastWindowSet = false
     private var now: Sample = 0
@@ -172,6 +184,7 @@ nonisolated struct RecitationTracker {
         self.config = config
     }
 
+    private static let decodeBlock: Sample = 4_800
     private var minSilence: Sample { config.minSilenceMs * 16 }
     private var stopTol: Sample { config.stopTolMs * 16 }
     private var dedupeTol: Sample { config.dedupeTolMs * 16 }
@@ -211,6 +224,22 @@ nonisolated struct RecitationTracker {
         replay()
     }
 
+    /// Shows the next expected word and counts it as wrong. The reciter can then read it aloud: by then it is behind
+    /// the cursor, so it is a harmless repeat.
+    mutating func revealNext() {
+        guard phase == .tracking else { return }
+        var flat = live.cursor
+        while stuck.contains(flat) { flat += 1 }
+        guard flat < reference.words.count else { return }
+        hinted.insert(flat)
+        stuck.insert(flat)
+        committed.revealed.insert(flat)
+        committed.mistakeWords.insert(flat)
+        lastHinted = flat
+        muteUntil = max(now, tail.last?.word.end ?? 0) + 2 * Self.decodeBlock
+        replay()
+    }
+
     mutating func end() {
         guard phase != .finished else { return }
         ending = true
@@ -243,7 +272,13 @@ nonisolated struct RecitationTracker {
         if phase == .finished {
             for flat in red { statuses[flat] = .correctAfterMistake }
         }
+        for flat in hinted { statuses[flat] = .hinted }
         out.statuses = statuses
+        if phase == .tracking {
+            let repeating = live.repeatPtr.flatMap { $0 < cursor ? $0 - 1 : nil }
+            let current = repeating ?? cursor - 1
+            if statuses[current] == .correct { out.currentWord = current }
+        }
         return out
     }
 
@@ -310,6 +345,7 @@ nonisolated struct RecitationTracker {
             let words = kept(tail)
             var s = committed
             step(&s, words, 0, isLast: false)
+            skipHints(&s)
             committed = s
             stuck.formUnion(s.revealed)
         } else if isKept {
@@ -328,11 +364,13 @@ nonisolated struct RecitationTracker {
     /// ASR corrects itself; reveals persist through `sticky`.
     private mutating func replay() {
         guard phase == .tracking else { return }
+        skipHints(&committed)
         var s = committed
         let words = kept(tail)
         for i in words.indices {
             let provisional = i == words.count - 1 && !stopDecidable(words, i)
             step(&s, words, i, isLast: provisional)
+            skipHints(&s)
         }
         live = s
         committed.sticky = s.sticky
@@ -340,6 +378,13 @@ nonisolated struct RecitationTracker {
     }
 
     // MARK: Step
+
+    private func skipHints(_ s: inout State) {
+        while hinted.contains(s.cursor) {
+            s.revealed.insert(s.cursor)
+            s.cursor += 1
+        }
+    }
 
     private func refs(_ flat: Int) -> [[LetterCluster]] { reference.forms[flat] }
 
@@ -364,7 +409,9 @@ nonisolated struct RecitationTracker {
         s.pending = nil
     }
 
-    private func red(_ s: inout State, _ word: ASRWord) {
+    private func red(_ s: inout State, _ item: Item) {
+        guard item.word.start >= muteUntil || s.cursor < lastHinted else { return }
+        let word = item.word
         s.mistakeWords.insert(s.cursor)
         s.attempts.append(Attempt(flat: s.cursor, heard: word.text, start: word.start, end: word.end))
     }
@@ -415,6 +462,7 @@ nonisolated struct RecitationTracker {
                 for skipped in s.cursor...flat where stuck.contains(skipped) || skipped == flat { s.revealed.insert(skipped) }
                 s.cursor = flat + 1
                 s.repeatPtr = nil
+                skipHints(&s)
             }
             guard s.cursor < ref.count else { return }
             let label = isStop(words, i) || stopLabel[s.cursor] == true
@@ -431,7 +479,7 @@ nonisolated struct RecitationTracker {
         }
 
         // 4. Merge: two reference words heard as one.
-        if s.cursor + 1 < ref.count, merge(&s, w, item, stop: stop, isLast: isLast) { return }
+        if s.cursor + 1 < ref.count, !hinted.contains(s.cursor + 1), merge(&s, w, item, stop: stop, isLast: isLast) { return }
 
         // 5. Split: one reference word heard as two.
         if i + 1 < words.count {
@@ -486,7 +534,7 @@ nonisolated struct RecitationTracker {
         if preamble(&s, w, words, i, isLast: isLast) { return }
 
         // 11. Anything else is a mistake on the expected word.
-        red(&s, item.word)
+        red(&s, item)
     }
 
     /// `w` is the next two reference words with no space. True when it was judged.
@@ -504,7 +552,7 @@ nonisolated struct RecitationTracker {
         }.first
         guard let (head, rest) = parts else { return false }
         guard judge(head, c, stop: false, isLast: false) == .correct else {
-            red(&s, item.word)
+            red(&s, item)
             return true
         }
         reveal(&s, ordinal: item.ordinal)
@@ -512,7 +560,7 @@ nonisolated struct RecitationTracker {
         switch judge(rest, s.cursor, stop: label, isLast: isLast) {
         case .correct: reveal(&s, ordinal: item.ordinal)
         case .pending: s.pending = s.cursor
-        case .mistake: red(&s, item.word)
+        case .mistake: red(&s, item)
         }
         return true
     }

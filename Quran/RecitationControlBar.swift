@@ -88,21 +88,22 @@ final class RecitationBarState {
 /// stretch (circle -> pill -> rounded rectangle) instead of cross-fading
 /// between separately-shaped views. Only the content inside cross-fades.
 /// Idle tap starts a recording session; the same control then shows
-/// elapsed time, the live transcript and the running score, with a quiet
-/// Done control; after Done it keeps the session's score beside the mic. Tapping the page content anywhere toggles the whole control's
+/// elapsed time, the live transcript and the running score, with quiet
+/// Reveal and Done controls; after Done it keeps the session's score beside the mic. Tapping the page content anywhere toggles the whole control's
 /// visibility - `state.toggle()` - independent of whether a session is in
 /// progress.
 struct RecitationControlBar: View {
     var state: RecitationBarState
     var onStartReciting: () -> Void
     var onStopReciting: () -> Void
+    var onRevealNext: () -> Void
 
     @State private var pulse = false
 
     private let idleSize: CGFloat = 56
     private let expandedIdleWidth: CGFloat = 190
     private let preparingWidth: CGFloat = 236
-    private let recordingWidth: CGFloat = 220
+    private let recordingWidth: CGFloat = 300
     private let recordingHeight: CGFloat = 120
 
     private var idleLabelWidth: CGFloat {
@@ -246,6 +247,21 @@ struct RecitationControlBar: View {
                     .fixedSize()
 
                 Spacer()
+
+                Button {
+                    onRevealNext()
+                } label: {
+                    Label("Reveal", systemImage: "eye")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color(hex: "6FB3F2"))
+                .disabled(state.tracking?.phase != .tracking)
+                .opacity(state.tracking?.phase == .tracking ? 1 : 0.4)
+                .help("Show the next word. It counts as a mistake.")
+
+                Spacer().frame(width: 14)
 
                 Button("Done") {
                     state.endRecording()
