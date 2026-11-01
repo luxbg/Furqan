@@ -130,6 +130,60 @@ final class RevealNextTests: XCTestCase {
         XCTAssertEqual(s.committed.mistakeWords, [c, c + 2])
     }
 
+    /// Tail [wrong, c], press on c + 1: the wrong word was aimed at c, which is before the press. It still counts.
+    func testWrongWordOnAnEarlierWordStillCounts() {
+        var t = locked()
+        let c = start + 3
+        let wrong = word("نَصَرَ", 30)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [wrong, word(Q.text(c), 31)]))
+        XCTAssertEqual(t.snapshot.cursor, c + 1)
+        t.revealNext()
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [wrong, word(Q.text(c), 31)], tentative: [word(Q.text(c + 2), 32)]))
+        let s = t.snapshot
+        XCTAssertEqual(s.committed.mistakeWords, [c, c + 1])
+        XCTAssertEqual(s.committed.attempts.map(\.flat), [c])
+        XCTAssertEqual(s.status(of: c), .correctAfterMistake)
+        XCTAssertEqual(s.status(of: c + 1), .hinted)
+    }
+
+    /// Said before the press but decoded after it: the decoder runs up to about two blocks behind.
+    func testWrongWordDecodedJustAfterThePressIsNotCounted() {
+        var t = locked()
+        let c = start + 3
+        t.clock(30 * blockSamples)
+        t.revealNext()
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [word("نَصَرَ", 31), word(Q.text(c + 1), 33)], tentative: []))
+        XCTAssertEqual(t.snapshot.committed.mistakeWords, [c])
+        XCTAssertEqual(t.snapshot.status(of: c + 1), .correct)
+    }
+
+    /// The tail shrinks after the press and a wrong word comes later at a reused ordinal: it counts.
+    func testLaterWrongWordAfterARollbackCounts() {
+        var t = locked()
+        let c = start + 3
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word("نَصَ", 30), word("نَصَ", 31)]))
+        t.revealNext()
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: []))
+        let later = word("نَصَرَ", 40)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [later], tentative: [word("نَصَرَ", 41)]))
+        XCTAssertEqual(t.snapshot.committed.mistakeWords, [c, c + 1])
+    }
+
+    /// A revised sticky word landing on a revealed word moves past it, so the revision isn't lost.
+    func testStickyRevisionMovesPastARevealedWord() {
+        var t = locked()
+        let c = start + 3
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word(Q.text(c), 30)]))
+        t.revealNext()
+        XCTAssertEqual(t.snapshot.status(of: c + 1), .hinted)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word(Q.text(c + 2), 30)]))
+        let s = t.snapshot
+        XCTAssertEqual(s.status(of: c), .correct)
+        XCTAssertEqual(s.status(of: c + 2), .correct)
+        XCTAssertEqual(s.cursor, c + 3)
+        XCTAssertEqual(s.committed.mistakeWords, [c + 1])
+    }
+
     func testStaysHintedAfterEnd() {
         var t = locked()
         t.revealNext()
@@ -153,7 +207,8 @@ final class RevealNextTests: XCTestCase {
 
     func testRenderState() {
         XCTAssertEqual(WordRenderState(.hinted), .hinted)
-        XCTAssertEqual(WordRenderState.merged(.hinted, .masked), .masked, "a shared glyph waits for all its words")
+        XCTAssertEqual(WordRenderState.merged(.hinted, .masked), .hinted, "a press shows a shared glyph at once")
+        XCTAssertEqual(WordRenderState.merged(.hinted, .underlined), .underlined)
         XCTAssertEqual(WordRenderState.merged(.hinted, .visible), .hinted)
     }
 }

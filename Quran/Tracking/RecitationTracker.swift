@@ -102,6 +102,7 @@ nonisolated struct TrackerSnapshot: Equatable {
 
     /// Locating: `hidden`. Tracking: `shown` before the bound and for head words, `hidden` for untouched words.
     /// Finished: never `hidden` or a mistake status: untouched words are `shown`, red words are `correctAfterMistake`.
+    /// `hinted` holds in every phase after the press.
     func status(of flat: Int) -> WordStatus {
         if let status = statuses[flat] { return status }
         if phase == .finished { return .shown }
@@ -165,8 +166,10 @@ nonisolated struct RecitationTracker {
     private var stuck: Set<Int> = []
     /// Words revealed on request. Committed at once; the cursor passes over them in both layers.
     private var hinted: Set<Int> = []
-    /// Words already heard at the last reveal were aimed at an earlier word: they can't be wrong about a later one.
-    private var muteBelow = 0
+    /// Words heard by the last reveal were aimed at it or earlier, so past it they can't be wrong: those starting
+    /// before `muteUntil`, which allows for the words the decoder hadn't delivered yet.
+    private var muteUntil: Sample = 0
+    private var lastHinted = 0
     private var lastWindowID = 0
     private var lastWindowSet = false
     private var now: Sample = 0
@@ -178,6 +181,7 @@ nonisolated struct RecitationTracker {
         self.config = config
     }
 
+    private static let decodeBlock: Sample = 4_800
     private var minSilence: Sample { config.minSilenceMs * 16 }
     private var stopTol: Sample { config.stopTolMs * 16 }
     private var dedupeTol: Sample { config.dedupeTolMs * 16 }
@@ -228,7 +232,8 @@ nonisolated struct RecitationTracker {
         stuck.insert(flat)
         committed.revealed.insert(flat)
         committed.mistakeWords.insert(flat)
-        muteBelow = tail.last.map { $0.ordinal + 1 } ?? committedOrdinal
+        lastHinted = flat
+        muteUntil = max(now, tail.last?.word.end ?? 0) + 2 * Self.decodeBlock
         replay()
     }
 
@@ -397,7 +402,7 @@ nonisolated struct RecitationTracker {
     }
 
     private func red(_ s: inout State, _ item: Item) {
-        guard item.ordinal >= muteBelow else { return }
+        guard item.word.start >= muteUntil || s.cursor < lastHinted else { return }
         let word = item.word
         s.mistakeWords.insert(s.cursor)
         s.attempts.append(Attempt(flat: s.cursor, heard: word.text, start: word.start, end: word.end))
@@ -449,6 +454,7 @@ nonisolated struct RecitationTracker {
                 for skipped in s.cursor...flat where stuck.contains(skipped) || skipped == flat { s.revealed.insert(skipped) }
                 s.cursor = flat + 1
                 s.repeatPtr = nil
+                skipHints(&s)
             }
             guard s.cursor < ref.count else { return }
             let label = isStop(words, i) || stopLabel[s.cursor] == true

@@ -15,12 +15,13 @@ nonisolated enum WordRenderState: Int {
     }
 
     /// Which of two words sharing one glyph wins: it reveals once all are revealed, and is underlined if any is red.
+    /// A press on Reveal shows it regardless: the word was paid for.
     fileprivate var rank: Int {
         switch self {
         case .visible: return 0
         case .red: return 1
-        case .hinted: return 2
-        case .masked: return 3
+        case .masked: return 2
+        case .hinted: return 3
         case .underlined: return 4
         }
     }

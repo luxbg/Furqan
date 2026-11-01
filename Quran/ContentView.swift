@@ -356,7 +356,9 @@ struct ContentView: View {
 
     /// Keeps the page of the next expected word on screen.
     private func followCursor(_ cursor: Int?) {
-        guard let cursor, recitationBar.tracking?.phase == .tracking, dragOffset == 0 else { return }  // never mid-drag
+        guard let cursor, let tracking = recitationBar.tracking, tracking.phase == .tracking, dragOffset == 0 else { return }  // never mid-drag
+        // A word just revealed by the button may end its page: stay until it has been seen, the next word turns it.
+        if tracking.status(of: cursor - 1) == .hinted { return }
         let database = RecitationResources.load().0
         let page = database.slot(atFlatIndex: min(cursor, database.flatWords.count - 1)).page
         let target = singlePage ? page : oddPageAtOrBelow(page)
