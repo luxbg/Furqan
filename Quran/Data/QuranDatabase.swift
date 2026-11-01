@@ -178,7 +178,7 @@ nonisolated final class QuranDatabase {
         // handles the small remaining set of words the mushaf rasm fuses
         // that Tanzil's plain script spells separately, e.g. a vocative "يا"
         // prefix).
-        struct RawSlot { let ids: [String]; let markers: [String]; let imlaei: String; let page: Int }
+        struct RawSlot { let ids: [String]; let markers: [(id: String, isWaqf: Bool)]; let imlaei: String; let page: Int }
         var rawSlotsByAyahID: [Int: [RawSlot]] = [:]
         let wordsSQL = """
             SELECT surah, ayah_number, word_type, is_waw_alatf, svg_element_id, text_imlaei, page
@@ -192,7 +192,7 @@ nonisolated final class QuranDatabase {
 
         var currentAyahID: Int?
         var currentSlots: [RawSlot] = []
-        var pendingMarkerIDs: [String] = []
+        var pendingMarkerIDs: [(id: String, isWaqf: Bool)] = []
         var pendingWaw: (ids: [String], imlaei: String, page: Int)?
 
         func flushCurrentAyah() {
@@ -253,12 +253,12 @@ nonisolated final class QuranDatabase {
                 let last = currentSlots.count - 1
                 currentSlots[last] = RawSlot(
                     ids: currentSlots[last].ids,
-                    markers: currentSlots[last].markers + [svgElementId],
+                    markers: currentSlots[last].markers + [(svgElementId, wordType == "waqf")],
                     imlaei: currentSlots[last].imlaei,
                     page: currentSlots[last].page
                 )
             } else {
-                pendingMarkerIDs.append(svgElementId)
+                pendingMarkerIDs.append((svgElementId, wordType == "waqf"))
             }
         }
         flushCurrentAyah()
@@ -283,9 +283,10 @@ nonisolated final class QuranDatabase {
             }
             let slots = resolvedMapping.map { svgIndex -> WordSlot in
                 guard raw.indices.contains(svgIndex) else {
-                    return WordSlot(svgElementIds: [], markerSvgElementIds: [], page: ayah.startPage)
+                    return WordSlot(svgElementIds: [], markerSvgElementIds: [], waqfSvgElementIds: [], page: ayah.startPage)
                 }
-                return WordSlot(svgElementIds: raw[svgIndex].ids, markerSvgElementIds: raw[svgIndex].markers, page: raw[svgIndex].page)
+                return WordSlot(svgElementIds: raw[svgIndex].ids, markerSvgElementIds: raw[svgIndex].markers.map(\.id),
+                                waqfSvgElementIds: raw[svgIndex].markers.filter(\.isWaqf).map(\.id), page: raw[svgIndex].page)
             }
             builtWordMaps.append(AyahWordMap(page: ayah.startPage, slots: slots))
         }

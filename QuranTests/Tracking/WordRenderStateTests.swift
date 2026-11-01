@@ -9,7 +9,7 @@ final class WordRenderStateTests: XCTestCase {
         locating.phase = .locating
         let page = db.slot(atFlatIndex: Q.flat(32, 4)).page
         let flats = db.flatIndicesByPage[page] ?? []
-        let ids = flats.flatMap { db.slot(atFlatIndex: $0).svgElementIds }
+        let ids = flats.flatMap { db.slot(atFlatIndex: $0).svgElementIds + db.slot(atFlatIndex: $0).waqfSvgElementIds }
         let masked = wordRenderStates(page: page, snapshot: locating, database: db)
         XCTAssertEqual(Set(masked.keys), Set(ids))
         XCTAssertTrue(masked.values.allSatisfy { $0 == WordRenderState.masked.rawValue })
@@ -32,6 +32,37 @@ final class WordRenderStateTests: XCTestCase {
         XCTAssertNil(state([a: .correct, b: .correct]), "visible once both are revealed")
         XCTAssertEqual(state([a: .correct, b: .mistakeLive]), WordRenderState.underlined.rawValue)
         XCTAssertEqual(state([a: .correctAfterMistake, b: .correct]), WordRenderState.red.rawValue)
+    }
+
+    /// 32:3 has a stop mark after word 3. It hides and shows with that word, and never gets its own underline.
+    func testStopMarkFollowsItsWord() throws {
+        let db = Q.database
+        let flat = Q.flat(32, 3, 3)
+        let slot = db.slot(atFlatIndex: flat)
+        let mark = try XCTUnwrap(slot.waqfSvgElementIds.first)
+        func state(_ status: WordStatus) -> Int? {
+            var s = TrackerSnapshot()
+            s.phase = .tracking
+            s.bound = Q.flat(32, 3)
+            s.statuses = [flat: status]
+            return wordRenderStates(page: slot.page, snapshot: s, database: db)[mark]
+        }
+        XCTAssertEqual(state(.hidden), WordRenderState.masked.rawValue)
+        XCTAssertEqual(state(.pending), WordRenderState.masked.rawValue)
+        XCTAssertEqual(state(.mistakeLive), WordRenderState.masked.rawValue, "masked, no underline")
+        XCTAssertNil(state(.correct), "visible")
+        XCTAssertEqual(state(.correctAfterMistake), WordRenderState.red.rawValue)
+    }
+
+    /// Only stop marks: juz stars and sajda marks aren't text being recalled.
+    func testOnlyStopMarksAreHidden() throws {
+        let db = Q.database
+        // Counted once per page + id: words sharing a glyph share its marks. 4272 = the words table's waqf rows.
+        let slots = db.wordMaps.flatMap(\.slots)
+        let waqf = Set(slots.flatMap { slot in slot.waqfSvgElementIds.map { "\(slot.page) \($0)" } })
+        let markers = Set(slots.flatMap { slot in slot.markerSvgElementIds.map { "\(slot.page) \($0)" } })
+        XCTAssertEqual(waqf.count, 4272)
+        XCTAssertEqual(markers.count, 4272 + 199 + 15, "plus the juz stars and sajda marks, which stay visible")
     }
 
     func testFinishedPageIsVisibleExceptRed() {

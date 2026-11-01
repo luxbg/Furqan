@@ -263,7 +263,7 @@ struct MushafPageView: NSViewRepresentable {
 
         // Word masking during recitation. Edits to the hidden source copy reach the rendered <use> copy. An underline
         // is a rect in the word's line group, so it survives the word being masked and moves with the line.
-        var __wordStates = {};
+        var __wordStates = {}, __lineBottoms = {};
         function __applyWord(id, state) {
             var el = document.getElementById(id);
             if (!el) return;
@@ -273,14 +273,20 @@ struct MushafPageView: NSViewRepresentable {
             if (old) old.remove();
             if (state !== 3) return;
             var b = el.getBBox();
+            var line = el.parentNode;
+            // One level per line, whatever each glyph's own depth. Measured before the line holds any rect.
+            if (!(line.id in __lineBottoms)) {
+                var lb = line.getBBox();
+                __lineBottoms[line.id] = lb.y + lb.height;
+            }
             var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
             r.setAttribute('id', id + '-underline');
             r.setAttribute('x', b.x);
-            r.setAttribute('y', b.y + b.height);
+            r.setAttribute('y', __lineBottoms[line.id]);
             r.setAttribute('width', b.width);
             r.setAttribute('height', 1.2);
             r.setAttribute('fill', '#E5534B');
-            el.parentNode.appendChild(r);
+            line.appendChild(r);
         }
         function setWordStates(next) {
             Object.keys(__wordStates).forEach(function(id) {

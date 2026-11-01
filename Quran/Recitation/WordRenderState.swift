@@ -26,13 +26,19 @@ nonisolated enum WordRenderState: Int {
     static func merged(_ a: WordRenderState, _ b: WordRenderState) -> WordRenderState { a.rank >= b.rank ? a : b }
 }
 
-/// Glyph id -> render state for one page's words. Ayah markers aren't word glyphs, so they stay visible.
+/// Glyph id -> render state for one page's words and their stop marks. Ayah markers, juz stars and sajda marks stay
+/// visible.
 nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database: QuranDatabase) -> [String: Int] {
     var states: [String: WordRenderState] = [:]
     for flat in database.flatIndicesByPage[page] ?? [] {
         let state = WordRenderState(snapshot.status(of: flat))
         for id in database.slot(atFlatIndex: flat).svgElementIds {
             states[id] = states[id].map { .merged($0, state) } ?? state
+        }
+        // A stop mark follows its word, but only the word itself gets the underline.
+        let mark: WordRenderState = state == .underlined ? .masked : state
+        for id in database.slot(atFlatIndex: flat).waqfSvgElementIds {
+            states[id] = states[id].map { .merged($0, mark) } ?? mark
         }
     }
     return states.compactMapValues { $0 == .visible ? nil : $0.rawValue }
