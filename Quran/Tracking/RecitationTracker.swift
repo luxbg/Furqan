@@ -26,6 +26,15 @@ nonisolated struct TrackerConfig: Equatable {
     var lockMinWords = 3
     var minWordConfidence: Float = 0
     var whitelist: [LetterConfusion] = []
+
+    /// Tuned on the E2E fixtures (TrackerE2ETests). Words the model invents on noise score <= 0.24, real ones >= 0.5.
+    /// A tail word's next update comes a 300 ms block later, so a shorter tolerance judges words still being decoded.
+    static let live: TrackerConfig = {
+        var config = TrackerConfig()
+        config.minWordConfidence = 0.35
+        config.stopTolMs = 450
+        return config
+    }()
 }
 
 /// One reference word, with both Tanzil spellings.
@@ -45,7 +54,7 @@ nonisolated final class TrackerReference {
 
     init(words: [RefWord]) {
         self.words = words
-        forms = words.map { $0.plain == $0.alt ? [ArabicMatch.parse($0.plain)] : [ArabicMatch.parse($0.plain), ArabicMatch.parse($0.alt)] }
+        forms = words.map { $0.plain == $0.alt ? ArabicMatch.forms($0.plain) : ArabicMatch.forms($0.plain) + ArabicMatch.forms($0.alt) }
         var ids: [String: Int32] = [:]
         keys = forms.map { form in
             let key = ArabicMatch.letterKey(form[0])
@@ -131,7 +140,8 @@ nonisolated struct RecitationTracker {
     }
 
     private static let istiadha = ["أَعُوذُ", "بِاللَّهِ", "مِنَ", "الشَّيْطَانِ", "الرَّجِيمِ"].map(ArabicMatch.parse)
-    private static let basmala = ["بِسْمِ", "اللَّهِ", "الرَّحْمَٰنِ", "الرَّحِيمِ"].map(ArabicMatch.parse)
+    // Spelled without the dagger alef; heard words are compared with theirs dropped.
+    private static let basmala = ["بِسْمِ", "اللَّهِ", "الرَّحْمَنِ", "الرَّحِيمِ"].map(ArabicMatch.parse)
 
     private let reference: TrackerReference
     private let config: TrackerConfig
@@ -142,9 +152,11 @@ nonisolated struct RecitationTracker {
     private var live = State()
     private var endSample: Sample = 0
     private var lastCommitted: ASRWord?
+    private var lastCommittedWindow = 0
     private var tail: [Item] = []
     private var lockBuffer: [Item] = []
     private var committedOrdinal = 0
+    private var lockOrdinal = 0
     private var silences: [SilenceEvent] = []
     private var stopLabel: [Int: Bool] = [:]
     /// Every word a reveal ever touched, committed or not.
@@ -177,7 +189,7 @@ nonisolated struct RecitationTracker {
         let held = tail.filter(\.isFinal)
         var ordinal = committedOrdinal + held.count
         var kept: [Item] = []
-        for (word, isFinal) in update.final.map({ ($0, true) }) + update.tentative.map({ ($0, false) }) where !isOverlap(word, first: kept.isEmpty && held.isEmpty) {
+        for (word, isFinal) in update.final.map({ ($0, true) }) + update.tentative.map({ ($0, false) }) where !isOverlap(word, first: kept.isEmpty && held.isEmpty, windowID: update.windowID) {
             kept.append(Item(word: word, ordinal: ordinal, isFinal: isFinal))
             ordinal += 1
         }
@@ -238,11 +250,12 @@ nonisolated struct RecitationTracker {
     // MARK: Update loop
 
     /// Already heard: the previous window's overlap, or the word just committed.
-    private func isOverlap(_ word: ASRWord, first: Bool) -> Bool {
+    private func isOverlap(_ word: ASRWord, first: Bool, windowID: Int) -> Bool {
         if word.start < endSample - dedupeTol { return true }
         guard let last = lastCommitted else { return false }
         if word.text == last.text, word.start == last.start { return true }
-        return first && word.start <= last.end + dedupeTol
+        // Only at a join: within a window a word really can start like the one before it (مِنْهَا مِنْ).
+        return first && lastCommittedWindow != windowID && word.start <= last.end + dedupeTol
             && ArabicMatch.isFragment(ArabicMatch.parse(word.text), of: ArabicMatch.parse(last.text))
     }
 
@@ -253,9 +266,10 @@ nonisolated struct RecitationTracker {
         if phase == .tracking { replay() }
     }
 
-    /// Tail words the confidence filter lets through; low-confidence words keep their ordinal and do nothing else.
+    /// Tail words that count. The rest keep their ordinal and do nothing else: low confidence, no letters at all, or
+    /// before the first recited word (the ASR will re-send those).
     private func kept(_ items: [Item]) -> [Item] {
-        items.filter { $0.word.confidence >= config.minWordConfidence }
+        items.filter { $0.ordinal >= lockOrdinal && $0.word.confidence >= config.minWordConfidence && !ArabicMatch.parse($0.word.text).isEmpty }
     }
 
     private func stopDecidable(_ words: [Item], _ i: Int) -> Bool {
@@ -306,6 +320,7 @@ nonisolated struct RecitationTracker {
         if isKept {
             endSample = max(endSample, item.word.end)
             lastCommitted = item.word
+            lastCommittedWindow = lastWindowID
         }
     }
 
@@ -363,7 +378,7 @@ nonisolated struct RecitationTracker {
         var stop = isStop(words, i)
 
         // A preamble in progress: its words can look like a repeat.
-        if let next = s.preamble?.first, ArabicMatch.sameLetters(w, next) {
+        if let next = s.preamble?.first, ArabicMatch.sameLetters(w.filter { !$0.isDagger }, next) {
             s.preamble = s.preamble?.dropFirst()
             return
         }
@@ -477,12 +492,17 @@ nonisolated struct RecitationTracker {
     /// `w` is the next two reference words with no space. True when it was judged.
     private func merge(_ s: inout State, _ w: [LetterCluster], _ item: Item, stop: Bool, isLast: Bool) -> Bool {
         let c = s.cursor
-        let split = refs(c)[0].count  // the two spellings differ in marks only
-        guard w.count > split, w.count == split + refs(c + 1)[0].count else { return false }
-        let head = Array(w[..<split]), rest = Array(w[split...])
         // One wrong letter in the second part still reads as these two words, more is some other word.
-        let wrongLetters = zip(rest, refs(c + 1)[0]).filter { !ArabicMatch.sameLetters([$0], [$1], whitelist: config.whitelist) }.count
-        guard sameLetters(head, c), wrongLetters <= 1 else { return false }
+        let parts = refs(c).lazy.compactMap { first -> ([LetterCluster], [LetterCluster])? in
+            guard w.count > first.count else { return nil }
+            let head = Array(w[..<first.count]), rest = Array(w[first.count...])
+            let reads = refs(c + 1).contains { second in
+                second.count == rest.count
+                    && zip(rest, second).filter { !ArabicMatch.sameLetters([$0], [$1], whitelist: config.whitelist) }.count <= 1
+            }
+            return reads && sameLetters(head, c) ? (head, rest) : nil
+        }.first
+        guard let (head, rest) = parts else { return false }
         guard judge(head, c, stop: false, isLast: false) == .correct else {
             red(&s, item.word)
             return true
@@ -498,7 +518,8 @@ nonisolated struct RecitationTracker {
     }
 
     /// True when `w` belongs to an isti'adha or basmala: complete, or as far as the words so far reach.
-    private func preamble(_ s: inout State, _ w: [LetterCluster], _ words: [Item], _ i: Int, isLast: Bool) -> Bool {
+    private func preamble(_ s: inout State, _ heard: [LetterCluster], _ words: [Item], _ i: Int, isLast: Bool) -> Bool {
+        let w = heard.filter { !$0.isDagger }
         if isLast, let next = s.preamble?.first, ArabicMatch.isFragment(w, of: next) { return true }
         s.preamble = nil
         let c = s.cursor
@@ -507,7 +528,7 @@ nonisolated struct RecitationTracker {
         for sequence in surahStart ? [Self.istiadha, Self.basmala] : [Self.istiadha] {
             if isLast, ArabicMatch.isFragment(w, of: sequence[0]) { return true }
             guard ArabicMatch.sameLetters(w, sequence[0]) else { continue }
-            let following = words[(i + 1)...].map { ArabicMatch.parse($0.word.text) }
+            let following = words[(i + 1)...].map { ArabicMatch.parse($0.word.text).filter { !$0.isDagger } }
             let fits = zip(following, sequence.dropFirst()).enumerated().allSatisfy { index, pair in
                 ArabicMatch.sameLetters(pair.0, pair.1)
                     || (index == following.count - 1 && ArabicMatch.isFragment(pair.0, of: pair.1))
@@ -525,13 +546,17 @@ nonisolated struct RecitationTracker {
     /// Looks for the one place the recent words fit. Identical passages keep it waiting: it never guesses.
     private mutating func scan() {
         let words = lockBuffer + kept(tail)
-        guard let lead = leadingPreamble(words) else { return }
         // A last tail word that is only a prefix doesn't count yet.
         var ends = [words.count]
         if let last = words.last, !last.isFinal { ends.append(words.count - 1) }
-        for end in ends where end - lead >= config.lockMinWords {
+        for end in ends {
+            guard let lead = afterPreamble(words[..<end]), end - lead >= config.lockMinWords else { continue }
             let run = words[lead..<end].map { ArabicMatch.parse($0.word.text) }
             guard let hit = uniqueHit(run) else { continue }
+            // A tentative last word may still be growing: «رَبِّهِ» on its way to «رَبِّهِمْ» must not pull the lock away
+            // from a longer match that doesn't include it.
+            if end == words.count, words[end - 1].isFinal == false, let before = suffixMatches(Array(run.dropLast())).last,
+               before.count >= hit.count, !before.hits.contains(where: { $0 + before.count == hit.flat + hit.count - 1 }) { continue }
             lock(words: words, lead: lead, firstMatched: end - hit.count, flat: hit.flat)
             return
         }
@@ -539,12 +564,16 @@ nonisolated struct RecitationTracker {
 
     /// The only place the last k >= lockMinWords words occur, smallest such k.
     private func uniqueHit(_ run: [[LetterCluster]]) -> (flat: Int, count: Int)? {
-        let keys = run.map { reference.keyIDs[ArabicMatch.letterKey($0)] ?? -1 }
+        suffixMatches(run).first { $0.count >= config.lockMinWords && $0.hits.count == 1 }.map { ($0.hits[0], $0.count) }
+    }
+
+    /// Where the last k words of the run occur, for k = 1, 2, ... while there is any such place.
+    private func suffixMatches(_ run: [[LetterCluster]]) -> [(count: Int, hits: [Int])] {
+        var out: [(count: Int, hits: [Int])] = []
         var candidates: [Int]?
-        for k in 1...run.count {
-            let key = keys[run.count - k]
+        for k in stride(from: 1, through: run.count, by: 1) {
             let word = run[run.count - k]
-            guard key >= 0 else { return nil }
+            guard let key = reference.keyIDs[ArabicMatch.letterKey(word)] else { break }
             if let current = candidates {
                 candidates = current.compactMap { p in
                     p > 0 && reference.keys[p - 1] == key && sameLetters(word, p - 1) ? p - 1 : nil
@@ -552,33 +581,25 @@ nonisolated struct RecitationTracker {
             } else {
                 candidates = reference.keys.indices.filter { reference.keys[$0] == key && sameLetters(word, $0) }
             }
-            guard let hits = candidates, !hits.isEmpty else { return nil }
-            if k >= config.lockMinWords, hits.count == 1 {
-                return (hits[0], k)
-            }
+            guard let hits = candidates, !hits.isEmpty else { break }
+            out.append((k, hits))
         }
-        return nil
+        return out
     }
 
-    /// How many leading words are a whole preamble; nil while one is still arriving.
-    private func leadingPreamble(_ words: [Item]) -> Int? {
+    /// Index just after the last preamble among the words; nil while they end inside one. Found anywhere, not only at
+    /// the start: noise or a restart before it must not let «بِاللَّهِ مِنَ الشَّيْطَانِ» lock at 16:98.
+    private func afterPreamble(_ words: ArraySlice<Item>) -> Int? {
+        let w = words.map { ArabicMatch.parse($0.word.text).filter { !$0.isDagger } }
+        let fits = { (i: Int, sequence: [[LetterCluster]], m: Int) in
+            (0..<3).allSatisfy { ArabicMatch.sameLetters(w[i + $0], sequence[m + $0]) }
+        }
         var lead = 0
-        for sequence in [Self.istiadha, Self.basmala] {
-            var matched = 0
-            while matched < sequence.count, lead + matched < words.count {
-                let w = ArabicMatch.parse(words[lead + matched].word.text)
-                if ArabicMatch.sameLetters(w, sequence[matched]) {
-                    matched += 1
-                } else if lead + matched == words.count - 1, ArabicMatch.isFragment(w, of: sequence[matched]) {
-                    return nil
-                } else {
-                    break
+        for i in stride(from: 0, to: w.count - 2, by: 1) {
+            for sequence in [Self.istiadha, Self.basmala] {
+                for m in 0...(sequence.count - 3) where fits(i, sequence, m) {
+                    if m + 3 == sequence.count { lead = i + 3 } else if i + 3 == w.count { return nil }
                 }
-            }
-            if matched == sequence.count {
-                lead += matched
-            } else if matched > 0, lead + matched == words.count {
-                return nil
             }
         }
         return lead
@@ -610,10 +631,8 @@ nonisolated struct RecitationTracker {
 
         // Replay the matched buffer; anything before the first recited word was not part of it.
         let buffered = lockBuffer.count
-        let ordinal = words[firstIndex].ordinal
+        lockOrdinal = words[firstIndex].ordinal
         lockBuffer = []
-        tail.removeAll { $0.ordinal < ordinal }
-        committedOrdinal = max(committedOrdinal, ordinal)
         let all = words[firstIndex...].map { $0 }
         for i in all.indices where firstIndex + i < buffered {
             var s = committed

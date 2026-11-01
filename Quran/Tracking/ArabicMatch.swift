@@ -23,6 +23,8 @@ nonisolated struct LetterCluster: Equatable {
     var letter: Unicode.Scalar
     var vowel: Vowel?
     var shadda = false
+    /// Written as a dagger alef. The model usually leaves it out (إِلَٰهَكُمْ heard as إِلَهَكُمْ).
+    var isDagger = false
 
     /// Hamza on any seat. Its seat is kept in `letter`, and only decides when a vowel is missing.
     var isHamza: Bool { ["\u{0621}", "\u{0623}", "\u{0624}", "\u{0625}", "\u{0626}"].contains(letter) }
@@ -49,7 +51,7 @@ nonisolated enum ArabicMatch {
             case 0x064C: mark(&out, .dammatan)
             case 0x064D: mark(&out, .kasratan)
             case 0x0651: if !out.isEmpty { out[out.count - 1].shadda = true }
-            case 0x0670: if out.last?.letter != alefMaksura { out.append(LetterCluster(letter: alef)) }
+            case 0x0670: if out.last?.letter != alefMaksura { out.append(LetterCluster(letter: alef, isDagger: true)) }
             case 0x0671: out.append(LetterCluster(letter: alef))
             case 0x0621...0x064A: out.append(LetterCluster(letter: scalar))
             default: continue  // the text separates some waqf marks with a no-break space
@@ -62,10 +64,16 @@ nonisolated enum ArabicMatch {
         if !word.isEmpty { word[word.count - 1].vowel = vowel }
     }
 
+    /// `word` as written, plus without its dagger alefs if it has any.
+    static func forms(_ word: String) -> [[LetterCluster]] {
+        let parsed = parse(word)
+        return parsed.contains(where: \.isDagger) ? [parsed, parsed.filter { !$0.isDagger }] : [parsed]
+    }
+
     /// Passes if `heard` passes against either `ref` or `alt`.
     static func compare(_ heard: String, ref: String, alt: String? = nil, mode: CompareMode,
                         whitelist: [LetterConfusion] = []) -> CompareResult {
-        let refs = [parse(ref)] + (alt.map { [parse($0)] } ?? [])
+        let refs = forms(ref) + (alt.map(forms) ?? [])
         return compare(parse(heard), refs: refs, mode: mode, whitelist: whitelist)
     }
 
@@ -177,7 +185,7 @@ nonisolated enum ArabicMatch {
 
     /// `w` is a shorter letter-prefix of `ref`, all its marks match, and its last letter has `ref`'s mark, no mark, or sukun.
     static func isFragment(_ w: String, of ref: String, whitelist: [LetterConfusion] = []) -> Bool {
-        isFragment(parse(w), of: parse(ref), whitelist: whitelist)
+        forms(ref).contains { isFragment(parse(w), of: $0, whitelist: whitelist) }
     }
 
     static func isFragment(_ w: [LetterCluster], of ref: [LetterCluster], whitelist: [LetterConfusion] = []) -> Bool {
@@ -193,7 +201,7 @@ nonisolated enum ArabicMatch {
 
     /// Same letters after normalisation, marks ignored.
     static func sameLetters(_ a: String, _ b: String, whitelist: [LetterConfusion] = []) -> Bool {
-        sameLetters(parse(a), parse(b), whitelist: whitelist)
+        forms(b).contains { sameLetters(parse(a), $0, whitelist: whitelist) }
     }
 
     static func sameLetters(_ a: [LetterCluster], _ b: [LetterCluster], whitelist: [LetterConfusion] = []) -> Bool {
@@ -207,8 +215,11 @@ nonisolated enum ArabicMatch {
     }
 
     /// Equal for any two words `sameLetters` accepts (without a whitelist), so a scan can filter on it.
+    /// shortcut: a dagger alef counts as absent, so a heard spelled-out alif (الرَّحْمَانِ) won't lock; add the keyed
+    /// form if the model ever writes one.
     static func letterKey(_ word: [LetterCluster]) -> String {
         var out = String.UnicodeScalarView()
+        let word = word.filter { !$0.isDagger }
         for (i, cluster) in word.enumerated() {
             var letter = cluster.letter
             if cluster.isHamza { letter = "\u{0621}" }
