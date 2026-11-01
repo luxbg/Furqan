@@ -33,18 +33,32 @@ nonisolated struct RefWord: Equatable {
     var plain: String
     var alt: String
     var ayahIndex: Int
+    var surah = 0
 }
 
-/// The whole-Quran word stream the tracker reads. Shareable across trackers.
+/// The whole-Quran word stream the tracker reads, parsed once. Shareable across trackers.
 nonisolated final class TrackerReference {
     let words: [RefWord]
+    fileprivate let forms: [[[LetterCluster]]]
+    fileprivate let keys: [Int32]
+    fileprivate let keyIDs: [String: Int32]
 
     init(words: [RefWord]) {
         self.words = words
+        forms = words.map { $0.plain == $0.alt ? [ArabicMatch.parse($0.plain)] : [ArabicMatch.parse($0.plain), ArabicMatch.parse($0.alt)] }
+        var ids: [String: Int32] = [:]
+        keys = forms.map { form in
+            let key = ArabicMatch.letterKey(form[0])
+            if let id = ids[key] { return id }
+            let id = Int32(ids.count)
+            ids[key] = id
+            return id
+        }
+        keyIDs = ids
     }
 
     convenience init(database: QuranDatabase) {
-        self.init(words: database.flatWords.map { RefWord(plain: $0.rawWord, alt: $0.rawWordAlt, ayahIndex: $0.ayahIndex) })
+        self.init(words: database.flatWords.map { RefWord(plain: $0.rawWord, alt: $0.rawWordAlt, ayahIndex: $0.ayahIndex, surah: $0.surah) })
     }
 }
 
@@ -78,22 +92,534 @@ nonisolated struct TrackerSnapshot: Equatable {
     /// Locating: `hidden`. Tracking: `shown` before the bound and for head words, `hidden` for untouched words.
     /// Finished: never `hidden` or a mistake status: untouched words are `shown`, red words are `correctAfterMistake`.
     func status(of flat: Int) -> WordStatus {
-        statuses[flat] ?? .hidden
+        if let status = statuses[flat] { return status }
+        if phase == .finished { return .shown }
+        if let bound, flat < bound { return .shown }
+        return .hidden
     }
 
     /// Clean revealed words / attempted words (revealed ∪ mistakes), committed layer. 0 when nothing was attempted.
-    var accuracy: Double { 0 }
-    var mistakeCount: Int { 0 }
+    var accuracy: Double {
+        let attempted = committed.revealed.union(committed.mistakeWords).count
+        return attempted == 0 ? 0 : Double(committed.revealed.subtracting(committed.mistakeWords).count) / Double(attempted)
+    }
+    var mistakeCount: Int { committed.mistakeWords.count }
 }
 
 /// Pure and deterministic: the same events always give the same snapshot.
+///
+/// Two layers: `committed` is immutable, and `live` is a copy replayed over the unstable tail on every update. Reveals
+/// are sticky: once a word was revealed it stays so, whatever later revisions say about it.
 nonisolated struct RecitationTracker {
-    init(reference: TrackerReference, config: TrackerConfig = TrackerConfig()) {}
+    /// One ASR word. `ordinal` is its running position, counted before the confidence filter so a flipping confidence
+    /// doesn't shift it. Sticky reveals key on it because word times are quantised and can be equal.
+    private struct Item {
+        var word: ASRWord
+        var ordinal: Int
+        var isFinal: Bool
+    }
 
-    mutating func asr(_ update: ASRUpdate) {}
-    mutating func silence(_ event: SilenceEvent) {}
-    mutating func clock(_ now: Sample) {}
-    mutating func end() {}
+    private struct State {
+        var cursor = 0
+        var repeatPtr: Int?
+        var revealed: Set<Int> = []
+        var mistakeWords: Set<Int> = []
+        var attempts: [Attempt] = []
+        var pending: Int?
+        var sticky: [Int: Int] = [:]    // ASR word ordinal -> flat index it revealed
+        var preamble: ArraySlice<[LetterCluster]>?  // rest of the isti'adha/basmala being recited
+    }
 
-    var snapshot: TrackerSnapshot { TrackerSnapshot() }
+    private static let istiadha = ["أَعُوذُ", "بِاللَّهِ", "مِنَ", "الشَّيْطَانِ", "الرَّجِيمِ"].map(ArabicMatch.parse)
+    private static let basmala = ["بِسْمِ", "اللَّهِ", "الرَّحْمَٰنِ", "الرَّحِيمِ"].map(ArabicMatch.parse)
+
+    private let reference: TrackerReference
+    private let config: TrackerConfig
+    private var phase = TrackerPhase.locating
+    private var bound = 0
+    private var firstRecited = 0
+    private var committed = State()
+    private var live = State()
+    private var endSample: Sample = 0
+    private var lastCommitted: ASRWord?
+    private var tail: [Item] = []
+    private var lockBuffer: [Item] = []
+    private var committedOrdinal = 0
+    private var silences: [SilenceEvent] = []
+    private var stopLabel: [Int: Bool] = [:]
+    /// Every word a reveal ever touched, committed or not.
+    private var stuck: Set<Int> = []
+    private var lastWindowID = 0
+    private var lastWindowSet = false
+    private var now: Sample = 0
+    /// `end()` was called: the last word counts as a stop.
+    private var ending = false
+
+    init(reference: TrackerReference, config: TrackerConfig = TrackerConfig()) {
+        self.reference = reference
+        self.config = config
+    }
+
+    private var minSilence: Sample { config.minSilenceMs * 16 }
+    private var stopTol: Sample { config.stopTolMs * 16 }
+    private var dedupeTol: Sample { config.dedupeTolMs * 16 }
+
+    // MARK: Events
+
+    mutating func asr(_ update: ASRUpdate) {
+        guard phase != .finished else { return }
+        if lastWindowSet, update.windowID != lastWindowID {
+            promote(handoverBefore: update.windowStart)
+        }
+        lastWindowID = update.windowID
+        lastWindowSet = true
+
+        let held = tail.filter(\.isFinal)
+        var ordinal = committedOrdinal + held.count
+        var kept: [Item] = []
+        for (word, isFinal) in update.final.map({ ($0, true) }) + update.tentative.map({ ($0, false) }) where !isOverlap(word, first: kept.isEmpty && held.isEmpty) {
+            kept.append(Item(word: word, ordinal: ordinal, isFinal: isFinal))
+            ordinal += 1
+        }
+        tail = held + kept
+        settle()
+    }
+
+    mutating func silence(_ event: SilenceEvent) {
+        guard phase != .finished else { return }
+        silences.removeAll { $0.start == event.start }
+        silences.append(event)
+        now = max(now, event.end ?? event.start + minSilence)
+        settle()
+    }
+
+    mutating func clock(_ now: Sample) {
+        guard phase != .finished else { return }
+        self.now = now
+        replay()
+    }
+
+    mutating func end() {
+        guard phase != .finished else { return }
+        ending = true
+        tail = tail.map { Item(word: $0.word, ordinal: $0.ordinal, isFinal: true) }
+        settle()
+        if phase == .locating { lockBuffer = [] }
+        committed.revealed.formUnion(stuck)
+        live = committed
+        phase = .finished
+    }
+
+    var snapshot: TrackerSnapshot {
+        var out = TrackerSnapshot()
+        out.phase = phase
+        guard phase != .locating else { return out }
+        out.bound = bound
+        out.committed = CommittedState(bound: bound, cursor: committed.cursor, revealed: committed.revealed,
+                                       mistakeWords: committed.mistakeWords, attempts: committed.attempts, endSample: endSample)
+        var cursor = live.cursor
+        while stuck.contains(cursor) { cursor += 1 }
+        out.cursor = cursor
+
+        var statuses: [Int: WordStatus] = [:]
+        for head in bound..<firstRecited { statuses[head] = .shown }
+        let red = committed.mistakeWords.union(live.mistakeWords)
+        let revealed = committed.revealed.union(stuck).union(live.revealed)
+        if let pending = live.pending, phase == .tracking { statuses[pending] = .pending }
+        for flat in red { statuses[flat] = committed.mistakeWords.contains(flat) ? .mistakeCommitted : .mistakeLive }
+        for flat in revealed { statuses[flat] = committed.mistakeWords.contains(flat) ? .correctAfterMistake : .correct }
+        if phase == .finished {
+            for flat in red { statuses[flat] = .correctAfterMistake }
+        }
+        out.statuses = statuses
+        return out
+    }
+
+    // MARK: Update loop
+
+    /// Already heard: the previous window's overlap, or the word just committed.
+    private func isOverlap(_ word: ASRWord, first: Bool) -> Bool {
+        if word.start < endSample - dedupeTol { return true }
+        guard let last = lastCommitted else { return false }
+        if word.text == last.text, word.start == last.start { return true }
+        return first && word.start <= last.end + dedupeTol
+            && ArabicMatch.isFragment(ArabicMatch.parse(word.text), of: ArabicMatch.parse(last.text))
+    }
+
+    /// Promote what is final, find the lock if needed, replay the tail.
+    private mutating func settle() {
+        promote()
+        if phase == .locating { scan() }
+        if phase == .tracking { replay() }
+    }
+
+    /// Tail words the confidence filter lets through; low-confidence words keep their ordinal and do nothing else.
+    private func kept(_ items: [Item]) -> [Item] {
+        items.filter { $0.word.confidence >= config.minWordConfidence }
+    }
+
+    private func stopDecidable(_ words: [Item], _ i: Int) -> Bool {
+        i + 1 < words.count || isStop(words, i) || ending || now > words[i].word.end + stopTol + minSilence
+    }
+
+    /// A silence follows word i: a word first decoded after speech resumed can't belong before the silence.
+    private func isStop(_ words: [Item], _ i: Int) -> Bool {
+        if ending, i == words.count - 1 { return true }
+        let start = words[i].word.start
+        let next = i + 1 < words.count ? words[i + 1].word.start : nil
+        return silences.contains { s in
+            let end = s.end ?? max(now, s.start + minSilence)
+            guard end - s.start >= minSilence, start <= end else { return false }
+            return next.map { $0 > end } ?? true
+        }
+    }
+
+    /// Moves the longest decidable final prefix of the tail to committed (or, while locating, to the lock buffer).
+    private mutating func promote() {
+        while let first = tail.first, first.isFinal {
+            let words = kept(tail)
+            let isKept = words.first?.ordinal == first.ordinal
+            guard !isKept || stopDecidable(words, 0) else { return }
+            commit(first, isKept: isKept)
+        }
+    }
+
+    /// Handover: words ending before the new window's start are final.
+    private mutating func promote(handoverBefore start: Sample) {
+        while let first = tail.first, first.word.end < start {
+            commit(first, isKept: kept(tail).first?.ordinal == first.ordinal)
+        }
+    }
+
+    private mutating func commit(_ item: Item, isKept: Bool) {
+        if isKept, phase == .tracking {
+            let words = kept(tail)
+            var s = committed
+            step(&s, words, 0, isLast: false)
+            committed = s
+            stuck.formUnion(s.revealed)
+        } else if isKept {
+            lockBuffer.append(item)
+        }
+        tail.removeFirst()
+        committedOrdinal = item.ordinal + 1
+        if isKept {
+            endSample = max(endSample, item.word.end)
+            lastCommitted = item.word
+        }
+    }
+
+    /// `live = committed`, then the tail again. The UI renders the result, so errors show at once and vanish if the
+    /// ASR corrects itself; reveals persist through `sticky`.
+    private mutating func replay() {
+        guard phase == .tracking else { return }
+        var s = committed
+        let words = kept(tail)
+        for i in words.indices {
+            let provisional = i == words.count - 1 && !stopDecidable(words, i)
+            step(&s, words, i, isLast: provisional)
+        }
+        live = s
+        committed.sticky = s.sticky
+        stuck.formUnion(s.revealed)
+    }
+
+    // MARK: Step
+
+    private func refs(_ flat: Int) -> [[LetterCluster]] { reference.forms[flat] }
+
+    private func judge(_ heard: [LetterCluster], _ flat: Int, stop: Bool, isLast: Bool) -> CompareResult {
+        let mode: CompareMode = stop ? .stop : (isLast ? .provisionalEnd : .connected)
+        return ArabicMatch.compare(heard, refs: refs(flat), mode: mode, whitelist: config.whitelist)
+    }
+
+    private func sameLetters(_ heard: [LetterCluster], _ flat: Int) -> Bool {
+        refs(flat).contains { ArabicMatch.sameLetters(heard, $0, whitelist: config.whitelist) }
+    }
+
+    private func isFragment(_ heard: [LetterCluster], _ flat: Int) -> Bool {
+        refs(flat).contains { ArabicMatch.isFragment(heard, of: $0, whitelist: config.whitelist) }
+    }
+
+    private func reveal(_ s: inout State, ordinal: Int) {
+        s.revealed.insert(s.cursor)
+        s.sticky[ordinal] = s.cursor
+        s.cursor += 1
+        s.repeatPtr = nil
+        s.pending = nil
+    }
+
+    private func red(_ s: inout State, _ word: ASRWord) {
+        s.mistakeWords.insert(s.cursor)
+        s.attempts.append(Attempt(flat: s.cursor, heard: word.text, start: word.start, end: word.end))
+    }
+
+    /// First match wins. See docs/tracking-engine.md, Matching.
+    private mutating func step(_ s: inout State, _ words: [Item], _ i: Int, isLast: Bool) {
+        let item = words[i]
+        s.pending = nil
+        let w = ArabicMatch.parse(item.word.text)
+        let ref = reference.words
+        var stop = isStop(words, i)
+
+        // A preamble in progress: its words can look like a repeat.
+        if let next = s.preamble?.first, ArabicMatch.sameLetters(w, next) {
+            s.preamble = s.preamble?.dropFirst()
+            return
+        }
+
+        // 1. A repeat run in progress.
+        if let p = s.repeatPtr, p < s.cursor {
+            if sameLetters(w, p) {
+                s.repeatPtr = p + 1
+                return
+            }
+            if isFragment(w, p) { return }
+        }
+
+        // 2. The expected word.
+        guard s.cursor < ref.count else { return }
+        stop = stop || stopLabel[s.cursor] == true
+        let hadStopEvidence = stop
+        switch judge(w, s.cursor, stop: stop, isLast: isLast) {
+        case .correct:
+            if hadStopEvidence { stopLabel[s.cursor] = true }
+            s.preamble = nil
+            reveal(&s, ordinal: item.ordinal)
+            return
+        case .pending:
+            s.pending = s.cursor
+            return
+        case .mistake:
+            break
+        }
+
+        // 3. Sticky positive: a revision of a revealed word is never a mistake. It may now be the next word instead.
+        if let flat = s.sticky[item.ordinal] {
+            if flat >= s.cursor {
+                for skipped in s.cursor...flat where stuck.contains(skipped) || skipped == flat { s.revealed.insert(skipped) }
+                s.cursor = flat + 1
+                s.repeatPtr = nil
+            }
+            guard s.cursor < ref.count else { return }
+            let label = isStop(words, i) || stopLabel[s.cursor] == true
+            switch judge(w, s.cursor, stop: label, isLast: isLast) {
+            case .correct:
+                if label { stopLabel[s.cursor] = true }
+                reveal(&s, ordinal: item.ordinal)
+            case .pending:
+                s.pending = s.cursor
+            case .mistake:
+                break
+            }
+            return
+        }
+
+        // 4. Merge: two reference words heard as one.
+        if s.cursor + 1 < ref.count, merge(&s, w, item, stop: stop, isLast: isLast) { return }
+
+        // 5. Split: one reference word heard as two.
+        if i + 1 < words.count {
+            let joined = ArabicMatch.parse(item.word.text + words[i + 1].word.text)
+            let lastPart = i + 1 == words.count - 1 && !stopDecidable(words, i + 1)
+            if judge(joined, s.cursor, stop: isStop(words, i + 1), isLast: lastPart) == .correct {
+                s.sticky[words[i + 1].ordinal] = s.cursor  // the second half lands on the revealed word
+                reveal(&s, ordinal: item.ordinal)
+                return
+            }
+        }
+
+        // 6. Glued restart: a fragment and the whole word with no space.
+        if w.count > 1 {
+            for k in 1..<w.count where refs(s.cursor).contains(where: { ArabicMatch.isFragment(Array(w[..<k]), of: $0) && $0.count == w.count - k }) {
+                let rest = Array(w[k...])
+                guard sameLetters(rest, s.cursor) else { continue }
+                switch judge(rest, s.cursor, stop: stop, isLast: isLast) {
+                case .correct:
+                    if hadStopEvidence { stopLabel[s.cursor] = true }
+                    reveal(&s, ordinal: item.ordinal)
+                    return
+                case .pending:
+                    s.pending = s.cursor
+                    return
+                case .mistake:
+                    break
+                }
+            }
+        }
+
+        // 7. Restarting the expected word.
+        if isFragment(w, s.cursor) { return }
+
+        // 8, 9. Starting a repeat inside the session.
+        if s.cursor > bound {
+            var best: (run: Int, flat: Int)?
+            for j in bound..<s.cursor where sameLetters(w, j) {
+                var run = 0
+                while j + 1 + run < s.cursor, i + 1 + run < words.count,
+                      sameLetters(ArabicMatch.parse(words[i + 1 + run].word.text), j + 1 + run) { run += 1 }
+                if best == nil || run >= best!.run { best = (run, j) }
+            }
+            if let best {
+                s.repeatPtr = best.flat + 1
+                return
+            }
+            if (bound..<s.cursor).contains(where: { isFragment(w, $0) }) { return }
+        }
+
+        // 10. Isti'adha or basmala, possibly still arriving.
+        if preamble(&s, w, words, i, isLast: isLast) { return }
+
+        // 11. Anything else is a mistake on the expected word.
+        red(&s, item.word)
+    }
+
+    /// `w` is the next two reference words with no space. True when it was judged.
+    private func merge(_ s: inout State, _ w: [LetterCluster], _ item: Item, stop: Bool, isLast: Bool) -> Bool {
+        let c = s.cursor
+        let split = refs(c)[0].count  // the two spellings differ in marks only
+        guard w.count > split, w.count == split + refs(c + 1)[0].count else { return false }
+        let head = Array(w[..<split]), rest = Array(w[split...])
+        // One wrong letter in the second part still reads as these two words, more is some other word.
+        let wrongLetters = zip(rest, refs(c + 1)[0]).filter { !ArabicMatch.sameLetters([$0], [$1], whitelist: config.whitelist) }.count
+        guard sameLetters(head, c), wrongLetters <= 1 else { return false }
+        guard judge(head, c, stop: false, isLast: false) == .correct else {
+            red(&s, item.word)
+            return true
+        }
+        reveal(&s, ordinal: item.ordinal)
+        let label = stop || stopLabel[s.cursor] == true
+        switch judge(rest, s.cursor, stop: label, isLast: isLast) {
+        case .correct: reveal(&s, ordinal: item.ordinal)
+        case .pending: s.pending = s.cursor
+        case .mistake: red(&s, item.word)
+        }
+        return true
+    }
+
+    /// True when `w` belongs to an isti'adha or basmala: complete, or as far as the words so far reach.
+    private func preamble(_ s: inout State, _ w: [LetterCluster], _ words: [Item], _ i: Int, isLast: Bool) -> Bool {
+        if isLast, let next = s.preamble?.first, ArabicMatch.isFragment(w, of: next) { return true }
+        s.preamble = nil
+        let c = s.cursor
+        let surahStart = c == 0 || reference.words[c].surah != reference.words[c - 1].surah
+        // A basmala only opens a surah: anywhere else it is a wrong word.
+        for sequence in surahStart ? [Self.istiadha, Self.basmala] : [Self.istiadha] {
+            if isLast, ArabicMatch.isFragment(w, of: sequence[0]) { return true }
+            guard ArabicMatch.sameLetters(w, sequence[0]) else { continue }
+            let following = words[(i + 1)...].map { ArabicMatch.parse($0.word.text) }
+            let fits = zip(following, sequence.dropFirst()).enumerated().allSatisfy { index, pair in
+                ArabicMatch.sameLetters(pair.0, pair.1)
+                    || (index == following.count - 1 && ArabicMatch.isFragment(pair.0, of: pair.1))
+            }
+            if fits {
+                s.preamble = sequence.dropFirst()
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: Locator
+
+    /// Looks for the one place the recent words fit. Identical passages keep it waiting: it never guesses.
+    private mutating func scan() {
+        let words = lockBuffer + kept(tail)
+        guard let lead = leadingPreamble(words) else { return }
+        // A last tail word that is only a prefix doesn't count yet.
+        var ends = [words.count]
+        if let last = words.last, !last.isFinal { ends.append(words.count - 1) }
+        for end in ends where end - lead >= config.lockMinWords {
+            let run = words[lead..<end].map { ArabicMatch.parse($0.word.text) }
+            guard let hit = uniqueHit(run) else { continue }
+            lock(words: words, lead: lead, firstMatched: end - hit.count, flat: hit.flat)
+            return
+        }
+    }
+
+    /// The only place the last k >= lockMinWords words occur, smallest such k.
+    private func uniqueHit(_ run: [[LetterCluster]]) -> (flat: Int, count: Int)? {
+        let keys = run.map { reference.keyIDs[ArabicMatch.letterKey($0)] ?? -1 }
+        var candidates: [Int]?
+        for k in 1...run.count {
+            let key = keys[run.count - k]
+            let word = run[run.count - k]
+            guard key >= 0 else { return nil }
+            if let current = candidates {
+                candidates = current.compactMap { p in
+                    p > 0 && reference.keys[p - 1] == key && sameLetters(word, p - 1) ? p - 1 : nil
+                }
+            } else {
+                candidates = reference.keys.indices.filter { reference.keys[$0] == key && sameLetters(word, $0) }
+            }
+            guard let hits = candidates, !hits.isEmpty else { return nil }
+            if k >= config.lockMinWords, hits.count == 1 {
+                return (hits[0], k)
+            }
+        }
+        return nil
+    }
+
+    /// How many leading words are a whole preamble; nil while one is still arriving.
+    private func leadingPreamble(_ words: [Item]) -> Int? {
+        var lead = 0
+        for sequence in [Self.istiadha, Self.basmala] {
+            var matched = 0
+            while matched < sequence.count, lead + matched < words.count {
+                let w = ArabicMatch.parse(words[lead + matched].word.text)
+                if ArabicMatch.sameLetters(w, sequence[matched]) {
+                    matched += 1
+                } else if lead + matched == words.count - 1, ArabicMatch.isFragment(w, of: sequence[matched]) {
+                    return nil
+                } else {
+                    break
+                }
+            }
+            if matched == sequence.count {
+                lead += matched
+            } else if matched > 0, lead + matched == words.count {
+                return nil
+            }
+        }
+        return lead
+    }
+
+    private mutating func lock(words: [Item], lead: Int, firstMatched: Int, flat: Int) {
+        // Walk back through the buffer to the first recited word, skipping fragments.
+        var first = flat
+        var firstIndex = firstMatched
+        var index = firstIndex - 1
+        while index >= lead {
+            let w = ArabicMatch.parse(words[index].word.text)
+            if first > 0, sameLetters(w, first - 1) {
+                first -= 1
+                firstIndex = index
+            } else if !isFragment(w, first), !(first > 0 && isFragment(w, first - 1)) {
+                break
+            }
+            index -= 1
+        }
+
+        firstRecited = first
+        bound = first
+        let ayah = reference.words[first].ayahIndex
+        while bound > 0, reference.words[bound - 1].ayahIndex == ayah { bound -= 1 }
+        phase = .tracking
+        committed = State()
+        committed.cursor = first
+
+        // Replay the matched buffer; anything before the first recited word was not part of it.
+        let buffered = lockBuffer.count
+        let ordinal = words[firstIndex].ordinal
+        lockBuffer = []
+        tail.removeAll { $0.ordinal < ordinal }
+        committedOrdinal = max(committedOrdinal, ordinal)
+        let all = words[firstIndex...].map { $0 }
+        for i in all.indices where firstIndex + i < buffered {
+            var s = committed
+            step(&s, all, i, isLast: false)
+            committed = s
+            stuck.formUnion(s.revealed)
+        }
+    }
 }

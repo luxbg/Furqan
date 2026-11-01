@@ -112,10 +112,14 @@ nonisolated final class QuranDatabase {
             // must be dropped so groundTruthWords/groundTruthSkeletonWords
             // stay index-aligned with each other and with the ASR's output
             // (which never produces a pause-mark-only token).
-            let rawWords = textImlaeiTashkeel.split(separator: " ").map(String.init).filter(isRealArabicWordToken)
-            let rawWordsAlt = textImlaeiTashkeelAlt.split(separator: " ").map(String.init).filter(isRealArabicWordToken)
-            let groundTruthWords = rawWords.map(normalizeGroundTruthTashkeel)
-            let groundTruthWordsAlt = rawWordsAlt.map(normalizeGroundTruthTashkeel)
+            let tokens = textImlaeiTashkeel.split(separator: " ").map(String.init).filter(isRealArabicWordToken)
+            let tokensAlt = textImlaeiTashkeelAlt.split(separator: " ").map(String.init).filter(isRealArabicWordToken)
+            // A space + waqf mark is one Character, so it stays glued to its token; the raw word stops at the space.
+            let upToSpace = { (word: String) in String(String.UnicodeScalarView(word.unicodeScalars.prefix { $0 != " " })) }
+            let rawWords = tokens.map(upToSpace)
+            let rawWordsAlt = tokensAlt.map(upToSpace)
+            let groundTruthWords = tokens.map(normalizeGroundTruthTashkeel)
+            let groundTruthWordsAlt = tokensAlt.map(normalizeGroundTruthTashkeel)
             let groundTruthSkeletonWords = groundTruthWords.map(normalizeArabicSkeleton)
 
             guard groundTruthWords.count == groundTruthWordsAlt.count else {
