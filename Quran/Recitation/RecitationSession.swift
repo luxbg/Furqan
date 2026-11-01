@@ -18,6 +18,9 @@ nonisolated final class RecitationSession {
     private var didFeed = false
     private var finalWords: [String] = []
     private var published: TrackerSnapshot?
+    /// Reveal button presses waiting for the loop, which owns the tracker.
+    private let revealLock = NSLock()
+    private var revealRequests = 0
 
     init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState) {
         self.audio = audio
@@ -65,6 +68,10 @@ nonisolated final class RecitationSession {
         }
     }
 
+    func revealNext() {
+        revealLock.withLock { revealRequests += 1 }
+    }
+
     func stop() {
         // Keep the last ~30 s of audio so a misbehaving recitation can be replayed (QURAN_REPLAY_AUDIO).
         let (samples, _) = audio.snapshot()
@@ -87,6 +94,13 @@ nonisolated final class RecitationSession {
     }
 
     private func tick() {
+        let reveals = revealLock.withLock {
+            defer { revealRequests = 0 }
+            return revealRequests
+        }
+        for _ in 0..<reveals { tracker?.revealNext() }
+        if reveals > 0 { publish() }
+
         let (samples, total) = audio.snapshot()
         let count = min(total - fed, samples.count)
         // Chunks are 300 ms; polling every ~50 ms keeps the added wait small.

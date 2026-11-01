@@ -154,6 +154,8 @@ struct ContentView: View {
             } onStopReciting: {
                 recitationSession?.stop()
                 recitationSession = nil
+            } onRevealNext: {
+                recitationSession?.revealNext()
             }
         }
         .onAppear {

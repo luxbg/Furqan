@@ -2,7 +2,7 @@ import Foundation
 
 /// How a word's glyph is drawn. Raw values are what `setWordStates` in the page's JS reads.
 nonisolated enum WordRenderState: Int {
-    case visible = 0, masked = 1, red = 2, underlined = 3
+    case visible = 0, masked = 1, red = 2, underlined = 3, hinted = 4
 
     init(_ status: WordStatus) {
         switch status {
@@ -10,6 +10,7 @@ nonisolated enum WordRenderState: Int {
         case .hidden, .pending: self = .masked
         case .correctAfterMistake: self = .red
         case .mistakeLive, .mistakeCommitted: self = .underlined
+        case .hinted: self = .hinted
         }
     }
 
@@ -18,8 +19,9 @@ nonisolated enum WordRenderState: Int {
         switch self {
         case .visible: return 0
         case .red: return 1
-        case .masked: return 2
-        case .underlined: return 3
+        case .hinted: return 2
+        case .masked: return 3
+        case .underlined: return 4
         }
     }
 
