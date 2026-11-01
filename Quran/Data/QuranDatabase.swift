@@ -25,6 +25,9 @@ struct Ayah {
     /// derived from the same Tanzil "Simple Plain" source), for searching
     /// the text by letters alone.
     let groundTruthSkeletonWords: [String]
+    /// `text_imlaei_tashkeel` / `_alt` words as stored, same indices as `groundTruthWords`; the tracker needs hamza seats.
+    let rawWords: [String]
+    let rawWordsAlt: [String]
     let startPage: Int
     let endPage: Int
 }
@@ -40,6 +43,9 @@ struct FlatWord {
     let groundTruth: String
     /// See `Ayah.groundTruthWordsAlt`.
     let groundTruthAlt: String
+    /// See `Ayah.rawWords`.
+    let rawWord: String
+    let rawWordAlt: String
     /// The written final alif isn't pronounced (always: نَسُوا; or when continuing: أَنَا), so the ASR may drop it.
     var silentFinalAlif = false
 }
@@ -106,10 +112,10 @@ nonisolated final class QuranDatabase {
             // must be dropped so groundTruthWords/groundTruthSkeletonWords
             // stay index-aligned with each other and with the ASR's output
             // (which never produces a pause-mark-only token).
-            let groundTruthWords = textImlaeiTashkeel.split(separator: " ").map(String.init)
-                .filter(isRealArabicWordToken).map(normalizeGroundTruthTashkeel)
-            let groundTruthWordsAlt = textImlaeiTashkeelAlt.split(separator: " ").map(String.init)
-                .filter(isRealArabicWordToken).map(normalizeGroundTruthTashkeel)
+            let rawWords = textImlaeiTashkeel.split(separator: " ").map(String.init).filter(isRealArabicWordToken)
+            let rawWordsAlt = textImlaeiTashkeelAlt.split(separator: " ").map(String.init).filter(isRealArabicWordToken)
+            let groundTruthWords = rawWords.map(normalizeGroundTruthTashkeel)
+            let groundTruthWordsAlt = rawWordsAlt.map(normalizeGroundTruthTashkeel)
             let groundTruthSkeletonWords = groundTruthWords.map(normalizeArabicSkeleton)
 
             guard groundTruthWords.count == groundTruthWordsAlt.count else {
@@ -122,6 +128,7 @@ nonisolated final class QuranDatabase {
                 groundTruthWords: groundTruthWords,
                 groundTruthWordsAlt: groundTruthWordsAlt,
                 groundTruthSkeletonWords: groundTruthSkeletonWords,
+                rawWords: rawWords, rawWordsAlt: rawWordsAlt,
                 startPage: startPage, endPage: endPage
             ))
         }
@@ -140,6 +147,8 @@ nonisolated final class QuranDatabase {
                     skeleton: ayah.groundTruthSkeletonWords[wordIndex],
                     groundTruth: ayah.groundTruthWords[wordIndex],
                     groundTruthAlt: ayah.groundTruthWordsAlt[wordIndex],
+                    rawWord: ayah.rawWords[wordIndex],
+                    rawWordAlt: ayah.rawWordsAlt[wordIndex],
                     silentFinalAlif: Self.hasSilentFinalAlif(
                         ayah.groundTruthWords[wordIndex],
                         uthmani: uthmani.count == ayah.groundTruthWords.count ? uthmani[wordIndex] : nil
