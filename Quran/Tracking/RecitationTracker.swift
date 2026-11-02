@@ -605,6 +605,10 @@ nonisolated struct RecitationTracker {
             // from a longer match that doesn't include it.
             if end == words.count, words[end - 1].isFinal == false, let before = suffixMatches(Array(run.dropLast())).last,
                before.count >= hit.count, !before.hits.contains(where: { $0 + before.count == hit.flat + hit.count - 1 }) { continue }
+            // A word still being decoded that is only the start of the next word elsewhere (إنّ for إنا) can't pick the place.
+            if end == words.count, lockBuffer.last?.ordinal != words[end - 1].ordinal, let last = run.last,
+               let before = suffixMatches(Array(run.dropLast())).last, before.count == run.count - 1,
+               before.hits.contains(where: { $0 + before.count != hit.flat + hit.count - 1 && isFragment(last, $0 + before.count) }) { continue }
             lock(words: words, lead: lead, firstMatched: end - hit.count, flat: hit.flat)
             return
         }
