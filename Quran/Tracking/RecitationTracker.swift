@@ -27,6 +27,8 @@ nonisolated struct TrackerConfig: Equatable {
     var dedupeTolMs = 120
     var lockMinWords = 3
     var minWordConfidence: Float = 0
+    /// Red waits for the last word to be decidable (see `stopDecidable`) instead of showing on a guess.
+    var holdLastRed = false
     var whitelist: [LetterConfusion] = []
 
     /// Tuned on the E2E fixtures (TrackerE2ETests). Words the model invents on noise score <= 0.24, real ones >= 0.5.
@@ -35,6 +37,7 @@ nonisolated struct TrackerConfig: Equatable {
         var config = TrackerConfig()
         config.minWordConfidence = 0.35
         config.stopTolMs = 450
+        config.holdLastRed = true
         return config
     }()
 }
@@ -458,6 +461,14 @@ nonisolated struct RecitationTracker {
 
         // 3. Sticky positive: a revision of a revealed word is never a mistake. It may now be the next word instead.
         if let flat = s.sticky[item.ordinal] {
+            // The revision may now cover this word and the next (merged): reveal both, never red the sticky word.
+            if flat == s.cursor, s.cursor + 1 < ref.count, !hinted.contains(s.cursor + 1) {
+                var m = s
+                if merge(&m, w, item, stop: stop, isLast: isLast), m.mistakeWords == s.mistakeWords, m.cursor > s.cursor {
+                    s = m
+                    return
+                }
+            }
             if flat >= s.cursor {
                 for skipped in s.cursor...flat where stuck.contains(skipped) || skipped == flat { s.revealed.insert(skipped) }
                 s.cursor = flat + 1
@@ -533,8 +544,13 @@ nonisolated struct RecitationTracker {
         // 10. Isti'adha or basmala, possibly still arriving.
         if preamble(&s, w, words, i, isLast: isLast) { return }
 
-        // 11. Anything else is a mistake on the expected word.
-        red(&s, item)
+        // 11. Anything else is a mistake on the expected word, unless the last word may still be revised.
+        flag(&s, item, isLast: isLast)
+    }
+
+    /// With `holdLastRed`, a provisional last word waits as pending; red only once it is decidable (a later word, a stop, or silence).
+    private func flag(_ s: inout State, _ item: Item, isLast: Bool) {
+        if isLast, config.holdLastRed { s.pending = s.cursor } else { red(&s, item) }
     }
 
     /// `w` is the next two reference words with no space. True when it was judged.
@@ -552,7 +568,7 @@ nonisolated struct RecitationTracker {
         }.first
         guard let (head, rest) = parts else { return false }
         guard judge(head, c, stop: false, isLast: false) == .correct else {
-            red(&s, item)
+            flag(&s, item, isLast: isLast)
             return true
         }
         reveal(&s, ordinal: item.ordinal)
@@ -560,7 +576,7 @@ nonisolated struct RecitationTracker {
         switch judge(rest, s.cursor, stop: label, isLast: isLast) {
         case .correct: reveal(&s, ordinal: item.ordinal)
         case .pending: s.pending = s.cursor
-        case .mistake: red(&s, item)
+        case .mistake: flag(&s, item, isLast: isLast)
         }
         return true
     }
