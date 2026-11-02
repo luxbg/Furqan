@@ -66,6 +66,16 @@ final class TrackerTests: TrackerTestCase {
              status: [c: .correctAfterMistake], committedCursor: c)
     }
 
+    /// A wrong last word waits as pending until it is decidable, then goes red; a later word decides it at once.
+    func testHoldLastRed_WrongWordWaitsForTheClock() {
+        var config = TrackerConfig()
+        config.holdLastRed = true
+        let (t, c) = atKhalaqa(config: config)
+        let b = t.block
+        t.on(.asr(tentative: [word(junk, b)]), cursor: c, mistakes: [], attempts: [], status: [c: .pending], committedCursor: c)
+        t.on(.clock((b + 8) * blockSamples), cursor: c, mistakes: [], attempts: [], status: [c: .mistakeLive], committedCursor: c)
+    }
+
     func testRestart_FragmentThenNextWordIsASkip() {
         let (t, c) = atKhalaqa()
         let b = t.block
@@ -160,6 +170,15 @@ final class TrackerTests: TrackerTestCase {
         t.on(.asr(final: [word(junk, b)], tentative: [r(c + 1, b + 1)]), cursor: c + 2, mistakes: [], attempts: [],
              status: [c: .correct, c + 1: .correct], committedCursor: c + 1, endSample: b * blockSamples)
         XCTAssertTrue(t.snap.committed.revealed.contains(c))
+    }
+
+    /// A word revealed live is revised into it plus the next one as a single word: both reveal, the next isn't lost.
+    func testSticky_RevisionMergingWithNextWordRevealsBoth() {
+        let (t, c) = atKhalaqa()
+        let b = t.block
+        t.on(.asr(tentative: [r(c, b)]), cursor: c + 1, mistakes: [], attempts: [], status: [c: .correct], committedCursor: c)
+        t.on(.asr(tentative: [word(Q.text(c) + Q.text(c + 1), b)]), cursor: c + 2, mistakes: [], attempts: [],
+             status: [c: .correct, c + 1: .correct], committedCursor: c)
     }
 
     func testSticky_RevisionIsNotRedWithLaterWordsAfterIt() {
