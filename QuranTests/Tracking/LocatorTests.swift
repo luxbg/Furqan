@@ -43,6 +43,17 @@ final class LocatorTests: TrackerTestCase {
         XCTAssertEqual(t.snap.bound, start)
     }
 
+    /// 39:1 and 45:2 are the same words; a half-heard «إنّ» fits 45:3 but is the start of 39:2's «إنَّا».
+    func testUndecidedWordThatStartsTheOtherCandidateWaits() {
+        let start = Q.flat(39, 1)
+        let t = TrackerScript()
+        feedUntilLastWord(t, Q.texts(start..<(start + 6)), hidden: [start, Q.flat(45, 2)])
+        t.onLocating(.asr(tentative: [r(Q.flat(45, 3), 7)]), hidden: [start, Q.flat(45, 2), Q.flat(45, 3)])
+        t.on(.asr(final: [r(start + 6, 7)]), cursor: start + 7, mistakes: [], attempts: [],
+             status: [start: .correct, start + 6: .correct])
+        XCTAssertEqual(t.snap.bound, start)
+    }
+
     func testMidAyahStartShowsHeadWords() {
         let bound = Q.flat(32, 3)
         let start = Q.flat(32, 3, 5)
