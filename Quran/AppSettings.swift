@@ -1,0 +1,75 @@
+import Foundation
+import Observation
+
+enum AppLanguage: String, CaseIterable { case system, english, arabic }
+enum DigitStyle: String, CaseIterable { case western, arabicIndic }
+enum Strictness: String, CaseIterable { case gentle, standard, strict }
+enum MistakeFeedback: String, CaseIterable { case redKeepGoing, redAndPause, none }
+enum PageLayout: String, CaseIterable { case auto, onePage, facing }
+enum AppTheme: String, CaseIterable { case system, light, dark }
+
+/// Every setting in the Settings window. Each property reads its default if the key is unset and writes through on change.
+/// The eye in the bar only shows or hides the page (`startPageHidden` sets its start state); it never changes scoring.
+@Observable
+final class AppSettings {
+    static let shared = AppSettings()
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    // General
+    var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
+    var digitStyle: DigitStyle { didSet { defaults.set(digitStyle.rawValue, forKey: "digitStyle") } }
+    // Reading
+    var pageLayout: PageLayout { didSet { defaults.set(pageLayout.rawValue, forKey: "pageLayout") } }
+    var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor") } }
+    var brightness: Double { didSet { let c = min(1, max(0, brightness)); if c != brightness { brightness = c; return }; defaults.set(c, forKey: "brightness") } }
+    // Recitation
+    var strictness: Strictness { didSet { defaults.set(strictness.rawValue, forKey: "strictness") } }
+    var mistakeFeedback: MistakeFeedback { didSet { defaults.set(mistakeFeedback.rawValue, forKey: "mistakeFeedback") } }
+    var hintAfterPause: Bool { didSet { defaults.set(hintAfterPause, forKey: "hintAfterPause") } }
+    var hintDelaySeconds: Double { didSet { let c = min(10, max(1, hintDelaySeconds)); if c != hintDelaySeconds { hintDelaySeconds = c; return }; defaults.set(c, forKey: "hintDelaySeconds") } }
+    var startPageHidden: Bool { didSet { defaults.set(startPageHidden, forKey: "startPageHidden") } }
+    // Audio and model
+    var inputDeviceUID: String? { didSet { defaults.set(inputDeviceUID, forKey: "inputDeviceUID") } }  // nil = system default
+    // Appearance
+    var theme: AppTheme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    // History and data
+    var keepRecordings: Bool { didSet { defaults.set(keepRecordings, forKey: "keepRecordings") } }
+    var deleteRecordingsAfterDays: Int? { didSet { let c = Self.cap(deleteRecordingsAfterDays); if c != deleteRecordingsAfterDays { deleteRecordingsAfterDays = c; return }; Self.set(c, "deleteRecordingsAfterDays", defaults) } }  // nil = never
+    var keepHistoryDays: Int? { didSet { let c = Self.cap(keepHistoryDays); if c != keepHistoryDays { keepHistoryDays = c; return }; Self.set(c, "keepHistoryDays", defaults) } }  // nil = forever
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        func e<T: RawRepresentable>(_ k: String, _ d: T) -> T where T.RawValue == String {
+            defaults.string(forKey: k).flatMap(T.init(rawValue:)) ?? d
+        }
+        func b(_ k: String, _ d: Bool) -> Bool { defaults.object(forKey: k) as? Bool ?? d }
+        func n(_ k: String, _ d: Double) -> Double { defaults.object(forKey: k) as? Double ?? d }
+        func days(_ k: String, _ d: Int?) -> Int? {
+            guard defaults.object(forKey: k) != nil else { return d }
+            let v = defaults.integer(forKey: k)
+            return v > 0 ? min(v, Self.maxDays) : nil
+        }
+        language = e("language", .system)
+        digitStyle = e("digitStyle", .western)
+        pageLayout = e("pageLayout", .auto)
+        followCursor = b("followCursor", true)
+        brightness = min(1, max(0, n("brightness", 1)))
+        strictness = e("strictness", .standard)
+        mistakeFeedback = e("mistakeFeedback", .redKeepGoing)
+        hintAfterPause = b("hintAfterPause", true)
+        hintDelaySeconds = min(10, max(1, n("hintDelaySeconds", 3)))
+        startPageHidden = b("startPageHidden", true)
+        inputDeviceUID = defaults.string(forKey: "inputDeviceUID")
+        theme = e("theme", .system)
+        keepRecordings = b("keepRecordings", true)
+        deleteRecordingsAfterDays = days("deleteRecordingsAfterDays", 30)
+        keepHistoryDays = days("keepHistoryDays", nil)
+    }
+
+    private static let maxDays = 3650
+    private static func cap(_ v: Int?) -> Int? { v.flatMap { $0 > 0 ? min($0, maxDays) : nil } }
+
+    /// nil is stored as 0 so "never" survives a relaunch instead of falling back to the default.
+    private static func set(_ v: Int?, _ k: String, _ d: UserDefaults) { d.set(v ?? 0, forKey: k) }
+}
