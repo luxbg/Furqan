@@ -84,6 +84,8 @@ nonisolated final class SessionStore {
     @discardableResult
     func save(_ s: SessionRecord) throws -> Int64 {
         try Self.check(accuracy: s.accuracy)
+        guard s.durationSeconds.isFinite, s.durationSeconds >= 0 else { throw SessionStoreError(message: "duration \(s.durationSeconds) must be finite and >= 0") }
+        guard s.date.timeIntervalSince1970.isFinite else { throw SessionStoreError(message: "date is not finite") }
         guard 0 <= s.firstFlat, s.firstFlat <= s.lastFlat, 0 <= s.firstPage, s.firstPage <= s.lastPage else {
             throw SessionStoreError(message: "bad range: words \(s.firstFlat)...\(s.lastFlat), pages \(s.firstPage)...\(s.lastPage)")
         }
