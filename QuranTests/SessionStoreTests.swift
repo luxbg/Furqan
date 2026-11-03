@@ -62,11 +62,11 @@ final class SessionStoreTests: XCTestCase {
         let path = NSTemporaryDirectory() + "store-\(UUID().uuidString).sqlite"
         defer { try? FileManager.default.removeItem(atPath: path) }
         var store: SessionStore? = try SessionStore(path: path)
-        XCTAssertEqual(store?.version, SessionStore.schemaVersion)
+        XCTAssertEqual(try store?.version, SessionStore.schemaVersion)
         try store?.save(sample())
         store = nil
         let reopened = try SessionStore(path: path)
-        XCTAssertEqual(reopened.version, SessionStore.schemaVersion)
+        XCTAssertEqual(try reopened.version, SessionStore.schemaVersion)
         XCTAssertEqual(try reopened.sessions().count, 1)
     }
 
@@ -105,16 +105,48 @@ final class SessionStoreTests: XCTestCase {
         sqlite3_finalize(st)
     }
 
-    func testStepErrorIsThrown() throws {
-        let store = try SessionStore(path: ":memory:")
-        // integer overflow raises at step time, not prepare time
-        XCTAssertThrowsError(try store.query("SELECT abs(-9223372036854775807 - 1)", []) { _ in 0 })
+    private func tempPath() -> String { NSTemporaryDirectory() + "store-\(UUID().uuidString).sqlite" }
+
+    func testUnknownStoredValueThrows() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let store = try SessionStore(path: path)
+        let id = try store.save(sample())
+        var raw: OpaquePointer?
+        sqlite3_open(path, &raw)
+        sqlite3_exec(raw, "UPDATE mistakes SET type = 'bogus'", nil, nil, nil)
+        sqlite3_close(raw)
+        XCTAssertThrowsError(try store.session(id: id))
+    }
+
+    func testNotADatabaseThrows() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try Data(repeating: 0x41, count: 4096).write(to: URL(fileURLWithPath: path))
+        XCTAssertThrowsError(try SessionStore(path: path))
+    }
+
+    func testReadErrorMidScanThrows() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var store: SessionStore? = try SessionStore(path: path)
+        for i in 0..<200 { try store?.save(sample(date: Double(i))) }
+        store = nil
+        // wreck the later pages, keep page 1 (header + schema) readable
+        let h = try FileHandle(forUpdating: URL(fileURLWithPath: path))
+        h.seek(toFileOffset: 8192)
+        h.write(Data(repeating: 0xFF, count: 16384))
+        try h.close()
+        let reopened = try SessionStore(path: path)
+        XCTAssertThrowsError(try reopened.sessions())
     }
 
     func testDefaultPath() throws {
         let path = try SessionStore.defaultPath()
         XCTAssertEqual(URL(fileURLWithPath: path).lastPathComponent, "history.sqlite")
         var isDir: ObjCBool = false
-        XCTAssertTrue(FileManager.default.fileExists(atPath: (path as NSString).deletingLastPathComponent, isDirectory: &isDir) && isDir.boolValue)
+        let dir = (path as NSString).deletingLastPathComponent
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir, isDirectory: &isDir) && isDir.boolValue)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: dir)[.posixPermissions] as? Int, 0o700)
     }
 }

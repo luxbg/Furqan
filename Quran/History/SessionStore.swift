@@ -60,15 +60,13 @@ nonisolated final class SessionStore {
     static func defaultPath() throws -> String {
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let dir = base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Furqan", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) // dir may predate this build
         return dir.appendingPathComponent("history.sqlite").path
     }
 
     var version: Int {
-        var st: OpaquePointer?
-        sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &st, nil)
-        defer { sqlite3_finalize(st) }
-        return sqlite3_step(st) == SQLITE_ROW ? Int(sqlite3_column_int(st, 0)) : 0
+        get throws { try query("PRAGMA user_version", []) { Int(sqlite3_column_int($0, 0)) }.first ?? 0 }
     }
 
     // MARK: API
@@ -107,16 +105,16 @@ nonisolated final class SessionStore {
     func session(id: Int64) throws -> SessionRecord? {
         guard var s = try query("SELECT id, date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path FROM sessions WHERE id = ?", [.i64(id)], row).first else { return nil }
         s.words = try query("SELECT flat, outcome, marked_correct FROM word_results WHERE session_id = ? ORDER BY flat", [.i64(id)]) {
-            WordResult(flat: Int(sqlite3_column_int($0, 0)), outcome: WordOutcome(rawValue: Int(sqlite3_column_int($0, 1))) ?? .mistake, markedCorrect: sqlite3_column_int($0, 2) != 0)
+            WordResult(flat: Int(sqlite3_column_int($0, 0)), outcome: try enumValue(WordOutcome(rawValue: Int(sqlite3_column_int($0, 1))), "outcome"), markedCorrect: sqlite3_column_int($0, 2) != 0)
         }
         s.mistakes = try query("SELECT flat, expected, heard, type FROM mistakes WHERE session_id = ? ORDER BY flat, id", [.i64(id)]) {
-            MistakeRecord(flat: Int(sqlite3_column_int($0, 0)), expected: text($0, 1) ?? "", heard: text($0, 2), type: MistakeType(rawValue: text($0, 3) ?? "") ?? .wrong)
+            MistakeRecord(flat: Int(sqlite3_column_int($0, 0)), expected: text($0, 1) ?? "", heard: text($0, 2), type: try enumValue(MistakeType(rawValue: text($0, 3) ?? ""), "mistake type"))
         }
         return s
     }
 
-    /// Flags a word's red mark as marked-correct (#66), or clears it (undo). Also drops/restores it from the session's counted mistakes
-    /// only through `accuracy`, which the caller recomputes and passes in.
+    /// Flags a word's red mark as marked-correct (#66), or clears it (undo), and stores the new `accuracy`, which the caller recomputes.
+    /// The mistakes rows are not touched.
     /// Throws if the session or word does not exist.
     func setMarkedCorrect(sessionID: Int64, flat: Int, _ marked: Bool, accuracy: Double) throws {
         try exec("BEGIN")
@@ -139,7 +137,7 @@ nonisolated final class SessionStore {
     // MARK: Schema
 
     private func migrate() throws {
-        let v = version
+        let v = try version
         guard v <= Self.schemaVersion else { throw SessionStoreError(message: "history.sqlite is version \(v), this build supports \(Self.schemaVersion)") }
         guard v < Self.schemaVersion else { return }
         try exec("BEGIN")
@@ -171,7 +169,7 @@ nonisolated final class SessionStore {
 
     // MARK: SQLite helpers
 
-    enum Arg { case i(Int), i64(Int64), d(Double), t(String?) }
+    private enum Arg { case i(Int), i64(Int64), d(Double), t(String?) }
 
     private func exec(_ sql: String) throws {
         var err: UnsafeMutablePointer<CChar>?
@@ -206,14 +204,19 @@ nonisolated final class SessionStore {
         guard sqlite3_step(st) == SQLITE_DONE else { throw SessionStoreError(message: String(cString: sqlite3_errmsg(db))) }
     }
 
-    func query<T>(_ sql: String, _ args: [Arg], _ map: (OpaquePointer) -> T) throws -> [T] {
+    private func query<T>(_ sql: String, _ args: [Arg], _ map: (OpaquePointer) throws -> T) throws -> [T] {
         let st = try prepare(sql, args)
         defer { sqlite3_finalize(st) }
         var out: [T] = []
         var rc = sqlite3_step(st)
-        while rc == SQLITE_ROW { out.append(map(st)); rc = sqlite3_step(st) }
+        while rc == SQLITE_ROW { out.append(try map(st)); rc = sqlite3_step(st) }
         guard rc == SQLITE_DONE else { throw SessionStoreError(message: String(cString: sqlite3_errmsg(db))) }
         return out
+    }
+
+    private func enumValue<T>(_ v: T?, _ what: String) throws -> T {
+        guard let v else { throw SessionStoreError(message: "unknown \(what) in history.sqlite") }
+        return v
     }
 
     private func text(_ st: OpaquePointer, _ c: Int32) -> String? {
