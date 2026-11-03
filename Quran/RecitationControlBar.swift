@@ -203,7 +203,7 @@ struct RecitationControlBar: View {
                     Group {
                         if state.isPreparing { Text("Loading\u{2026}") }
                         else if state.isExpanded { Text("Start Reciting") }
-                        else if let stats = state.stats { StatsText(stats) }
+                        else if let stats = state.stats { statsText(stats) }
                     }
                         .font(.system(size: 15, weight: .semibold))
                         .fixedSize()
@@ -244,7 +244,7 @@ struct RecitationControlBar: View {
                 .environment(\.layoutDirection, .rightToLeft)
 
             HStack {
-                Group { if let stats = state.stats { StatsText(stats) } }
+                Group { if let stats = state.stats { statsText(stats) } }
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .fixedSize()
@@ -288,4 +288,4 @@ struct RecitationControlBar: View {
 }
 
 /// "96% \u{00B7} 2 mistakes", resolved by the environment locale so it follows the app language.
-private func StatsText(_ s: (percent: Int, mistakes: Int)) -> Text { Text("\(s.percent)% \u{00B7} \(s.mistakes) mistakes") }
+func statsText(_ s: (percent: Int, mistakes: Int)) -> Text { Text("\(s.percent)% \u{00B7} \(s.mistakes) mistakes") }

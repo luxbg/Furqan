@@ -16,7 +16,7 @@ struct KitGallery: View {
     private func pane(title: String, rtl: Bool) -> some View {
         Pane(title: title)
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
-            .environment(\.locale, Locale(identifier: rtl ? "ar" : "en"))
+            .environment(\.locale, (rtl ? AppLanguage.arabic : .english).locale)
     }
 
     private struct Pane: View {
