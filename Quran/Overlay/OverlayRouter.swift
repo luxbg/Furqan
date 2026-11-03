@@ -4,6 +4,9 @@ import Foundation
 enum Overlay: Equatable {
     case history
     case session(Int64)
+
+    /// Stand-in until History lists real sessions (#32).
+    static let placeholderSessionID: Int64 = 1
 }
 
 /// Which overlay, if any, covers the page. Pure state: the page underneath is only ever hidden, never touched.

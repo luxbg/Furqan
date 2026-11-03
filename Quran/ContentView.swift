@@ -34,6 +34,7 @@ struct ContentView: View {
     @State private var recitationSession: RecitationSession?
     /// History / Session shown over the page. The page stays mounted underneath, so closing restores it as it was.
     @State private var overlayRouter = OverlayRouter()
+    @State private var eventMonitors: [Any] = []
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
     /// speculatively warm, in whichever direction the user just paged -
@@ -150,6 +151,14 @@ struct ContentView: View {
         // Quran pages read right-to-left whatever the app language; the page layout below is spelled out explicitly.
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(overlayRouter.isOpen)
+        .overlay {
+            if let overlay = overlayRouter.current {
+                OverlayHost(overlay: overlay, router: $overlayRouter)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
+        // Above the overlay: a running session can always be stopped, wherever the user is.
         .overlay(alignment: .bottom) {
             RecitationControlBar(state: recitationBar) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
@@ -161,6 +170,7 @@ struct ContentView: View {
                         audio = file
                     }
                 }
+                overlayRouter.close()  // reciting needs the page
                 let session = RecitationSession(audio: audio, barState: recitationBar)
                 recitationSession = session
                 session.start()
@@ -170,34 +180,39 @@ struct ContentView: View {
             } onRevealNext: {
                 recitationSession?.revealNext()
             }
-            .disabled(overlayRouter.isOpen)
-            .accessibilityHidden(overlayRouter.isOpen)
         }
-        .overlay {
-            if let overlay = overlayRouter.current {
-                OverlayHost(overlay: overlay, router: $overlayRouter)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
         .onAppear {
-            NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
-                handleKeyDown($0)
-            }
-            NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) {
-                handleScroll($0)
+            if eventMonitors.isEmpty {
+                eventMonitors = [
+                    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { handleKeyDown($0) },
+                    NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { handleScroll($0) },
+                ].compactMap { $0 }
             }
             preload(
                 ahead: rightPage,
                 direction: .forward,
                 count: preloadLookahead
             )
+            #if DEBUG
             // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
             switch ProcessInfo.processInfo.environment["QURAN_OVERLAY"] {
             case "history": overlayRouter.open(.history)
-            case "session": overlayRouter.open(.session(1))
+            case "session": overlayRouter.open(.session(Overlay.placeholderSessionID))
             default: break
             }
+            #endif
+        }
+        .onDisappear {
+            eventMonitors.forEach(NSEvent.removeMonitor)
+            eventMonitors = []
+        }
+        .onChange(of: overlayRouter.isOpen) { _, open in
+            guard open else { return }
+            // An overlay opening mid-swipe must not leave a half-dragged page or stale swipe state behind.
+            scrollTranslation = 0
+            scrollVelocity = 0
+            scrollLastTime = 0
+            if dragOffset != 0 { snapBack() }
         }
         .onChange(of: rightPage) { _, newValue in
             UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
@@ -470,7 +485,7 @@ struct ContentView: View {
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         if overlayRouter.isOpen {
-            if event.keyCode == 53 { overlayRouter.close(); return nil }  // Esc
+            if event.keyCode == 53 { overlayRouter.back(); return nil }  // Esc: one level back
             return event  // page turns wait until the overlay is closed
         }
         switch event.keyCode {
