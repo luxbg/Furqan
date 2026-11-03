@@ -35,6 +35,9 @@ struct ContentView: View {
     /// History / Session shown over the page. The page stays mounted underneath, so closing restores it as it was.
     @State private var overlayRouter = OverlayRouter()
     @State private var eventMonitors: [Any] = []
+    /// This view's window: key events from any other window (Settings, later) are not ours.
+    @State private var hostWindow: NSWindow?
+    @State private var previousFirstResponder: NSResponder?
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
     /// speculatively warm, in whichever direction the user just paged -
@@ -206,7 +209,15 @@ struct ContentView: View {
             eventMonitors.forEach(NSEvent.removeMonitor)
             eventMonitors = []
         }
+        .background(WindowReader { hostWindow = $0 })
         .onChange(of: overlayRouter.isOpen) { _, open in
+            // Keyboard focus moves into the overlay on open and returns to where it was on close.
+            if open {
+                previousFirstResponder = hostWindow?.firstResponder
+            } else if let responder = previousFirstResponder {
+                hostWindow?.makeFirstResponder(responder)
+                previousFirstResponder = nil
+            }
             guard open else { return }
             // An overlay opening mid-swipe must not leave a half-dragged page or stale swipe state behind.
             scrollTranslation = 0
@@ -484,9 +495,9 @@ struct ContentView: View {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
-        if overlayRouter.isOpen {
-            if event.keyCode == 53 { overlayRouter.back(); return nil }  // Esc: one level back
-            return event  // page turns wait until the overlay is closed
+        if let hostWindow, event.window !== hostWindow { return event }
+        if overlayRouter.isOpen {  // Esc steps back; page turns wait until the overlay is closed
+            return overlayRouter.handleKey(event.keyCode) ? nil : event
         }
         switch event.keyCode {
         case 123:  // left arrow -> forward in reading order (right-to-left)
@@ -503,4 +514,17 @@ struct ContentView: View {
             return event
         }
     }
+}
+
+/// Hands back the window a view lives in, once it has one.
+private struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { onWindow(view.window) }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
 }

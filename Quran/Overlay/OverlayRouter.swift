@@ -23,4 +23,13 @@ struct OverlayRouter: Equatable {
     mutating func back() {
         if case .session = current { current = .history } else { current = nil }
     }
+
+    /// A key pressed while an overlay is open. Esc steps back; true when consumed. Everything else passes through, never to the page.
+    mutating func handleKey(_ keyCode: UInt16) -> Bool {
+        guard isOpen, keyCode == Self.escapeKeyCode else { return false }
+        back()
+        return true
+    }
+
+    static let escapeKeyCode: UInt16 = 53
 }

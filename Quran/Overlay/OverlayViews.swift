@@ -6,6 +6,10 @@ struct OverlayHost: View {
     let router: Binding<OverlayRouter>
     @Environment(\.layoutDirection) private var layoutDirection
     @AccessibilityFocusState private var titleFocused: Bool
+    @FocusState private var keyboardFocused: Bool
+
+    /// The recitation bar floats over the bottom of the overlay; content stops above it.
+    private static let barClearance: CGFloat = 120
 
     var body: some View {
         Group {
@@ -14,16 +18,18 @@ struct OverlayHost: View {
             case .session: SessionPlaceholder(router: router, titleFocused: $titleFocused)
             }
         }
-        .padding(.top, 40).padding(.horizontal, 48).padding(.bottom, 24)
+        .padding(.top, 40).padding(.horizontal, 48).padding(.bottom, Self.barClearance)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background)  // opaque: nothing reaches the page below
         .contentShape(Rectangle())  // and no click gets through either
-        .accessibilityAddTraits(.isModal)
+        // Not .isModal: that would hide the recitation bar (a sibling) from VoiceOver; the page is hidden separately.
         .accessibilityAction(.escape) { router.wrappedValue.back() }
-        .onExitCommand { router.wrappedValue.back() }
-        // VoiceOver lands on the title of whichever overlay just appeared.
-        .onAppear { titleFocused = true }
-        .onChange(of: overlay) { _, _ in titleFocused = true }
+        // Esc itself is handled once, in ContentView's window-scoped key monitor.
+        .focusable()
+        .focused($keyboardFocused)
+        // Focus lands in the overlay, VoiceOver on the title, of whichever overlay just appeared.
+        .onAppear { titleFocused = true; keyboardFocused = true }
+        .onChange(of: overlay) { _, _ in titleFocused = true; keyboardFocused = true }
         #if DEBUG
         // QURAN_RTL=1: preview the mirrored layout before the Arabic localisation lands (#67).
         .environment(\.layoutDirection, ProcessInfo.processInfo.environment["QURAN_RTL"] != nil ? .rightToLeft : layoutDirection)

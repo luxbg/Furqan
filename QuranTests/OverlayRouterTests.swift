@@ -14,17 +14,6 @@ final class OverlayRouterTests: XCTestCase {
         XCTAssertNil(r.current)
     }
 
-    /// Esc steps back one level: Session to History, History to the page.
-    func testEscapeFromSessionThenHistory() {
-        var r = OverlayRouter()
-        r.open(.history)
-        r.open(.session(Overlay.placeholderSessionID))
-        r.back()
-        XCTAssertEqual(r.current, .history)
-        r.back()
-        XCTAssertFalse(r.isOpen)
-    }
-
     /// The router is the only state an overlay owns: reopening after close gives a fresh History, nothing is carried over.
     func testReopenAfterCloseStartsClean() {
         var r = OverlayRouter()
@@ -56,5 +45,27 @@ final class OverlayRouterTests: XCTestCase {
         var r = OverlayRouter()
         r.back()
         XCTAssertFalse(r.isOpen)
+    }
+
+    func testEscapeStepsBackAndIsConsumed() {
+        var r = OverlayRouter()
+        r.open(.session(Overlay.placeholderSessionID))
+        XCTAssertTrue(r.handleKey(OverlayRouter.escapeKeyCode))
+        XCTAssertEqual(r.current, .history)
+        XCTAssertTrue(r.handleKey(OverlayRouter.escapeKeyCode))
+        XCTAssertFalse(r.isOpen)
+    }
+
+    func testEscapeWithNoOverlayPassesThrough() {
+        var r = OverlayRouter()
+        XCTAssertFalse(r.handleKey(OverlayRouter.escapeKeyCode))
+    }
+
+    /// Arrow keys while open are not consumed here and never turn the page (ContentView returns early).
+    func testOtherKeysLeaveOverlayAlone() {
+        var r = OverlayRouter()
+        r.open(.history)
+        XCTAssertFalse(r.handleKey(123))
+        XCTAssertEqual(r.current, .history)
     }
 }
