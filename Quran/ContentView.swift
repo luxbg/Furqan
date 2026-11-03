@@ -158,7 +158,7 @@ struct ContentView: View {
         .accessibilityHidden(overlayRouter.isOpen)
         .overlay {
             if let overlay = overlayRouter.current {
-                OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: barHeight, keyboardFocus: $overlayFocused)
+                OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: showsBar ? barHeight : 0, keyboardFocus: $overlayFocused)
                     .transition(.opacity)
             }
         }
@@ -187,6 +187,10 @@ struct ContentView: View {
             }
             // Measures the bar as drawn, including its own 28 pt bottom padding; the overlay adds no outer padding.
             .background(GeometryReader { Color.clear.preference(key: BarHeightKey.self, value: $0.size.height) })
+            .opacity(showsBar ? 1 : 0)
+            .allowsHitTesting(showsBar)
+            .accessibilityHidden(!showsBar)
+            .animation(.easeOut(duration: 0.15), value: showsBar)
         }
         .onPreferenceChange(BarHeightKey.self) { barHeight = $0 }
         .onAppear {
@@ -243,6 +247,11 @@ struct ContentView: View {
     /// forces a full reload, which briefly shows the background color
     /// where its content should be while the reload's JS is still
     /// repositioning the crops.
+    /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
+    private var showsBar: Bool {
+        overlayRouter.showsBar(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing)
+    }
+
     private var visibleRightPages: [Int] {
         let required = [
             adjacentRightPage(before: rightPage), rightPage,

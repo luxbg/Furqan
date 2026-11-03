@@ -24,6 +24,12 @@ struct OverlayRouter: Equatable {
 
     var isOpen: Bool { current != nil }
 
+    /// The recitation bar floats over an overlay only to stop a session. Idle, its start button would invite a tap
+    /// that dismisses the overlay, so it is hidden: only Close, Back and Esc dismiss.
+    func showsBar(isRecording: Bool, isPreparing: Bool) -> Bool {
+        !isOpen || isRecording || isPreparing
+    }
+
     mutating func open(_ overlay: Overlay) { current = overlay }
 
     mutating func close() { current = nil }

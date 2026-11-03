@@ -96,4 +96,21 @@ final class OverlayRouterTests: XCTestCase {
         _ = r.route(keyCode: 123, inOurWindow: true)  // stray key
         XCTAssertEqual(r.current, .history)
     }
+
+    func testBarShownOnPageWhateverTheState() {
+        let r = OverlayRouter()
+        XCTAssertTrue(r.showsBar(isRecording: false, isPreparing: false))
+        XCTAssertTrue(r.showsBar(isRecording: true, isPreparing: false))
+    }
+
+    /// Idle bar over an overlay is hidden; a running or starting session keeps it for Stop.
+    func testBarOverOverlayOnlyWhileSessionRuns() {
+        var r = OverlayRouter()
+        r.open(.history)
+        XCTAssertFalse(r.showsBar(isRecording: false, isPreparing: false))
+        XCTAssertTrue(r.showsBar(isRecording: true, isPreparing: false))
+        XCTAssertTrue(r.showsBar(isRecording: false, isPreparing: true))
+        r.open(.session(7))
+        XCTAssertFalse(r.showsBar(isRecording: false, isPreparing: false))
+    }
 }
