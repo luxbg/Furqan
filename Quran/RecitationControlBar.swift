@@ -92,44 +92,37 @@ struct RecitationControlBar: View {
     var onSettings: () -> Void
 
     @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let recordingWidth: CGFloat = 300
     private let recordingHeight: CGFloat = 120
 
     var body: some View {
         if state.isVisible {
-            // Both halves stay in the tree and only their opacity toggles: swapping them with if/else would replace
-            // the subtree in the same update as the geometry animation, which SwiftUI on macOS can silently drop.
-            // The outgoing half fades out fast, the incoming one fades in after a short delay, so they never overlap.
-            ZStack {
-                IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
-                    .opacity(state.isRecording ? 0 : 1)
-                    .scaleEffect(state.isRecording ? 0.9 : 1)
-                    .allowsHitTesting(!state.isRecording)
-                    .accessibilityHidden(state.isRecording)
-                    .animation(
-                        state.isRecording
-                            ? .easeOut(duration: 0.15)
-                            : .easeOut(duration: 0.2).delay(0.15),
-                        value: state.isRecording
-                    )
-                recordingContent
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
-                    .opacity(state.isRecording ? 1 : 0)
-                    .scaleEffect(state.isRecording ? 1 : 0.9)
-                    .allowsHitTesting(state.isRecording)
-                    .accessibilityHidden(!state.isRecording)
-                    .animation(
-                        state.isRecording
-                            ? .easeOut(duration: 0.2).delay(0.15)
-                            : .easeOut(duration: 0.15),
-                        value: state.isRecording
-                    )
+            // Only the visible half is in the tree, so the bar is as tall as what it shows (the overlay inset reads that),
+            // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
+            ZStack(alignment: .bottom) {
+                if state.isRecording {
+                    recordingPanel.transition(swap)
+                } else {
+                    IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
+                        .transition(swap)
+                }
             }
+            .animation(.easeOut(duration: 0.2), value: state.isRecording)
             .padding(.bottom, 28)
             .onAppear { pulse = true }
         }
+    }
+
+    private var swap: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
+    }
+
+    private var recordingPanel: some View {
+        recordingContent
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
     }
 
     private func start() {
