@@ -39,6 +39,7 @@ final class SessionStoreTests: XCTestCase {
         try store.setMarkedCorrect(sessionID: id, flat: 12, false, accuracy: 0.8)
         s = try XCTUnwrap(store.session(id: id))
         XCTAssertFalse(s.words.first { $0.flat == 12 }!.markedCorrect)
+        XCTAssertEqual(s.accuracy, 0.8)
     }
 
     func testDeleteCascades() throws {
@@ -74,6 +75,7 @@ final class SessionStoreTests: XCTestCase {
         let store = try SessionStore(path: ":memory:")
         let id = try store.save(sample())
         XCTAssertThrowsError(try store.setMarkedCorrect(sessionID: id, flat: 999, true, accuracy: 1))
+        XCTAssertThrowsError(try store.setMarkedCorrect(sessionID: id, flat: 10, true, accuracy: 1)) // a correct word cannot be marked
         XCTAssertThrowsError(try store.setMarkedCorrect(sessionID: id + 1, flat: 12, true, accuracy: 1))
         XCTAssertEqual(try store.session(id: id)?.accuracy, 0.8)
     }
@@ -126,27 +128,33 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertThrowsError(try SessionStore(path: path))
     }
 
-    func testReadErrorMidScanThrows() throws {
+    func testStepErrorThrows() throws {
         let path = tempPath()
         defer { try? FileManager.default.removeItem(atPath: path) }
-        var store: SessionStore? = try SessionStore(path: path)
-        for i in 0..<200 { try store?.save(sample(date: Double(i))) }
-        store = nil
-        // wreck the later pages, keep page 1 (header + schema) readable
-        let h = try FileHandle(forUpdating: URL(fileURLWithPath: path))
-        h.seek(toFileOffset: 8192)
-        h.write(Data(repeating: 0xFF, count: 16384))
-        try h.close()
-        let reopened = try SessionStore(path: path)
-        XCTAssertThrowsError(try reopened.sessions())
+        let store = try SessionStore(path: path)
+        let id = try store.save(sample())
+        // a view that prepares fine but raises integer overflow when a row is evaluated
+        var raw: OpaquePointer?
+        sqlite3_open(path, &raw)
+        sqlite3_exec(raw, "DROP TABLE mistakes; CREATE VIEW mistakes AS SELECT abs(-9223372036854775807 - 1) AS id, 1 AS session_id, 1 AS flat, 'x' AS expected, NULL AS heard, 'wrong' AS type", nil, nil, nil)
+        sqlite3_close(raw)
+        XCTAssertThrowsError(try store.session(id: id))
+    }
+
+    func testFileIsOwnerOnly() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        _ = try SessionStore(path: path)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int, 0o600)
     }
 
     func testDefaultPath() throws {
-        let path = try SessionStore.defaultPath()
+        let base = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let path = try SessionStore.defaultPath(base: base)
         XCTAssertEqual(URL(fileURLWithPath: path).lastPathComponent, "history.sqlite")
-        var isDir: ObjCBool = false
         let dir = (path as NSString).deletingLastPathComponent
-        XCTAssertTrue(FileManager.default.fileExists(atPath: dir, isDirectory: &isDir) && isDir.boolValue)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: dir)[.posixPermissions] as? Int, 0o700)
     }
 }

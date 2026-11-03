@@ -51,14 +51,17 @@ nonisolated final class SessionStore {
     init(path: String? = nil) throws {
         let p = try path ?? Self.defaultPath()
         guard sqlite3_open(p, &db) == SQLITE_OK else { throw SessionStoreError(message: "open \(p)") }
+        sqlite3_busy_timeout(db, 5000)
         try exec("PRAGMA foreign_keys = ON")
         try migrate()
+        if p != ":memory:" { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p) }
     }
 
     deinit { sqlite3_close(db) }
 
-    static func defaultPath() throws -> String {
-        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    /// `base` replaces Application Support (tests).
+    static func defaultPath(base: URL? = nil) throws -> String {
+        let base = try base ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let dir = base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Furqan", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) // dir may predate this build
@@ -114,13 +117,12 @@ nonisolated final class SessionStore {
     }
 
     /// Flags a word's red mark as marked-correct (#66), or clears it (undo), and stores the new `accuracy`, which the caller recomputes.
-    /// The mistakes rows are not touched.
-    /// Throws if the session or word does not exist.
+    /// The mistakes rows are not touched. Only words that ended as mistakes (red) can be marked; anything else throws.
     func setMarkedCorrect(sessionID: Int64, flat: Int, _ marked: Bool, accuracy: Double) throws {
         try exec("BEGIN")
         do {
-            try run("UPDATE word_results SET marked_correct = ? WHERE session_id = ? AND flat = ?", [.i(marked ? 1 : 0), .i64(sessionID), .i(flat)])
-            guard sqlite3_changes(db) == 1 else { throw SessionStoreError(message: "no word \(flat) in session \(sessionID)") }
+            try run("UPDATE word_results SET marked_correct = ? WHERE session_id = ? AND flat = ? AND outcome = 1", [.i(marked ? 1 : 0), .i64(sessionID), .i(flat)])
+            guard sqlite3_changes(db) == 1 else { throw SessionStoreError(message: "no mistake word \(flat) in session \(sessionID)") }
             try run("UPDATE sessions SET accuracy = ? WHERE id = ?", [.d(accuracy), .i64(sessionID)])
             try exec("COMMIT")
         } catch {
