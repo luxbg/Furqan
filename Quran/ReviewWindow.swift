@@ -34,14 +34,16 @@ private final class ReviewScreen {
     }
 
     private func fit() {
-        guard !fitting, attempts < 20 else { return }  // setFrame posts the notifications that call this again
+        guard !fitting else { return }  // setFrame posts the notifications that call this again
         fitting = true; defer { fitting = false }
         if screen.frame.contains(window.frame) { window.alphaValue = 1; return }
         attempts += 1
+        guard attempts <= 200 else { return }  // SwiftUI keeps fighting: stay invisible rather than show on the primary display
         window.alphaValue = 0
         let v = screen.visibleFrame
         let size = NSSize(width: min(1512, v.width - 24), height: min(912, v.height - 24))
         window.setFrame(NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2, width: size.width, height: size.height), display: false)
+        if screen.frame.contains(window.frame) { window.alphaValue = 1 }  // setFrame's own notifications were skipped above
     }
 }
 
