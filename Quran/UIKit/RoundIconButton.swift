@@ -10,7 +10,7 @@ struct RoundIconButton: View {
         var size: CGFloat { self == .primary ? 68 : self == .secondary ? 52 : 44 }
     }
 
-    let systemImage: String
+    var systemImage: String? = nil
     let label: LocalizedStringKey
     var style: Style = .secondary
     var isOn: Bool? = nil
@@ -18,6 +18,8 @@ struct RoundIconButton: View {
     var help: LocalizedStringKey? = nil
     /// A spinner in place of the icon, and no clicks: the action is under way.
     var isBusy = false
+    /// Drawn instead of `systemImage` when the SF Symbol cannot do what the design needs.
+    var glyph: AnyView? = nil
     let action: () -> Void
 
     @State private var hovering = false
@@ -42,7 +44,9 @@ struct RoundIconButton: View {
     @ViewBuilder private var icon: some View {
         if isBusy {
             ProgressView().controlSize(.small).tint(style == .primary ? Theme.background : Theme.icon)
-        } else {
+        } else if let glyph {
+            glyph
+        } else if let systemImage {
             Image(systemName: systemImage)
                 .font(.system(size: style == .primary ? 24 : 19, weight: style == .primary ? .semibold : .regular))
                 .foregroundStyle(style == .primary ? Theme.background : Theme.icon)
