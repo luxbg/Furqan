@@ -6,17 +6,20 @@ struct QuranApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-            if UserDefaults.standard.bool(forKey: "kitGallery") {
-                KitGallery()
-            } else {
+            Group {
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "kitGallery") {
+                    KitGallery()
+                } else {
+                    ContentView()
+                        .frame(minWidth: 420, idealWidth: 1512, minHeight: 760, idealHeight: 912)
+                }
+                #else
                 ContentView()
                     .frame(minWidth: 420, idealWidth: 1512, minHeight: 760, idealHeight: 912)
+                #endif
             }
-            #else
-            ContentView()
-                .frame(minWidth: 420, idealWidth: 1512, minHeight: 760, idealHeight: 912)
-            #endif
+            .appLanguage()
         }
         .windowResizability(.contentSize)
     }

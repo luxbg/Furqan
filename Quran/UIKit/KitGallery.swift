@@ -5,57 +5,42 @@ import SwiftUI
 struct KitGallery: View {
     var body: some View {
         HStack(spacing: 0) {
-            pane(title: "English", rtl: false, strings: .en)
+            pane(title: "English", rtl: false)
             Rectangle().fill(Theme.raised).frame(width: 1)
-            pane(title: "العربية", rtl: true, strings: .ar)
+            pane(title: "العربية", rtl: true)
         }
         .background(Theme.background)
         .frame(minWidth: 860, minHeight: 600)
     }
 
-    private struct Strings {
-        var history, mic, settings, eye, done, gentle, standard, strict, strictness, strictnessHelp, hint, hintSub, test, testSub: String
-        static let en = Strings(history: "History", mic: "Start reciting", settings: "Settings", eye: "Show whole page", done: "Done",
-                                gentle: "Gentle", standard: "Standard", strict: "Strict", strictness: "How strict should the checker be?",
-                                strictnessHelp: "Wrong or missing words count. Pauses and restarts are forgiven.",
-                                hint: "Start with the page hidden ahead", hintSub: "The eye in the bar shows the whole page",
-                                test: "Keep recordings of my sessions", testSub: "Stored only on this Mac. Never uploaded")
-        static let ar = Strings(history: "السجل", mic: "ابدأ التلاوة", settings: "الإعدادات", eye: "إظهار الصفحة كاملة", done: "تم",
-                                gentle: "ليّن", standard: "عادي", strict: "صارم", strictness: "ما مدى صرامة المدقق؟",
-                                strictnessHelp: "تُحتسب الكلمات الخاطئة أو الناقصة. يُتجاوز عن التوقف والإعادة.",
-                                hint: "ابدأ بإخفاء ما بعد الكلمة الحالية", hintSub: "العين في الشريط تُظهر الصفحة كاملة",
-                                test: "احتفظ بتسجيلات جلساتي", testSub: "تُخزَّن على هذا الجهاز فقط ولا تُرفع")
-    }
-
-    private func pane(title: String, rtl: Bool, strings s: Strings) -> some View {
-        Pane(title: title, strings: s)
-            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
-            .environment(\.locale, Locale(identifier: rtl ? "ar" : "en"))
+    private func pane(title: String, rtl: Bool) -> some View {
+        let language: AppLanguage = rtl ? .arabic : .english
+        return Pane(title: title)
+            .environment(\.layoutDirection, language.layoutDirection)
+            .environment(\.locale, language.locale)
     }
 
     private struct Pane: View {
         let title: String
-        let strings: Strings
         @State private var mode = 1
         @State private var keepHidden = true
         @State private var recordings = false
         @State private var strictness = 1
 
         var body: some View {
-            let s = strings
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     Text(title).font(.system(size: 26, weight: .semibold)).foregroundStyle(Theme.text)
 
-                    section("Round icon button") {
+                    section("Round icon button" as LocalizedStringKey) {
                         HStack(spacing: 14) {
-                            RoundIconButton(systemImage: "clock.arrow.circlepath", label: LocalizedStringKey(s.history)) {}
-                            RoundIconButton(systemImage: "mic", label: LocalizedStringKey(s.mic), style: .primary) {}
-                            RoundIconButton(systemImage: "gearshape", label: LocalizedStringKey(s.settings)) {}
+                            RoundIconButton(systemImage: "clock.arrow.circlepath", label: "History") {}
+                            RoundIconButton(systemImage: "mic", label: "Start reciting", style: .primary) {}
+                            RoundIconButton(systemImage: "gearshape", label: "Settings") {}
                             Spacer().frame(width: 4)
                             HStack(spacing: 10) {
                                 Text("96%").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
-                                RoundIconButton(systemImage: "eye.slash", label: LocalizedStringKey(s.eye), style: .plain) {}
+                                RoundIconButton(systemImage: "eye.slash", label: "Show whole page", style: .plain) {}
                             }
                             .padding(.leading, 18).padding(.trailing, 6).frame(height: 64)
                             .background(Capsule().fill(Theme.surface))
@@ -63,34 +48,34 @@ struct KitGallery: View {
                         }
                     }
 
-                    section("Segmented control") {
-                        KitSegmentedControl(options: [(0, LocalizedStringKey(s.gentle)), (1, LocalizedStringKey(s.standard)), (2, LocalizedStringKey(s.strict))],
+                    section("Segmented control" as LocalizedStringKey) {
+                        KitSegmentedControl(options: [(0, "Gentle"), (1, "Standard"), (2, "Strict")],
                                             selection: $mode)
                             .frame(maxWidth: 360)
                     }
 
-                    section("Switch") {
+                    section("Switch" as LocalizedStringKey) {
                         KitCard {
                             VStack(spacing: 0) {
-                                KitRow(title: LocalizedStringKey(s.hint), subtitle: LocalizedStringKey(s.hintSub)) {
-                                    Toggle(s.hint, isOn: $keepHidden).toggleStyle(KitSwitchStyle())
+                                KitRow(title: "Start with the page hidden ahead", subtitle: "The eye in the bar shows the whole page") {
+                                    Toggle("Start with the page hidden ahead", isOn: $keepHidden).toggleStyle(KitSwitchStyle())
                                 }
                                 KitDivider()
-                                KitRow(title: LocalizedStringKey(s.test), subtitle: LocalizedStringKey(s.testSub)) {
-                                    Toggle(s.test, isOn: $recordings).toggleStyle(KitSwitchStyle())
+                                KitRow(title: "Keep recordings of my sessions", subtitle: "Stored only on this Mac. Never uploaded") {
+                                    Toggle("Keep recordings of my sessions", isOn: $recordings).toggleStyle(KitSwitchStyle())
                                 }
                             }
                         }
                     }
 
-                    section("Card") {
+                    section("Card" as LocalizedStringKey) {
                         HStack(spacing: 12) {
-                            ForEach([(0, s.gentle), (1, s.standard), (2, s.strict)], id: \.0) { id, name in
+                            ForEach([(0, "Gentle" as LocalizedStringKey), (1, "Standard"), (2, "Strict")], id: \.0) { id, name in
                                 Button { strictness = id } label: {
                                     KitCard(selected: strictness == id) {
                                         VStack(alignment: .leading, spacing: 6) {
                                             Text(name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
-                                            Text(s.strictnessHelp).font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
+                                            Text("Wrong or missing words count. Pauses and restarts are forgiven.").font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
                                                 .fixedSize(horizontal: false, vertical: true)
                                         }
                                         .padding(16)
@@ -107,7 +92,7 @@ struct KitGallery: View {
             }
         }
 
-        private func section<C: View>(_ name: String, @ViewBuilder _ content: () -> C) -> some View {
+        private func section<C: View>(_ name: LocalizedStringKey, @ViewBuilder _ content: () -> C) -> some View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(name).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                 content()

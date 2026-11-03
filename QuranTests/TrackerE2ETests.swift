@@ -60,12 +60,14 @@ final class TrackerE2ETests: XCTestCase {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         let s = try XCTUnwrap(bar.tracking)
-        print("[e2e] session: \(s.phase) cursor \(s.committed.cursor) stats \(bar.stats) transcript \(bar.liveTranscript)")
+        print("[e2e] session: \(s.phase) cursor \(s.committed.cursor) stats \(String(describing: bar.stats)) transcript \(bar.liveTranscript)")
         XCTAssertEqual(s.phase, .finished)
         XCTAssertEqual(s.bound, flat(32, 2))
         XCTAssertEqual(s.committed.revealed, Set(flat(32, 2)..<flat(32, 5)))
         XCTAssertEqual(s.mistakeCount, 0)
-        XCTAssertEqual(bar.stats, "100% \u{00B7} 0 mistakes")
+        let stats = try XCTUnwrap(bar.stats)
+        XCTAssertEqual(stats.percent, 100)
+        XCTAssertEqual(stats.mistakes, 0)
         XCTAssertGreaterThan(cursors.count, 5, "published as it went")
 
         // Starting again on the same bar and model: locating, not the old result.

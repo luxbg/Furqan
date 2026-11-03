@@ -150,21 +150,12 @@ struct ContentView: View {
                 preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .background(pageBackground)
-        // Quran pages read right-to-left whatever the app language; the page layout below is spelled out explicitly.
-        .environment(\.layoutDirection, .leftToRight)
-        .accessibilityHidden(overlayRouter.isOpen)
-        .overlay {
+        .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen) {
             if let overlay = overlayRouter.current {
                 OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: showsBar ? barHeight : 0, keyboardFocus: $overlayFocused)
                     .transition(.opacity)
             }
-        }
-        .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
-        // Above the overlay: a running session can always be stopped, wherever the user is.
-        .overlay(alignment: .bottom) {
+        } bar: {
             RecitationControlBar(state: recitationBar) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
                 // instead of the mic (dev/testing).
@@ -188,10 +179,12 @@ struct ContentView: View {
             // Measures the bar as drawn, including its own 28 pt bottom padding; the overlay adds no outer padding.
             .background(GeometryReader { Color.clear.preference(key: BarHeightKey.self, value: $0.size.height) })
             .opacity(showsBar ? 1 : 0)
+            .disabled(!showsBar)
             .allowsHitTesting(showsBar)
             .accessibilityHidden(!showsBar)
             .animation(.easeOut(duration: 0.15), value: showsBar)
         }
+        .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
         .onPreferenceChange(BarHeightKey.self) { barHeight = $0 }
         .onAppear {
             if eventMonitors.isEmpty {
