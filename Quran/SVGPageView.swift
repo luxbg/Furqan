@@ -63,6 +63,20 @@ struct MushafPageView: NSViewRepresentable {
         return #"<span class="opener-text">\#(number)</span>"#
     }
 
+    /// Frame and hizb-marker art shared by every page (scripts/page_frame/build.py writes it), read once.
+    private static let frameArt: String = {
+        let url = Bundle.main.url(forResource: "PageFrameArt", withExtension: "svg")
+            ?? Bundle.main.url(forResource: "PageFrameArt", withExtension: "svg", subdirectory: "Resources")
+        return url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    }()
+
+    /// The frame's outer rectangle in page units: odd pages sit left of even ones.
+    private enum FrameLayout {
+        static let y = 48.3
+        static let xOdd = 21.5, xEven = 68.0
+        static let bleed = 3.0   // the lotus crowns poke out past the nominal edge
+    }
+
     private func loadFreshPage(into webView: WKWebView, context: Context) {
         guard let svgMarkup = try? String(contentsOf: svgURL, encoding: .utf8) else { return }
         let inlinedSVG = svgMarkup.replacingOccurrences(
@@ -70,6 +84,12 @@ struct MushafPageView: NSViewRepresentable {
             with: "",
             options: .regularExpression
         )
+        let page = Int(svgURL.lastPathComponent.prefix(3)) ?? 0
+        let hasFrame = !isOpenerPage && !Self.frameArt.isEmpty
+        let frameX = page % 2 == 1 ? FrameLayout.xOdd : FrameLayout.xEven
+        let frameArtMarkup = hasFrame ? Self.frameArt : ""
+        let frameUse = hasFrame ? ##"<use id="pf-frame-use" href="#pf-frame"/>"## : ""
+        let hizbUse = hasFrame ? ##"<use id="pf-hizb-use" href="#pf-hizb-art"/>"## : ""
         let html = """
         <!doctype html>
         <html><head><meta charset="utf-8">
@@ -90,7 +110,7 @@ struct MushafPageView: NSViewRepresentable {
         .header-row:has(.opener-text) svg, .footer-row:has(.opener-text) svg { display: none; }
         .footer-row:has(.opener-text) { justify-content: \(svgURL.lastPathComponent.hasPrefix("001") ? "flex-end" : "flex-start"); }
         </style></head><body>
-        <div class="source">\(inlinedSVG)</div>
+        <div class="source">\(inlinedSVG)\(frameArtMarkup)</div>
         <div class="page">
             <div class="header-row">
                 <svg class="crop" id="crop-surahNameHeader"><use href="#md-non-quranic-header-surah-name"/></svg>
@@ -98,8 +118,8 @@ struct MushafPageView: NSViewRepresentable {
                 \(openerHeaderHTML)
             </div>
             <div class="content-row">
-                <svg class="crop" id="crop-content" preserveAspectRatio="\(isOpenerPage ? textAlign.rawValue.replacingOccurrences(of: "YMid", with: "YMin") : textAlign.rawValue) meet"><use href="#md-page-inner"/></svg>
-                <svg class="crop" id="crop-hizbMarker"><use href="#md-non-quranic-margin-juz-hisb"/></svg>
+                <svg class="crop" id="crop-content" preserveAspectRatio="\(isOpenerPage ? textAlign.rawValue.replacingOccurrences(of: "YMid", with: "YMin") : textAlign.rawValue) meet">\(frameUse)<use href="#md-page-inner"/></svg>
+                <svg class="crop" id="crop-hizbMarker">\(hizbUse)<use href="#md-non-quranic-margin-juz-hisb"/></svg>
             </div>
             <div class="footer-row">
                 <svg class="crop" id="crop-pageNumberFooter"><use href="#md-non-quranic-page-number"/></svg>
@@ -126,7 +146,7 @@ struct MushafPageView: NSViewRepresentable {
         // whichever line it falls on. Sized and placed from the content's
         // rendered box so it shrinks into the available margin (and hides
         // when there is none) instead of overlapping the text.
-        var __hizb = null, __page = null;
+        var __hizb = null, __page = null, __frame = null;
         function __layoutHizb() {
             if (!__page) return;
             var row = document.querySelector('.content-row');
@@ -154,17 +174,31 @@ struct MushafPageView: NSViewRepresentable {
             var offY = (H - cb.height * scale) / 2;
             var textLeft = offX + (__page.textX - cb.x) * scale;
             var textRight = textLeft + __page.textWidth * scale;
-                        var hrow = document.querySelector('.header-row'), frow = document.querySelector('.footer-row');
-            hrow.style.paddingLeft = frow.style.paddingLeft = (baseX + textLeft) + 'px';
-            hrow.style.paddingRight = frow.style.paddingRight = (fullW - baseX - textRight) + 'px';
+            // With the frame, the headers hug its outer edges and the marker sits in the margin outside it.
+            var edgeL = textLeft, edgeR = textRight;
+            if (__frame) { edgeL = offX + (__frame.x - cb.x) * scale; edgeR = edgeL + __frame.w * scale; }
+            var hrow = document.querySelector('.header-row'), frow = document.querySelector('.footer-row');
+            hrow.style.paddingLeft = (baseX + edgeL) + 'px';
+            hrow.style.paddingRight = (fullW - baseX - edgeR) + 'px';
+            if (__frame) hrow.style.justifyContent = 'space-between';
+            frow.style.paddingLeft = (baseX + textLeft) + 'px';
+            frow.style.paddingRight = (fullW - baseX - textRight) + 'px';
             if (!__hizb) return;
-            var margin = __hizb.onLeft ? textLeft : W - textRight;
-            var size = Math.min(70, margin - 4);
-            var host = __hizb.host;
+            var margin = __hizb.onLeft ? edgeL : W - edgeR;
+            var host = __hizb.host, yPx = offY + (__hizb.y - cb.y) * scale, bx = __hizb.box;
+            // bx: the marker art's box around the centre of its text, in page units; drawn at page scale if it fits
+            var size = bx ? bx[2] * Math.min(scale, (margin - 4) / bx[2]) : Math.min(70, margin - 4);
             if (size < 16) { host.style.visibility = 'hidden'; return; }
-            host.style.width = size + 'px';
-            host.style.height = size + 'px';
-            host.style.top = (offY + (__hizb.y - cb.y) * scale - size / 2) + 'px';
+            if (bx) {
+                var k = size / bx[2];
+                host.style.width = size + 'px';
+                host.style.height = (bx[3] * k) + 'px';
+                host.style.top = (yPx + bx[1] * k) + 'px';
+            } else {
+                host.style.width = size + 'px';
+                host.style.height = size + 'px';
+                host.style.top = (yPx - size / 2) + 'px';
+            }
             host.style.left = __hizb.onLeft ? '2px' : '';
             host.style.right = __hizb.onLeft ? '' : '2px';
             host.style.visibility = 'visible';
@@ -173,6 +207,16 @@ struct MushafPageView: NSViewRepresentable {
 
         (function() {
             __spaceLines();
+            if (\(hasFrame)) {
+                // The frame grows with the line spacing so it still wraps the last line.
+                var art = document.getElementById('pf-frame');
+                var sz = art.getAttribute('data-size').split(' ').map(Number);
+                var shift = __lineShifts.length ? __lineShifts[__lineShifts.length - 1].shift : 0;
+                var fh = sz[1] + shift;
+                document.getElementById('pf-frame-use').setAttribute('transform',
+                    'translate(\(frameX) \(FrameLayout.y)) scale(1 ' + (fh / sz[1]) + ')');
+                __frame = { x: \(frameX), y: \(FrameLayout.y), w: sz[0], h: fh };
+            }
             if (\(isOpenerPage)) {
                 // Open the gap between the surah-name frame and the first
                 // line of text, matching the reference app's spacing.
@@ -225,6 +269,14 @@ struct MushafPageView: NSViewRepresentable {
                 var padFraction = (\(isOpenerPage) && entry[1] === 'crop-content') ? \(OpenerLayout.contentPadFraction) : 0.015;
                 var pad = Math.max(box.width, box.height) * padFraction;
                 var viewBox = [box.x - pad, box.y - pad, box.width + pad * 2, box.height + pad * 2];
+                if (entry[1] === 'crop-content' && __frame) {
+                    // Crop to the frame (plus its crowns), not just the text.
+                    var bl = \(FrameLayout.bleed);
+                    var fx0 = Math.min(box.x, __frame.x - bl), fy0 = Math.min(box.y, __frame.y - bl);
+                    var fx1 = Math.max(box.x + box.width, __frame.x + __frame.w + bl);
+                    var fy1 = Math.max(box.y + box.height, __frame.y + __frame.h + bl);
+                    viewBox = [fx0, fy0, fx1 - fx0, fy1 - fy0];
+                }
                 host.setAttribute('viewBox', viewBox.join(' '));
                 host.style.visibility = 'visible';
                 if (entry[1] === 'crop-content') {
@@ -241,10 +293,19 @@ struct MushafPageView: NSViewRepresentable {
             if (hizbTarget && hizbHost && contentBox) {
                 var hbox = hizbTarget.getBBox();
                 var hpad = Math.max(hbox.width, hbox.height) * 0.1;
-                hizbHost.setAttribute('viewBox', [
-                    hbox.x - hpad, hbox.y - hpad,
-                    hbox.width + hpad * 2, hbox.height + hpad * 2
-                ].join(' '));
+                var hizbArt = document.getElementById('pf-hizb-art');
+                var artBox = hizbArt ? hizbArt.getAttribute('data-box').split(' ').map(Number) : null;
+                if (artBox) {
+                    // Frame art for the marker, centred on its text.
+                    var hcx = hbox.x + hbox.width / 2, hcy = hbox.y + hbox.height / 2;
+                    document.getElementById('pf-hizb-use').setAttribute('transform', 'translate(' + hcx + ' ' + hcy + ')');
+                    hizbHost.setAttribute('viewBox', [hcx + artBox[0], hcy + artBox[1], artBox[2], artBox[3]].join(' '));
+                } else {
+                    hizbHost.setAttribute('viewBox', [
+                        hbox.x - hpad, hbox.y - hpad,
+                        hbox.width + hpad * 2, hbox.height + hpad * 2
+                    ].join(' '));
+                }
                 var hy = hbox.y + hbox.height / 2;
                 // Follow the shifted line the marker sits beside.
                 var best = null;
@@ -254,7 +315,7 @@ struct MushafPageView: NSViewRepresentable {
                 if (best) hy += best.shift;
                 var pageWidth = document.querySelector('.source svg').viewBox.baseVal.width;
                 __hizb = {
-                    host: hizbHost, y: hy,
+                    host: hizbHost, y: hy, box: artBox,
                     onLeft: hbox.x + hbox.width / 2 < pageWidth / 2
                 };
             }
