@@ -15,9 +15,11 @@ nonisolated final class CausalWhisperModel {
     let eot: Int32
     let prefix: [Int32]
     let lock = NSLock()
+    private let warmLock = NSLock()
+    private var warmWork: DispatchWorkItem?
 
     init() {
-        guard let modelPath = Bundle.main.path(forResource: "ggml-quran-ep2-q5_1", ofType: "bin"),
+        guard let modelPath = Bundle.main.path(forResource: "ggml-quran-ep3-q5_1", ofType: "bin"),
               let melURL = Bundle.main.url(forResource: "mel_filters_128", withExtension: "f32"),
               let melData = try? Data(contentsOf: melURL)
         else { fatalError("streaming ASR model missing from bundle") }
@@ -36,6 +38,21 @@ nonisolated final class CausalWhisperModel {
                   whisper_token_transcribe(ctx), whisper_token_not(ctx)]
         // Metal pipelines compile on first use: pay it at load, not on the first live chunk.
         _ = Tier0ASR(model: self, shadowModel: self).push([Float](repeating: 0, count: 16_000))  // no shadow before 15 s
+    }
+
+    /// The GPU drops its clocks between 300 ms chunks and a cold encoder call costs ~10 ms more: a short matmul burst
+    /// 120 ms after each chunk keeps them up for the next one.
+    func keepWarm() {
+        let item = DispatchWorkItem { [self] in
+            lock.lock()
+            defer { lock.unlock() }
+            _ = whisper_gpu_warm(context, 4)
+        }
+        warmLock.lock()
+        warmWork?.cancel()
+        warmWork = item
+        warmLock.unlock()
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.12, execute: item)
     }
 
     deinit { whisper_free(context) }
