@@ -6,10 +6,11 @@ final class AppSettingsTests: XCTestCase {
     private let suiteName = "AppSettingsTests"
 
     override func setUp() {
+        super.setUp()
         suite = UserDefaults(suiteName: suiteName)
         suite.removePersistentDomain(forName: suiteName)
     }
-    override func tearDown() { suite.removePersistentDomain(forName: suiteName) }
+    override func tearDown() { suite.removePersistentDomain(forName: suiteName); super.tearDown() }
 
     func testDefaults() {
         let s = AppSettings(defaults: suite)
@@ -57,5 +58,41 @@ final class AppSettingsTests: XCTestCase {
         let s = AppSettings(defaults: suite)
         XCTAssertEqual(s.strictness, .standard)
         XCTAssertEqual(s.brightness, 1)
+    }
+
+    func testClampOnSet() {
+        let s = AppSettings(defaults: suite)
+        s.brightness = 5
+        s.hintDelaySeconds = 0
+        s.keepHistoryDays = 1_000_000
+        s.deleteRecordingsAfterDays = -3
+        XCTAssertEqual(s.brightness, 1)
+        XCTAssertEqual(s.hintDelaySeconds, 1)
+        XCTAssertEqual(s.keepHistoryDays, 3650)
+        XCTAssertNil(s.deleteRecordingsAfterDays)
+        let r = AppSettings(defaults: suite)
+        XCTAssertEqual(r.brightness, 1)
+        XCTAssertEqual(r.hintDelaySeconds, 1)
+        XCTAssertEqual(r.keepHistoryDays, 3650)
+        XCTAssertNil(r.deleteRecordingsAfterDays)
+    }
+
+    func testRemainingRoundTrip() {
+        let s = AppSettings(defaults: suite)
+        s.pageLayout = .facing
+        s.followCursor = false
+        s.brightness = 0.4
+        s.mistakeFeedback = .none
+        s.hintAfterPause = false
+        s.theme = .dark
+        s.keepRecordings = false
+        let r = AppSettings(defaults: suite)
+        XCTAssertEqual(r.pageLayout, .facing)
+        XCTAssertFalse(r.followCursor)
+        XCTAssertEqual(r.brightness, 0.4)
+        XCTAssertEqual(r.mistakeFeedback, MistakeFeedback.none)
+        XCTAssertFalse(r.hintAfterPause)
+        XCTAssertEqual(r.theme, .dark)
+        XCTAssertFalse(r.keepRecordings)
     }
 }
