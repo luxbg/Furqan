@@ -95,4 +95,23 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(r.theme, .dark)
         XCTAssertFalse(r.keepRecordings)
     }
+
+    func testLowerAndUpperBoundsOnSet() {
+        let s = AppSettings(defaults: suite)
+        s.brightness = -2
+        s.hintDelaySeconds = 99
+        XCTAssertEqual(s.brightness, 0)
+        XCTAssertEqual(s.hintDelaySeconds, 10)
+        let r = AppSettings(defaults: suite)
+        XCTAssertEqual(r.brightness, 0)
+        XCTAssertEqual(r.hintDelaySeconds, 10)
+    }
+
+    func testStoredRetentionClampedOnLoad() {
+        suite.set(1_000_000, forKey: "keepHistoryDays")
+        suite.set(-5, forKey: "deleteRecordingsAfterDays")
+        let s = AppSettings(defaults: suite)
+        XCTAssertEqual(s.keepHistoryDays, 3650)
+        XCTAssertNil(s.deleteRecordingsAfterDays)
+    }
 }
