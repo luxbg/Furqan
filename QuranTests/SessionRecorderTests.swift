@@ -241,10 +241,8 @@ final class SessionRecorderTests: XCTestCase {
     func testSweepWithRecordingsOffDoesNotCreateFolder() throws {
         let fresh = FileManager.default.temporaryDirectory.appendingPathComponent("rec-fresh-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: fresh) }
-        var opened = false
-        let off = try RecordingStore.sweepNow(keep: false, retentionDays: 30, base: fresh) { opened = true; return try SessionStore(path: ":memory:") }
+        let off = try RecordingStore.sweepNow(keep: false, retentionDays: 30, base: fresh) { try SessionStore(path: ":memory:") }
         XCTAssertTrue(off.isEmpty)
-        XCTAssertFalse(opened)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fresh.path))
         XCTAssertNil(try RecordingStore.existingFolder(base: fresh))
         // off but folder exists (earlier recordings): still swept
@@ -258,6 +256,40 @@ final class SessionRecorderTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: on) }
         _ = try RecordingStore.sweepNow(keep: true, retentionDays: 30, base: on) { try SessionStore(path: ":memory:") }
         XCTAssertNotNil(try RecordingStore.existingFolder(base: on))
+    }
+
+    func testRecordingsOffNoFolderStillReconcilesRows() throws {
+        let fresh = FileManager.default.temporaryDirectory.appendingPathComponent("rec-none-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: fresh) }
+        let store = try SessionStore(path: ":memory:")
+        let id = try store.save(SessionRecord(date: Date(), firstFlat: 0, lastFlat: 0, firstPage: 1, lastPage: 1, accuracy: 1, durationSeconds: 1, audioPath: "gone.m4a"))
+        XCTAssertTrue(try RecordingStore.sweepNow(keep: false, retentionDays: 30, base: fresh) { store }.isEmpty)
+        XCTAssertNil(try store.session(id: id)?.audioPath)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fresh.path))
+    }
+
+    func testUnlinkedRecordingSurvivesGraceThenIsSwept() throws {
+        // Until onRecording is wired (#29, #32) nothing links a recording to a row, so it is swept after the grace.
+        XCTAssertEqual(RecordingStore.orphanGrace, 86_400)
+        try touch("unlinked.m4a", daysOld: 0.9)
+        var r = try RecordingStore.sweep(in: folder, referenced: [], retentionDays: nil)
+        XCTAssertTrue(r.removed.isEmpty)
+        r = try RecordingStore.sweep(in: folder, referenced: [], retentionDays: nil, now: Date().addingTimeInterval(3 * 3_600))
+        XCTAssertEqual(r.removed, ["unlinked.m4a"])
+    }
+
+    func testWaitUntilFinishedTimesOutLeavingPartialForSweep() async throws {
+        let rec = await SessionRecording(folder: { self.folder })
+        rec.append(tone(seconds: 1), start: 0)
+        XCTAssertFalse(rec.waitUntilFinished(timeout: 0.05)) // quit before finalising
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertEqual(left.count, 1)
+        XCTAssertTrue(left[0].hasSuffix(RecordingStore.partialSuffix))
+        let swept = try RecordingStore.sweep(in: folder, referenced: [], retentionDays: nil, partialGrace: -1)
+        XCTAssertEqual(swept.removed, left)
+        await rec.finishAndReport(to: nil)
+        XCTAssertTrue(rec.waitUntilFinished(timeout: 1))
+        XCTAssertTrue(rec.waitUntilFinished(timeout: 1)) // stays finished
     }
 
     func testFinishAndReportDeliversResult() async throws {

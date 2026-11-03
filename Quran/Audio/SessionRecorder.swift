@@ -9,10 +9,14 @@ nonisolated enum RecordingStore {
     /// A crash leaves the partial name, which is unplayable (no moov atom) and removed by `sweep`.
     static let partialSuffix = ".partial.m4a"
 
+    /// A recording no session row references is deleted once it is older than this. The caller that saves the row
+    /// (#29, #32) has this long to link it; until `onRecording` is wired, every recording is swept after it.
+    static let orphanGrace: TimeInterval = 86_400
+
     /// True when running inside a test bundle (XCTest loaded).
     static var underTest: Bool { NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
 
-    private static func path(base: URL?) throws -> URL {
+    static func path(base: URL?) throws -> URL {
         // `base` replaces Application Support (tests). Without it the real folder is used, which tests must never touch.
         if base == nil, underTest { throw RecordingError(message: "the real recordings folder is off limits under test") }
         let base = try base ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -69,7 +73,7 @@ nonisolated enum RecordingStore {
     /// `retentionDays` (nil = keep), and orphans no session row references once they are older than `grace` (the
     /// caller may not have saved the row yet). Continues past a failing file. Returns what it removed so the caller
     /// can clear the matching `audio_path` rows (`SessionStore.clearAudioPath`).
-    static func sweep(in folder: URL, referenced: Set<String>, retentionDays: Int?, grace: TimeInterval = 86_400,
+    static func sweep(in folder: URL, referenced: Set<String>, retentionDays: Int?, grace: TimeInterval = orphanGrace,
                       partialGrace: TimeInterval = 3_600, now: Date = Date()) throws -> SweepResult {
         if let d = retentionDays { guard d > 0 else { throw RecordingError(message: "days \(d) must be > 0") } }
         var result = SweepResult()
@@ -94,25 +98,33 @@ nonisolated enum RecordingStore {
     /// The folder a session records into: nil when "keep recordings" is off, else the real folder.
     static func defaultFolder(keep: Bool) throws -> URL? { keep ? try folder() : nil }
 
-    /// `sweep`, then clears `audio_path` of every row whose file is missing: files just removed, and rows left dangling
-    /// by an earlier failed clear, so a failure here is retried by the next sweep. Continues past failures and returns
-    /// all of them (delete or clear) so nothing is lost silently.
-    static func sweepAndClear(in folder: URL, store: SessionStore, retentionDays: Int?, now: Date = Date(),
-                              clear: ((String) throws -> Void)? = nil) throws -> [(name: String, error: Error)] {
-        let referenced = try store.audioPaths()
-        var failed = try sweep(in: folder, referenced: referenced, retentionDays: retentionDays, now: now).failed
+    /// Clears `audio_path` of every row whose file is missing from `folder` (which may not exist): files just removed,
+    /// and rows left dangling by an earlier failed clear, so a failure is retried by the next sweep. Continues past
+    /// failures and returns them.
+    static func reconcile(in folder: URL, store: SessionStore, clear: ((String) throws -> Void)? = nil) throws -> [(name: String, error: Error)] {
         let dir = folder.resolvingSymlinksInPath()
-        for name in referenced.sorted() where (try? checkName(name)) != nil
+        var failed: [(name: String, error: Error)] = []
+        for name in try store.audioPaths().sorted() where (try? checkName(name)) != nil
             && !FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) {
             do { try (clear ?? store.clearAudioPath)(name) } catch { failed.append((name, error)) }
         }
         return failed
     }
 
-    /// One sweep. With recordings off the folder is not created: no folder, nothing to sweep.
+    /// `sweep`, then `reconcile`. Returns all failures (delete or clear) so nothing is lost silently.
+    static func sweepAndClear(in folder: URL, store: SessionStore, retentionDays: Int?, now: Date = Date(),
+                              clear: ((String) throws -> Void)? = nil) throws -> [(name: String, error: Error)] {
+        let swept = try sweep(in: folder, referenced: try store.audioPaths(), retentionDays: retentionDays, now: now)
+        return swept.failed + (try reconcile(in: folder, store: store, clear: clear))
+    }
+
+    /// One sweep. With recordings off the folder is not created, but rows pointing at missing files are still cleared.
     static func sweepNow(keep: Bool, retentionDays: Int?, base: URL? = nil, store: () throws -> SessionStore) throws -> [(name: String, error: Error)] {
-        guard let dir = keep ? try folder(base: base) : try existingFolder(base: base) else { return [] }
-        return try sweepAndClear(in: dir, store: try store(), retentionDays: retentionDays)
+        let store = try store()
+        guard let dir = keep ? try folder(base: base) : try existingFolder(base: base) else {
+            return try reconcile(in: try path(base: base), store: store)
+        }
+        return try sweepAndClear(in: dir, store: store, retentionDays: retentionDays)
     }
 
     /// The app's own sweep: real folder, real store, retention from settings. Never blocks the caller; failures are
@@ -229,6 +241,7 @@ nonisolated final class SessionRecorder: @unchecked Sendable { // `file`/`writte
 /// A session's optional recording: nothing when recordings are off, a failure kept for the caller when the file
 /// cannot be created. This is the part of `RecitationSession` that decides what happens to the audio.
 nonisolated final class SessionRecording: @unchecked Sendable { // written once in init, then read-only
+    private let done = DispatchSemaphore(value: 0)
     private let recorder: SessionRecorder?
     private let openError: Error?
 
@@ -250,8 +263,17 @@ nonisolated final class SessionRecording: @unchecked Sendable { // written once 
 
     /// Finishes and hands the outcome to `onRecording` (nil callback = nobody listens). A failure is also logged.
     func finishAndReport(to onRecording: (@Sendable (Result<Recording, Error>?) -> Void)?) async {
+        defer { done.signal() }
         let result = await finish()
         if case .failure(let error) = result { print("Recording failed: \((error as NSError).domain) \((error as NSError).code)") }
         onRecording?(result)
+    }
+
+    /// Blocks until `finishAndReport` has completed, or `timeout`. False = timed out: the file stays as
+    /// `.partial.m4a` (unplayable) and the stale-partial sweep removes it. For app quit, which cannot wait long.
+    func waitUntilFinished(timeout: TimeInterval) -> Bool {
+        guard done.wait(timeout: .now() + timeout) == .success else { return false }
+        done.signal() // stays signalled for further waiters
+        return true
     }
 }

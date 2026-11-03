@@ -10,7 +10,7 @@ nonisolated final class RecitationSession {
     private let barState: RecitationBarState
 
     private var loopTask: Task<Void, Never>?
-    /// Signalled when the loop is done with the models (before its final main-actor hop, so a main-thread wait can't deadlock).
+    /// Signalled when the loop is done with the models (before the recording is finalised and its final main-actor hop, so a main-thread wait can't deadlock).
     private let loopExited = DispatchSemaphore(value: 0)
     private static let current = OSAllocatedUnfairLock<WeakSession>(initialState: WeakSession())
     private struct WeakSession { weak var session: RecitationSession? }
@@ -31,6 +31,8 @@ nonisolated final class RecitationSession {
     private var recording: SessionRecording?
     /// Called once, from the loop's thread, after the loop ends: the finished recording, or why there is none.
     /// nil result = recording is off. The caller stores `audioPath` on the session row. Set before `start()`.
+    // TODO(#29, #32): wire onRecording when the session row is saved. Until then nothing links a recording to a row and
+    // `RecordingStore.sweep` deletes it after `RecordingStore.orphanGrace` (24 h).
     var onRecording: (@Sendable (Result<Recording, Error>?) -> Void)?
 
     init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState,
@@ -84,9 +86,9 @@ nonisolated final class RecitationSession {
             }
             finish()
             audio.stop()
+            loopExited.signal() // the models are free; finalising the recording does not need them
             if let recording { await recording.finishAndReport(to: onRecording) } else { onRecording?(nil) }
             RecordingStore.sweepInBackground()
-            loopExited.signal()
             await MainActor.run { barState.isPreparing = false }
         }
     }
@@ -106,6 +108,8 @@ nonisolated final class RecitationSession {
         if let session = current.withLock({ $0.session }) {
             session.stop()
             _ = session.loopExited.wait(timeout: .now() + 3)
+            // Let the recording finalise; on timeout the file stays `.partial.m4a` and the next launch's sweep removes it.
+            _ = session.recording?.waitUntilFinished(timeout: 3)
         }
         RecitationResources.shutdown()
     }
