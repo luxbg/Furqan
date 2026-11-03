@@ -87,6 +87,10 @@ nonisolated final class SessionStore {
         guard 0 <= s.firstFlat, s.firstFlat <= s.lastFlat, 0 <= s.firstPage, s.firstPage <= s.lastPage else {
             throw SessionStoreError(message: "bad range: words \(s.firstFlat)...\(s.lastFlat), pages \(s.firstPage)...\(s.lastPage)")
         }
+        let range = s.firstFlat...s.lastFlat
+        if let bad = s.words.map(\.flat).first(where: { !range.contains($0) }) ?? s.mistakes.map(\.flat).first(where: { !range.contains($0) }) {
+            throw SessionStoreError(message: "word \(bad) outside session range \(range)")
+        }
         try exec("BEGIN")
         do {
             try run("INSERT INTO sessions (date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path) VALUES (?,?,?,?,?,?,?,?)",

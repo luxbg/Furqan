@@ -175,6 +175,10 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertThrowsError(try store.save(s))
         s = sample(); s.firstPage = -1
         XCTAssertThrowsError(try store.save(s))
+        s = sample(); s.words[0].flat = 99
+        XCTAssertThrowsError(try store.save(s))
+        s = sample(); s.mistakes[0].flat = 9
+        XCTAssertThrowsError(try store.save(s))
         XCTAssertTrue(try store.sessions().isEmpty)
         let id = try store.save(sample())
         XCTAssertThrowsError(try store.setMarkedCorrect(sessionID: id, flat: 12, true, accuracy: 2))
