@@ -20,16 +20,27 @@ struct IdleBar: View {
     }
 }
 
-/// Cmd+Y and Cmd+, by physical key (kVK_ANSI_Y, kVK_ANSI_Comma), so they hold on an Arabic layout; any other modifier is not ours.
+/// Cmd+Y and Cmd+, by the typed character (macOS types Latin for Command shortcuts on a non-Latin layout too), exactly Command:
+/// Cmd+Shift+Y and the like are not ours.
 enum BarShortcut: Equatable {
     case history, settings
 
-    init?(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
+    init?(characters: String?, modifiers: NSEvent.ModifierFlags) {
         guard modifiers.intersection([.command, .shift, .option, .control]) == .command else { return nil }
-        switch keyCode {
-        case 16: self = .history
-        case 43: self = .settings
+        switch characters?.lowercased() {
+        case "y": self = .history
+        case ",": self = .settings
         default: return nil
+        }
+    }
+
+    /// Runs the shortcut and says whether the key was used. Refused (so the key goes on) while a session records or starts:
+    /// it needs the page and the bar. Settings is used only if the app had a Settings window to open.
+    func perform(isRecording: Bool, isPreparing: Bool, router: inout OverlayRouter, openSettings: () -> Bool) -> Bool {
+        guard !isRecording, !isPreparing else { return false }
+        switch self {
+        case .history: router.toggleHistory(); return true
+        case .settings: return openSettings()
         }
     }
 }

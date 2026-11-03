@@ -79,15 +79,47 @@ struct IdleBarTests {
     }
 
     @Test func shortcutsNeedExactlyCommand() {
-        #expect(BarShortcut(keyCode: 16, modifiers: .command) == .history)
-        #expect(BarShortcut(keyCode: 43, modifiers: .command) == .settings)
-        #expect(BarShortcut(keyCode: 16, modifiers: [.command, .capsLock]) == .history)  // Caps Lock is not a chord
+        #expect(BarShortcut(characters: "y", modifiers: .command) == .history)
+        #expect(BarShortcut(characters: "Y", modifiers: .command) == .history)
+        #expect(BarShortcut(characters: ",", modifiers: .command) == .settings)
+        #expect(BarShortcut(characters: "y", modifiers: [.command, .capsLock]) == .history)  // Caps Lock is not a chord
         for extra: NSEvent.ModifierFlags in [.shift, .option, .control] {
-            #expect(BarShortcut(keyCode: 16, modifiers: [.command, extra]) == nil)
-            #expect(BarShortcut(keyCode: 43, modifiers: [.command, extra]) == nil)
+            #expect(BarShortcut(characters: "y", modifiers: [.command, extra]) == nil)
+            #expect(BarShortcut(characters: ",", modifiers: [.command, extra]) == nil)
         }
-        #expect(BarShortcut(keyCode: 16, modifiers: []) == nil)
-        #expect(BarShortcut(keyCode: 17, modifiers: .command) == nil)
+        #expect(BarShortcut(characters: "y", modifiers: []) == nil)
+        #expect(BarShortcut(characters: "z", modifiers: .command) == nil)  // QWERTZ: the key at ANSI Y's position types z
+        #expect(BarShortcut(characters: nil, modifiers: .command) == nil)
+    }
+
+    /// What the window's key handler does with a shortcut: the glue lives in `perform`, so it is tested here.
+    @Test func performToggleHistoryAndRefusals() {
+        var router = OverlayRouter()
+        var settingsCalls = 0
+        func run(_ s: BarShortcut, recording: Bool = false, preparing: Bool = false, settings: Bool = false) -> Bool {
+            s.perform(isRecording: recording, isPreparing: preparing, router: &router) { settingsCalls += 1; return settings }
+        }
+        #expect(run(.history) && router.current == .history)
+        #expect(run(.history) && router.current == nil)
+        #expect(!run(.history, recording: true) && router.current == nil)  // refused: the key goes on
+        #expect(!run(.history, preparing: true) && router.current == nil)
+        #expect(!run(.settings) && settingsCalls == 1)  // no Settings window yet: not consumed
+        #expect(run(.settings, settings: true) && settingsCalls == 2)
+        #expect(!run(.settings, recording: true, settings: true) && settingsCalls == 2)
+    }
+
+    /// The busy mic's spinner is dark on gold, not the near-invisible default grey.
+    @Test func busySpinnerIsDarkOnGold() throws {
+        let img = try idleBar(.english, preparing: true)
+        let scale = Double(img.pixelsWide) / 200
+        var dark = 0
+        for y in 0..<img.pixelsHigh { for x in 0..<img.pixelsWide {
+            // Within 14 pt of the mic's centre only the spinner can be dark: the gold is bright and the mic glyph is replaced.
+            guard hypot(Double(x) - 100 * scale, Double(y) - 34 * scale) < 14 * scale,
+                  let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.brightnessComponent < 0.3 else { continue }
+            dark += 1
+        } }
+        #expect(dark > 20)
     }
 
     @Test func labelsAndTooltipsExistInBothLanguages() {

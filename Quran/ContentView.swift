@@ -516,12 +516,10 @@ struct ContentView: View {
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         // Cmd+Y and Cmd+, work with the bar hidden too, so they live here and not on the buttons. Menu-bar items come with #30.
         // An event is consumed only when it did something; anything else (Cmd+Shift+Y, a refused Cmd+Y) goes on.
-        if event.window === hostWindow, let shortcut = BarShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags) {
-            guard !recitationBar.isRecording, !recitationBar.isPreparing else { return event }  // a session needs the page and the bar
-            switch shortcut {
-            case .history: overlayRouter.toggleHistory(); return nil
-            case .settings: return openSettings() ? nil : event
-            }
+        if event.window === hostWindow, let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) {
+            let used = shortcut.perform(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing,
+                                        router: &overlayRouter, openSettings: openSettings)
+            return used ? nil : event
         }
         // Esc steps an overlay back; page turns wait until it is closed.
         switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: event.window != nil && event.window === hostWindow) {

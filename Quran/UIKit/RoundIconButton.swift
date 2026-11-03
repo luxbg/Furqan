@@ -32,7 +32,7 @@ struct RoundIconButton<Glyph: View>: View {
     var body: some View {
         Button(action: action) {
             if isBusy {
-                ProgressView().controlSize(.small).tint(style == .primary ? Theme.background : Theme.icon)
+                BusySpinner(color: style == .primary ? Theme.background : Theme.icon)
             } else {
                 glyph
                     .font(.system(size: style == .primary ? 24 : 19, weight: style == .primary ? .semibold : .regular))
@@ -78,14 +78,22 @@ private struct RoundButtonStyle: ButtonStyle {
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovering = false
 
-        private var pressed: Bool { configuration.isPressed }
+        #if DEBUG
+        /// QURAN_FORCE_STATE=hover|pressed|focus: draw every round button in that state, for review screenshots that cannot hold the pointer.
+        private static let forced = ProcessInfo.processInfo.environment["QURAN_FORCE_STATE"]
+        #else
+        private static let forced: String? = nil
+        #endif
+        private var pressed: Bool { configuration.isPressed || Self.forced == "pressed" }
+        private var isHovering: Bool { hovering || Self.forced == "hover" }
+        private var ringShown: Bool { isFocused || showsFocusRing || Self.forced == "focus" }
 
         var body: some View {
             configuration.label
                 .frame(width: kind.size, height: kind.size)
                 .background(background)
-                .overlay { if kind == .secondary { Circle().strokeBorder(hovering ? Theme.textSecondary : Theme.controlEdge, lineWidth: 1) } }
-                .overlay { if isFocused || showsFocusRing { Circle().inset(by: -4).strokeBorder(Theme.gold, lineWidth: 2) } }
+                .overlay { if kind == .secondary { Circle().strokeBorder(isHovering ? Theme.textSecondary : Theme.controlEdge, lineWidth: 1) } }
+                .overlay { if ringShown { Circle().inset(by: -4).strokeBorder(Theme.gold, lineWidth: 2) } }
                 .shadow(color: kind == .plain ? .clear : Theme.floatingShadow, radius: pressed ? 5 : (kind == .primary ? 15 : 12), y: pressed ? 3 : 8)
                 .scaleEffect(pressed && !reduceMotion ? 0.94 : 1)
                 .opacity(isEnabled || isBusy ? 1 : 0.4)
@@ -97,10 +105,26 @@ private struct RoundButtonStyle: ButtonStyle {
 
         @ViewBuilder private var background: some View {
             switch kind {
-            case .primary: Circle().fill(Theme.gold).brightness(pressed ? -0.1 : (hovering ? 0.06 : 0))
-            case .secondary: Circle().fill(pressed ? Theme.background : (hovering ? Theme.raised : Theme.surface.opacity(0.96)))
-            case .plain: Circle().fill(Theme.raised.opacity(pressed ? 1 : (hovering ? 0.6 : 0)))
+            case .primary: Circle().fill(Theme.gold).brightness(pressed ? -0.1 : (isHovering ? 0.06 : 0))
+            case .secondary: Circle().fill(pressed ? Theme.background : (isHovering ? Theme.raised : Theme.surface.opacity(0.96)))
+            case .plain: Circle().fill(Theme.raised.opacity(pressed ? 1 : (isHovering ? 0.6 : 0)))
             }
         }
+    }
+}
+
+/// A spinner whose ink we choose: `ProgressView` ignores `tint` on macOS, and its grey is about 2:1 on the gold mic.
+private struct BusySpinner: View {
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+
+    var body: some View {
+        Circle().trim(from: 0, to: 0.75)
+            .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .frame(width: 22, height: 22)
+            .rotationEffect(.degrees(turning ? 360 : 0))
+            .animation(reduceMotion ? nil : .linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
+            .onAppear { turning = true }
     }
 }
