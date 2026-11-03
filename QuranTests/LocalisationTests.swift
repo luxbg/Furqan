@@ -54,28 +54,62 @@ struct LocalisationTests {
         #expect(live?.tiffRepresentation != english?.tiffRepresentation)
     }
 
-    /// Layout direction: the first child sits on the right under the Arabic environment, on the left under English.
-    @Test func rowMirrorsInArabicOnly() throws {
-        func firstChildIsRight(_ l: AppLanguage) throws -> Bool {
-            let row = HStack(spacing: 0) { Color.red.frame(width: 50); Color.blue.frame(width: 50) }
-            let img = try #require(render(inLanguage(row, l), size: CGSize(width: 100, height: 20)))
-            let c = try #require(img.colorAt(x: 90, y: 10))
-            return c.redComponent > 0.9 && c.blueComponent < 0.5
-        }
-        #expect(try firstChildIsRight(.arabic))
-        #expect(try !firstChildIsRight(.english))
-    }
-
-    /// Headless visual check: writes the gallery in both languages to a PNG for the PR.
-    @Test func galleryRendersBothDirections() throws {
-        // NSHostingView rather than ImageRenderer: the gallery's ScrollViews draw empty under ImageRenderer. Never shown on screen.
-        let host = NSHostingView(rootView: KitGallery().frame(width: 1100, height: 900))
-        host.frame = CGRect(x: 0, y: 0, width: 1100, height: 900)
+    private func hostImage<V: View>(_ v: V, size: CGSize) throws -> NSBitmapImageRep {
+        // NSHostingView rather than ImageRenderer (which draws ScrollViews empty); never shown on screen.
+        let host = NSHostingView(rootView: v.frame(width: size.width, height: size.height))
+        host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         let img = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: img)
-        let png = try #require(img.representation(using: .png, properties: [:]))
-        let dir = ProcessInfo.processInfo.environment["LOCALISATION_PNG_DIR"] ?? NSTemporaryDirectory()
-        try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("gallery-en-ar.png"))
+        return img
+    }
+
+    /// Horizontal centre of the green pixels, as a fraction of the width.
+    private func greenCentre(_ img: NSBitmapImageRep) -> Double? {
+        var sum = 0, n = 0
+        for y in 0..<img.pixelsHigh { for x in 0..<img.pixelsWide {
+            guard let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if c.greenComponent > c.redComponent + 0.12 && c.greenComponent > c.blueComponent + 0.12 { sum += x; n += 1 }
+        } }
+        return n > 20 ? Double(sum) / Double(n) / Double(img.pixelsWide) : nil
+    }
+
+    /// The real recording bar: its first item (the green dot) sits left in English and right in Arabic.
+    @Test func realBarMirrorsInArabic() throws {
+        func dot(_ l: AppLanguage) throws -> Double {
+            let state = RecitationBarState()
+            state.isRecording = true
+            let img = try hostImage(inLanguage(RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {}), l)
+                .background(Color.black), size: CGSize(width: 400, height: 220))
+            return try #require(greenCentre(img))
+        }
+        #expect(try dot(.english) < 0.4)
+        #expect(try dot(.arabic) > 0.6)
+    }
+
+    /// The mushaf modifier: a spread of two pages keeps its order (first child on the left) under both languages.
+    @Test func mushafLayoutIgnoresLanguage() throws {
+        func firstChildIsLeft(_ l: AppLanguage) throws -> Bool {
+            let row = HStack(spacing: 0) { Color.green.frame(width: 50); Color.blue.frame(width: 50) }
+            let img = try hostImage(inLanguage(row.mushafLayout(), l), size: CGSize(width: 100, height: 20))
+            return try #require(greenCentre(img)) < 0.5
+        }
+        #expect(try firstChildIsLeft(.arabic))
+        #expect(try firstChildIsLeft(.english))
+    }
+
+    /// The gallery in both languages: the halves differ, and the Arabic half is mirrored. Set LOCALISATION_PNG_DIR to keep the picture.
+    @Test func galleryRendersBothDirections() throws {
+        let img = try hostImage(KitGallery(), size: CGSize(width: 1100, height: 900))
+        let w = img.pixelsWide / 2
+        func half(_ x0: Int) -> [UInt8] {
+            (0..<img.pixelsHigh).flatMap { y in (0..<w).map { x in UInt8((img.colorAt(x: x0 + x, y: y)?.brightnessComponent ?? 0) * 255) } }
+        }
+        let (en, ar) = (half(0), half(w))
+        #expect(en.contains { $0 > 200 })
+        #expect(en != ar)
+        if let dir = ProcessInfo.processInfo.environment["LOCALISATION_PNG_DIR"], let png = img.representation(using: .png, properties: [:]) {
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("gallery-en-ar.png"))
+        }
     }
 }

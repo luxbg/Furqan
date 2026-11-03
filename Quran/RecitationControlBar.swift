@@ -244,10 +244,12 @@ struct RecitationControlBar: View {
                 .environment(\.layoutDirection, .rightToLeft)
 
             HStack {
-                Group { if let stats = state.stats { statsText(stats) } }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
+                if let stats = state.stats {
+                    statsText(stats)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
 
                 Spacer()
 

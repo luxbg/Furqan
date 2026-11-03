@@ -38,4 +38,7 @@ private struct AppLanguageModifier: ViewModifier {
 
 extension View {
     func appLanguage() -> some View { modifier(AppLanguageModifier()) }
+
+    /// The mushaf is laid out right-to-left by hand (offsets, facing pages), so its subtree never mirrors with the app language.
+    func mushafLayout() -> some View { environment(\.layoutDirection, .leftToRight) }
 }
