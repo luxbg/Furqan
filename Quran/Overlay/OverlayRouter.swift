@@ -24,11 +24,19 @@ struct OverlayRouter: Equatable {
         if case .session = current { current = .history } else { current = nil }
     }
 
-    /// A key pressed while an overlay is open. Esc steps back; true when consumed. Everything else passes through, never to the page.
-    mutating func handleKey(_ keyCode: UInt16) -> Bool {
-        guard isOpen, keyCode == Self.escapeKeyCode else { return false }
+    enum KeyRoute: Equatable {
+        case passThrough  // not ours: another window, or an overlay is open and the key is not Esc
+        case consumed     // Esc stepped back
+        case page         // no overlay: the page handles it
+    }
+
+    /// Where a key goes. Fails closed: a key from any window but ours is never touched.
+    mutating func route(keyCode: UInt16, inOurWindow: Bool) -> KeyRoute {
+        guard inOurWindow else { return .passThrough }
+        guard isOpen else { return .page }
+        guard keyCode == Self.escapeKeyCode else { return .passThrough }
         back()
-        return true
+        return .consumed
     }
 
     static let escapeKeyCode: UInt16 = 53

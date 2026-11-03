@@ -47,25 +47,38 @@ final class OverlayRouterTests: XCTestCase {
         XCTAssertFalse(r.isOpen)
     }
 
+    private let esc = OverlayRouter.escapeKeyCode
+
     func testEscapeStepsBackAndIsConsumed() {
         var r = OverlayRouter()
         r.open(.session(Overlay.placeholderSessionID))
-        XCTAssertTrue(r.handleKey(OverlayRouter.escapeKeyCode))
+        XCTAssertEqual(r.route(keyCode: esc, inOurWindow: true), .consumed)
         XCTAssertEqual(r.current, .history)
-        XCTAssertTrue(r.handleKey(OverlayRouter.escapeKeyCode))
+        XCTAssertEqual(r.route(keyCode: esc, inOurWindow: true), .consumed)
         XCTAssertFalse(r.isOpen)
     }
 
-    func testEscapeWithNoOverlayPassesThrough() {
+    func testNoOverlayLeavesKeysToThePage() {
         var r = OverlayRouter()
-        XCTAssertFalse(r.handleKey(OverlayRouter.escapeKeyCode))
+        XCTAssertEqual(r.route(keyCode: esc, inOurWindow: true), .page)
+        XCTAssertEqual(r.route(keyCode: 123, inOurWindow: true), .page)
     }
 
-    /// Arrow keys while open are not consumed here and never turn the page (ContentView returns early).
-    func testOtherKeysLeaveOverlayAlone() {
+    /// Arrow keys while open never reach the page and leave the overlay alone.
+    func testOtherKeysPassThroughWhileOpen() {
         var r = OverlayRouter()
         r.open(.history)
-        XCTAssertFalse(r.handleKey(123))
+        XCTAssertEqual(r.route(keyCode: 123, inOurWindow: true), .passThrough)
         XCTAssertEqual(r.current, .history)
+    }
+
+    /// A key from another window (or before our window is known) is never touched.
+    func testOtherWindowFailsClosed() {
+        var r = OverlayRouter()
+        r.open(.history)
+        XCTAssertEqual(r.route(keyCode: esc, inOurWindow: false), .passThrough)
+        XCTAssertEqual(r.current, .history)
+        var closed = OverlayRouter()
+        XCTAssertEqual(closed.route(keyCode: 123, inOurWindow: false), .passThrough)
     }
 }

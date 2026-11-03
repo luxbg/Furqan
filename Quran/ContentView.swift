@@ -38,6 +38,8 @@ struct ContentView: View {
     /// This view's window: key events from any other window (Settings, later) are not ours.
     @State private var hostWindow: NSWindow?
     @State private var previousFirstResponder: NSResponder?
+    @FocusState private var overlayFocused: Bool
+    @State private var barHeight: CGFloat = 0
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
     /// speculatively warm, in whichever direction the user just paged -
@@ -156,7 +158,7 @@ struct ContentView: View {
         .accessibilityHidden(overlayRouter.isOpen)
         .overlay {
             if let overlay = overlayRouter.current {
-                OverlayHost(overlay: overlay, router: $overlayRouter)
+                OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: barHeight, keyboardFocus: $overlayFocused)
                     .transition(.opacity)
             }
         }
@@ -183,7 +185,9 @@ struct ContentView: View {
             } onRevealNext: {
                 recitationSession?.revealNext()
             }
+            .background(GeometryReader { Color.clear.preference(key: BarHeightKey.self, value: $0.size.height) })
         }
+        .onPreferenceChange(BarHeightKey.self) { barHeight = $0 }
         .onAppear {
             if eventMonitors.isEmpty {
                 eventMonitors = [
@@ -213,7 +217,8 @@ struct ContentView: View {
         .onChange(of: overlayRouter.isOpen) { _, open in
             // Keyboard focus moves into the overlay on open and returns to where it was on close.
             if open {
-                previousFirstResponder = hostWindow?.firstResponder
+                previousFirstResponder = hostWindow?.firstResponder  // saved before focus moves, same step
+                overlayFocused = true
             } else if let responder = previousFirstResponder {
                 hostWindow?.makeFirstResponder(responder)
                 previousFirstResponder = nil
@@ -495,9 +500,11 @@ struct ContentView: View {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
-        if let hostWindow, event.window !== hostWindow { return event }
-        if overlayRouter.isOpen {  // Esc steps back; page turns wait until the overlay is closed
-            return overlayRouter.handleKey(event.keyCode) ? nil : event
+        // Esc steps an overlay back; page turns wait until it is closed.
+        switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: event.window != nil && event.window === hostWindow) {
+        case .passThrough: return event
+        case .consumed: return nil
+        case .page: break
         }
         switch event.keyCode {
         case 123:  // left arrow -> forward in reading order (right-to-left)
@@ -516,13 +523,23 @@ struct ContentView: View {
     }
 }
 
-/// Hands back the window a view lives in, once it has one.
+private struct BarHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// Hands back the window a view lives in as soon as it has one (and nil if it leaves).
 private struct WindowReader: NSViewRepresentable {
     let onWindow: (NSWindow?) -> Void
 
+    private final class Tracker: NSView {
+        var onWindow: (NSWindow?) -> Void = { _ in }
+        override func viewDidMoveToWindow() { onWindow(window) }
+    }
+
     func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { onWindow(view.window) }
+        let view = Tracker()
+        view.onWindow = onWindow
         return view
     }
 

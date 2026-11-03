@@ -6,10 +6,10 @@ struct OverlayHost: View {
     let router: Binding<OverlayRouter>
     @Environment(\.layoutDirection) private var layoutDirection
     @AccessibilityFocusState private var titleFocused: Bool
-    @FocusState private var keyboardFocused: Bool
-
-    /// The recitation bar floats over the bottom of the overlay; content stops above it.
-    private static let barClearance: CGFloat = 120
+    /// Height of the recitation bar floating over the bottom; content stops above it.
+    let bottomInset: CGFloat
+    /// Driven by ContentView, so the previous focus is saved before it moves.
+    let keyboardFocus: FocusState<Bool>.Binding
 
     var body: some View {
         Group {
@@ -18,7 +18,7 @@ struct OverlayHost: View {
             case .session: SessionPlaceholder(router: router, titleFocused: $titleFocused)
             }
         }
-        .padding(.top, 40).padding(.horizontal, 48).padding(.bottom, Self.barClearance)
+        .padding(.top, 40).padding(.horizontal, 48).padding(.bottom, max(24, bottomInset))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background)  // opaque: nothing reaches the page below
         .contentShape(Rectangle())  // and no click gets through either
@@ -26,10 +26,11 @@ struct OverlayHost: View {
         .accessibilityAction(.escape) { router.wrappedValue.back() }
         // Esc itself is handled once, in ContentView's window-scoped key monitor.
         .focusable()
-        .focused($keyboardFocused)
-        // Focus lands in the overlay, VoiceOver on the title, of whichever overlay just appeared.
-        .onAppear { titleFocused = true; keyboardFocused = true }
-        .onChange(of: overlay) { _, _ in titleFocused = true; keyboardFocused = true }
+        .focusEffectDisabled()
+        .focused(keyboardFocus)
+        // VoiceOver lands on the title of whichever overlay just appeared.
+        .onAppear { titleFocused = true }
+        .onChange(of: overlay) { _, _ in titleFocused = true }
         #if DEBUG
         // QURAN_RTL=1: preview the mirrored layout before the Arabic localisation lands (#67).
         .environment(\.layoutDirection, ProcessInfo.processInfo.environment["QURAN_RTL"] != nil ? .rightToLeft : layoutDirection)
