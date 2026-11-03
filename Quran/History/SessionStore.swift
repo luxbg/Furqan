@@ -117,9 +117,18 @@ nonisolated final class SessionStore {
 
     /// Flags a word's red mark as marked-correct (#66), or clears it (undo). Also drops/restores it from the session's counted mistakes
     /// only through `accuracy`, which the caller recomputes and passes in.
+    /// Throws if the session or word does not exist.
     func setMarkedCorrect(sessionID: Int64, flat: Int, _ marked: Bool, accuracy: Double) throws {
-        try run("UPDATE word_results SET marked_correct = ? WHERE session_id = ? AND flat = ?", [.i(marked ? 1 : 0), .i64(sessionID), .i(flat)])
-        try run("UPDATE sessions SET accuracy = ? WHERE id = ?", [.d(accuracy), .i64(sessionID)])
+        try exec("BEGIN")
+        do {
+            try run("UPDATE word_results SET marked_correct = ? WHERE session_id = ? AND flat = ?", [.i(marked ? 1 : 0), .i64(sessionID), .i(flat)])
+            guard sqlite3_changes(db) == 1 else { throw SessionStoreError(message: "no word \(flat) in session \(sessionID)") }
+            try run("UPDATE sessions SET accuracy = ? WHERE id = ?", [.d(accuracy), .i64(sessionID)])
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
     }
 
     /// Mistakes, words and results go with it (foreign-key cascade). Caller deletes the audio file.
@@ -131,9 +140,11 @@ nonisolated final class SessionStore {
 
     private func migrate() throws {
         let v = version
+        guard v <= Self.schemaVersion else { throw SessionStoreError(message: "history.sqlite is version \(v), this build supports \(Self.schemaVersion)") }
         guard v < Self.schemaVersion else { return }
-        if v < 1 {
-            try exec("""
+        try exec("BEGIN")
+        do {
+            if v < 1 { try exec("""
             CREATE TABLE sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 date REAL NOT NULL, first_flat INTEGER NOT NULL, last_flat INTEGER NOT NULL,
@@ -149,14 +160,18 @@ nonisolated final class SessionStore {
                 session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
                 flat INTEGER NOT NULL, expected TEXT NOT NULL, heard TEXT, type TEXT NOT NULL);
             CREATE INDEX mistakes_session ON mistakes(session_id);
-            """)
+            """) }
+            try exec("PRAGMA user_version = \(Self.schemaVersion)")
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
         }
-        try exec("PRAGMA user_version = \(Self.schemaVersion)")
     }
 
     // MARK: SQLite helpers
 
-    private enum Arg { case i(Int), i64(Int64), d(Double), t(String?) }
+    enum Arg { case i(Int), i64(Int64), d(Double), t(String?) }
 
     private func exec(_ sql: String) throws {
         var err: UnsafeMutablePointer<CChar>?
@@ -191,11 +206,13 @@ nonisolated final class SessionStore {
         guard sqlite3_step(st) == SQLITE_DONE else { throw SessionStoreError(message: String(cString: sqlite3_errmsg(db))) }
     }
 
-    private func query<T>(_ sql: String, _ args: [Arg], _ map: (OpaquePointer) -> T) throws -> [T] {
+    func query<T>(_ sql: String, _ args: [Arg], _ map: (OpaquePointer) -> T) throws -> [T] {
         let st = try prepare(sql, args)
         defer { sqlite3_finalize(st) }
         var out: [T] = []
-        while sqlite3_step(st) == SQLITE_ROW { out.append(map(st)) }
+        var rc = sqlite3_step(st)
+        while rc == SQLITE_ROW { out.append(map(st)); rc = sqlite3_step(st) }
+        guard rc == SQLITE_DONE else { throw SessionStoreError(message: String(cString: sqlite3_errmsg(db))) }
         return out
     }
 

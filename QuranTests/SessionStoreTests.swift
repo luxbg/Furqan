@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 @testable import Quran
 
 final class SessionStoreTests: XCTestCase {
@@ -67,5 +68,53 @@ final class SessionStoreTests: XCTestCase {
         let reopened = try SessionStore(path: path)
         XCTAssertEqual(reopened.version, SessionStore.schemaVersion)
         XCTAssertEqual(try reopened.sessions().count, 1)
+    }
+
+    func testMissingRowThrowsAndChangesNothing() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try store.save(sample())
+        XCTAssertThrowsError(try store.setMarkedCorrect(sessionID: id, flat: 999, true, accuracy: 1))
+        XCTAssertThrowsError(try store.setMarkedCorrect(sessionID: id + 1, flat: 12, true, accuracy: 1))
+        XCTAssertEqual(try store.session(id: id)?.accuracy, 0.8)
+    }
+
+    func testNewerVersionRefused() throws {
+        let path = NSTemporaryDirectory() + "store-\(UUID().uuidString).sqlite"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &raw), SQLITE_OK)
+        sqlite3_exec(raw, "PRAGMA user_version = 99", nil, nil, nil)
+        sqlite3_close(raw)
+        XCTAssertThrowsError(try SessionStore(path: path))
+    }
+
+    func testFailedMigrationLeavesNothingBehind() throws {
+        let path = NSTemporaryDirectory() + "store-\(UUID().uuidString).sqlite"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var raw: OpaquePointer?
+        sqlite3_open(path, &raw)
+        sqlite3_exec(raw, "CREATE TABLE mistakes (x)", nil, nil, nil) // collides with the v1 schema, after sessions is created
+        sqlite3_close(raw)
+        XCTAssertThrowsError(try SessionStore(path: path))
+        sqlite3_open(path, &raw)
+        defer { sqlite3_close(raw) }
+        var st: OpaquePointer?
+        sqlite3_prepare_v2(raw, "SELECT count(*) FROM sqlite_master WHERE name = 'sessions'", -1, &st, nil)
+        sqlite3_step(st)
+        XCTAssertEqual(sqlite3_column_int(st, 0), 0)
+        sqlite3_finalize(st)
+    }
+
+    func testStepErrorIsThrown() throws {
+        let store = try SessionStore(path: ":memory:")
+        // integer overflow raises at step time, not prepare time
+        XCTAssertThrowsError(try store.query("SELECT abs(-9223372036854775807 - 1)", []) { _ in 0 })
+    }
+
+    func testDefaultPath() throws {
+        let path = try SessionStore.defaultPath()
+        XCTAssertEqual(URL(fileURLWithPath: path).lastPathComponent, "history.sqlite")
+        var isDir: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: (path as NSString).deletingLastPathComponent, isDirectory: &isDir) && isDir.boolValue)
     }
 }
