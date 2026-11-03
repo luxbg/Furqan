@@ -98,6 +98,28 @@ struct LocalisationTests {
         #expect(try firstChildIsLeft(.english))
     }
 
+    /// The real composition ContentView uses: pages stay left-to-right while the bar over them mirrors.
+    @Test func stagePinsPagesAndMirrorsBar() throws {
+        func layout(_ l: AppLanguage) throws -> (redOnLeft: Bool, dotOnRight: Bool) {
+            let state = RecitationBarState()
+            state.isRecording = true
+            let pages = HStack(spacing: 0) { Color.red; Color.blue }
+            let stage = pages.mushafStage(background: .black) {
+                RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {})
+            }
+            let img = try hostImage(inLanguage(stage, l), size: CGSize(width: 400, height: 400))
+            var redX = 0, n = 0
+            for y in 0..<100 { for x in 0..<img.pixelsWide {
+                if let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.redComponent > 0.8, c.blueComponent < 0.3 { redX += x; n += 1 }
+            } }
+            let red = Double(redX) / Double(max(n, 1)) / Double(img.pixelsWide)
+            return (red < 0.5, try #require(greenCentre(img)) > 0.5)
+        }
+        let en = try layout(.english), ar = try layout(.arabic)
+        #expect(en.redOnLeft && ar.redOnLeft)
+        #expect(!en.dotOnRight && ar.dotOnRight)
+    }
+
     /// The gallery in both languages: the halves differ, and the Arabic half is mirrored. Set LOCALISATION_PNG_DIR to keep the picture.
     @Test func galleryRendersBothDirections() throws {
         let img = try hostImage(KitGallery(), size: CGSize(width: 1100, height: 900))

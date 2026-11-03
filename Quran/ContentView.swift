@@ -142,12 +142,7 @@ struct ContentView: View {
                 preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
             }
         }
-        // This subtree only: the bar `.overlay` below wraps it, so the bar follows the app language.
-        .mushafLayout()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .background(pageBackground)
-        .overlay(alignment: .bottom) {
+        .mushafStage(background: pageBackground) {
             RecitationControlBar(state: recitationBar) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
                 // instead of the mic (dev/testing).
