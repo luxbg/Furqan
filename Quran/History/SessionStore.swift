@@ -151,6 +151,12 @@ nonisolated final class SessionStore {
     /// Mistakes, words and results go with it (foreign-key cascade). Caller deletes the audio file.
     func delete(id: Int64) throws { try run("DELETE FROM sessions WHERE id = ?", [.i64(id)]) }
 
+    /// Clears the recording link after the file was deleted (retention), so nothing points at a missing file.
+    func clearAudioPath(_ audioPath: String) throws { try run("UPDATE sessions SET audio_path = NULL WHERE audio_path = ?", [.t(audioPath)]) }
+
+    /// Every recording name a session row points to.
+    func audioPaths() throws -> Set<String> { Set(try query("SELECT audio_path FROM sessions WHERE audio_path IS NOT NULL", []) { text($0, 0) ?? "" }) }
+
     func deleteAll() throws { try run("DELETE FROM sessions", []) }
 
     private static func check(accuracy: Double) throws {

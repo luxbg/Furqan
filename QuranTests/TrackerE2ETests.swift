@@ -46,7 +46,7 @@ final class TrackerE2ETests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
         let bar = RecitationBarState()
         let name = "Al Sajdah ayah 2-4 with backtracking correct.m4a"
-        let session = RecitationSession(audio: try FileAudioSource(url: Self.audio.appendingPathComponent(name), speed: 3), barState: bar)
+        let session = RecitationSession(audio: try FileAudioSource(url: Self.audio.appendingPathComponent(name), speed: 3), barState: bar, recordingFolder: { nil })
         session.start()
         var cursors: Set<Int> = []
         let started = Date()
@@ -71,7 +71,7 @@ final class TrackerE2ETests: XCTestCase {
         XCTAssertGreaterThan(cursors.count, 5, "published as it went")
 
         // Starting again on the same bar and model: locating, not the old result.
-        let again = RecitationSession(audio: try FileAudioSource(url: Self.audio.appendingPathComponent(name), speed: 3), barState: bar)
+        let again = RecitationSession(audio: try FileAudioSource(url: Self.audio.appendingPathComponent(name), speed: 3), barState: bar, recordingFolder: { nil })
         again.start()
         while bar.tracking?.phase == .finished, Date().timeIntervalSince(started) < 120 {
             try await Task.sleep(nanoseconds: 50_000_000)

@@ -10,7 +10,7 @@ nonisolated final class RecitationSession {
     private let barState: RecitationBarState
 
     private var loopTask: Task<Void, Never>?
-    /// Signalled when the loop is done with the models (before its final main-actor hop, so a main-thread wait can't deadlock).
+    /// Signalled when the loop is done with the models (before the recording is finalised and its final main-actor hop, so a main-thread wait can't deadlock).
     private let loopExited = DispatchSemaphore(value: 0)
     private static let current = OSAllocatedUnfairLock<WeakSession>(initialState: WeakSession())
     private struct WeakSession { weak var session: RecitationSession? }
@@ -26,9 +26,21 @@ nonisolated final class RecitationSession {
     /// Reveal button presses waiting for the loop, which owns the tracker.
     private let revealLock = NSLock()
     private var revealRequests = 0
+    /// Where recordings go; nil = off. Default: the real folder when the "keep recordings" setting is on.
+    private let recordingFolder: () async throws -> URL?
+    private var recording: SessionRecording?
+    /// Called once, from the loop's thread, after the loop ends: the finished recording, or why there is none.
+    /// nil result = recording is off. The caller stores `audioPath` on the session row. Set before `start()`.
+    // TODO(#29, #32): wire onRecording when the session row is saved. Until then nothing links a recording to a row and
+    // `RecordingStore.sweep` deletes it after `RecordingStore.orphanGrace` (24 h).
+    var onRecording: (@Sendable (Result<Recording, Error>?) -> Void)?
 
-    init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState) {
+    init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState,
+         recordingFolder: @escaping () async throws -> URL? = {
+             try RecordingStore.defaultFolder(keep: await MainActor.run { AppSettings.shared.keepRecordings })
+         }) {
         self.audio = audio
+        self.recordingFolder = recordingFolder
         self.barState = barState
     }
 
@@ -58,6 +70,7 @@ nonisolated final class RecitationSession {
                 loopExited.signal()
                 return
             }
+            recording = await SessionRecording(folder: recordingFolder)
             let locating = tracker.snapshot
             await MainActor.run {
                 barState.tracking = locating
@@ -73,7 +86,9 @@ nonisolated final class RecitationSession {
             }
             finish()
             audio.stop()
-            loopExited.signal()
+            loopExited.signal() // the models are free; finalising the recording does not need them
+            if let recording { await recording.finishAndReport(to: onRecording) } else { onRecording?(nil) }
+            RecordingStore.sweepInBackground()
             await MainActor.run { barState.isPreparing = false }
         }
     }
@@ -83,9 +98,6 @@ nonisolated final class RecitationSession {
     }
 
     func stop() {
-        // Keep the last ~30 s of audio so a misbehaving recitation can be replayed (QURAN_REPLAY_AUDIO).
-        let (samples, _) = audio.snapshot()
-        if samples.count > 16_000 { Self.saveDebugWAV(samples) }
         loopTask?.cancel()
         loopTask = nil
     }
@@ -96,21 +108,10 @@ nonisolated final class RecitationSession {
         if let session = current.withLock({ $0.session }) {
             session.stop()
             _ = session.loopExited.wait(timeout: .now() + 3)
+            // Let the recording finalise; on timeout the file stays `.partial.m4a` and the next launch's sweep removes it.
+            _ = session.recording?.waitUntilFinished(timeout: 3)
         }
         RecitationResources.shutdown()
-    }
-
-    private static func saveDebugWAV(_ samples: [Float]) {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("quran-last-session.wav")
-        var data = Data()
-        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
-        let pcm = samples.map { Int16(max(-1, min(1, $0)) * 32767) }
-        data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + pcm.count * 2)); data.append(contentsOf: Array("WAVEfmt ".utf8))
-        put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(16_000)); put(UInt32(32_000)); put(UInt16(2)); put(UInt16(16))
-        data.append(contentsOf: Array("data".utf8)); put(UInt32(pcm.count * 2))
-        for v in pcm { put(v) }
-        try? data.write(to: url)
-        print("[stream] saved last session audio to \(url.path)")
     }
 
     private func tick() {
@@ -129,6 +130,7 @@ nonisolated final class RecitationSession {
         let start = total - count
         fed = total
         didFeed = true
+        recording?.append(chunk, start: start)
         // Silence first: an update's stop decisions need the silences up to its audio.
         for event in detector.process(chunk, start: start) { tracker?.silence(event) }
         if let update = asr.push(chunk) {
