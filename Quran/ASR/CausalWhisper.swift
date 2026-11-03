@@ -17,6 +17,7 @@ nonisolated final class CausalWhisperModel {
     let lock = NSLock()
     private let warmLock = NSLock()
     private var warmWork: DispatchWorkItem?
+    private var closed = false  // guarded by `lock`
 
     init() {
         guard let modelPath = Bundle.main.path(forResource: "ggml-quran-ep3-q5_1", ofType: "bin"),
@@ -46,6 +47,7 @@ nonisolated final class CausalWhisperModel {
         let item = DispatchWorkItem { [self] in
             lock.lock()
             defer { lock.unlock() }
+            guard !closed else { return }
             _ = whisper_gpu_warm(context, 4)
         }
         warmLock.lock()
@@ -55,7 +57,21 @@ nonisolated final class CausalWhisperModel {
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.12, execute: item)
     }
 
-    deinit { whisper_free(context) }
+    /// Frees the whisper context (and its Metal buffers) now, once. Waits for an in-flight decode via `lock`. Needed
+    /// before `exit()`: ggml's static Metal teardown aborts if a context is still alive.
+    func close() {
+        warmLock.lock()
+        warmWork?.cancel()
+        warmWork = nil
+        warmLock.unlock()
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { return }
+        closed = true
+        whisper_free(context)
+    }
+
+    deinit { close() }
 }
 
 /// Incremental log-mel matching the model's training-time streaming front end (whisper_rt SpectrogramStream):

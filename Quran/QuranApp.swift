@@ -19,4 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // duplicate Quran.app copies); setting it from the asset catalog keeps it showing while the app runs.
         if let icon = NSImage(named: "AppIcon") { NSApp.applicationIconImage = icon }
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Cmd+Q ends in exit(), which runs ggml's static Metal teardown: it aborts if a whisper context is still alive.
+        RecitationSession.shutdown()
+    }
 }
