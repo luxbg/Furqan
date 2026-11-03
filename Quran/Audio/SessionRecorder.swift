@@ -2,25 +2,36 @@ import AVFoundation
 
 nonisolated struct RecordingError: Error { let message: String }
 
-/// The recordings folder (`Application Support/<bundle>/Recordings`, 0700) and the only place audio paths are resolved.
-/// `SessionRecord.audioPath` holds a file name inside it, never an absolute path.
+/// The recordings folder (`Application Support/<bundle>/Recordings`, 0700, excluded from backups) and the only place
+/// audio paths are resolved. `SessionRecord.audioPath` holds a file name inside it, never an absolute path.
 nonisolated enum RecordingStore {
+    /// While recording, the file is `session-<uuid>.partial.m4a`; `finish` renames it to `session-<uuid>.m4a`.
+    /// A crash leaves the partial name, which is unplayable (no moov atom) and removed by `sweep`.
+    static let partialSuffix = ".partial.m4a"
+
     /// `base` replaces Application Support (tests).
     static func folder(base: URL? = nil) throws -> URL {
         let base = try base ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let dir = base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Furqan", isDirectory: true)
+        var dir = base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Furqan", isDirectory: true)
             .appendingPathComponent("Recordings", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) // dir may predate this build
+        var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try dir.setResourceValues(values)
         return dir
     }
 
-    /// Resolves a stored `audioPath` to a file directly inside `folder`. Throws for anything else (separators, `..`,
-    /// absolute paths, a symlink leading out). Every delete or read of a recording must go through this.
-    static func resolve(_ audioPath: String, in folder: URL) throws -> URL {
+    /// A bare file name: no separators, not "." or "..", no NUL.
+    private static func checkName(_ audioPath: String) throws {
         guard !audioPath.isEmpty, audioPath != ".", audioPath != "..", !audioPath.contains("/"), !audioPath.contains("\0") else {
             throw RecordingError(message: "audio path \(audioPath.debugDescription) is not a file name")
         }
+    }
+
+    /// Resolves a stored `audioPath` to a file directly inside `folder`, for reading. Throws for anything else (separators,
+    /// `..`, absolute paths, a symlink leading out).
+    static func resolve(_ audioPath: String, in folder: URL) throws -> URL {
+        try checkName(audioPath)
         let dir = folder.resolvingSymlinksInPath()
         let url = dir.appendingPathComponent(audioPath)
         guard url.resolvingSymlinksInPath().deletingLastPathComponent().path == dir.path else {
@@ -29,26 +40,52 @@ nonisolated enum RecordingStore {
         return url
     }
 
-    /// Deletes a recording by its stored path. A missing file is not an error (already gone).
+    /// Deletes a recording by its stored path. A missing file is not an error. A symlink in the folder is removed itself,
+    /// never what it points to, so a planted link cannot get stuck or redirect the delete.
     static func delete(_ audioPath: String, in folder: URL) throws {
-        let url = try resolve(audioPath, in: folder)
-        do { try FileManager.default.removeItem(at: url) } catch CocoaError.fileNoSuchFile {}
+        try checkName(audioPath)
+        do { try FileManager.default.removeItem(at: folder.resolvingSymlinksInPath().appendingPathComponent(audioPath)) } catch CocoaError.fileNoSuchFile {}
     }
 
-    /// Deletes recordings last modified more than `days` ago and returns their names, so the caller can clear the
-    /// matching `audio_path` rows (`SessionStore.clearAudioPath`). Retention hook for #46; nothing calls it yet.
-    @discardableResult
-    static func purge(olderThanDays days: Int, in folder: URL, now: Date = Date()) throws -> [String] {
-        guard days > 0 else { throw RecordingError(message: "days \(days) must be > 0") }
-        let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
-        var removed: [String] = []
-        for url in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
-        where url.pathExtension == "m4a" {
-            guard let modified = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, modified < cutoff else { continue }
-            try delete(url.lastPathComponent, in: folder)
-            removed.append(url.lastPathComponent)
+    struct SweepResult { var removed: [String] = []; var failed: [(name: String, error: Error)] = [] }
+
+    /// Housekeeping, run at launch and after a session: deletes stale partials (a crash), recordings older than
+    /// `retentionDays` (nil = keep), and orphans no session row references once they are older than `grace` (the
+    /// caller may not have saved the row yet). Continues past a failing file. Returns what it removed so the caller
+    /// can clear the matching `audio_path` rows (`SessionStore.clearAudioPath`).
+    static func sweep(in folder: URL, referenced: Set<String>, retentionDays: Int?, grace: TimeInterval = 86_400,
+                      partialGrace: TimeInterval = 3_600, now: Date = Date()) throws -> SweepResult {
+        if let d = retentionDays { guard d > 0 else { throw RecordingError(message: "days \(d) must be > 0") } }
+        var result = SweepResult()
+        for url in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) {
+            let name = url.lastPathComponent
+            guard name.hasSuffix(".m4a") else { continue }
+            let age: TimeInterval
+            do {
+                guard let modified = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { continue }
+                age = now.timeIntervalSince(modified)
+            } catch { result.failed.append((name, error)); continue }
+            let stale: Bool
+            if name.hasSuffix(partialSuffix) { stale = age > partialGrace }
+            else if let d = retentionDays, age > Double(d) * 86_400 { stale = true }
+            else { stale = !referenced.contains(name) && age > grace }
+            guard stale else { continue }
+            do { try delete(name, in: folder); result.removed.append(name) } catch { result.failed.append((name, error)) }
         }
-        return removed
+        return result
+    }
+
+    /// The app's own sweep: real folder, real store, retention from settings. Never blocks the caller; failures are logged.
+    static func sweepInBackground() {
+        Task.detached(priority: .utility) {
+            let days = await MainActor.run { AppSettings.shared.deleteRecordingsAfterDays }
+            do {
+                let store = try SessionStore()
+                let result = try sweep(in: try folder(), referenced: try store.audioPaths(), retentionDays: days)
+                for name in result.removed { try store.clearAudioPath(name) }
+                for f in result.failed { print("Recording sweep failed on a file: \((f.error as NSError).domain) \((f.error as NSError).code)") }
+            } catch { print("Recording sweep failed: \((error as NSError).domain) \((error as NSError).code)") }
+        }
     }
 }
 
@@ -59,39 +96,62 @@ nonisolated struct Recording: Equatable {
 }
 
 /// Writes a session's 16 kHz mono samples to a compressed m4a (AAC) on its own serial queue, so encoding and disk
-/// I/O never run on the audio thread or the recognition loop. `append` only copies and enqueues.
-/// Errors are kept (first one wins) and thrown by `finish`; after an error further audio is dropped, never silently.
-nonisolated final class SessionRecorder: @unchecked Sendable { // all mutable state is confined to `queue`
+/// I/O never run on the audio thread or the recognition loop. `append` only enqueues.
+/// The backlog is bounded (`maxPendingSeconds` of audio); beyond that the recording fails, loudly: `finish` throws and
+/// the partial file is deleted. The first error wins and later audio is not written.
+nonisolated final class SessionRecorder: @unchecked Sendable { // `file`/`written` live on `queue`; `pending`/`failure` under `lock`
     static let sampleRate = 16_000.0
+    static let maxPendingSeconds = 120.0
     private static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
 
     private let queue = DispatchQueue(label: "SessionRecorder.write", qos: .utility)
-    private let url: URL
+    private let lock = NSLock()
+    private let partialURL: URL
+    private let finalURL: URL
     private let name: String
     private var file: AVAudioFile?
     private var written = 0
+    private var pending = 0
     private var failure: Error?
 
     init(folder: URL) throws {
-        name = "session-\(UUID().uuidString).m4a"
-        url = folder.appendingPathComponent(name)
-        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Self.sampleRate,
-                                       AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32_000]
-        file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-        do { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
-        catch { try? FileManager.default.removeItem(at: url); throw error }
+        let id = UUID().uuidString
+        name = "session-\(id).m4a"
+        finalURL = folder.appendingPathComponent(name)
+        partialURL = folder.appendingPathComponent("session-\(id)\(RecordingStore.partialSuffix)")
+        // Created owner-only up front (O_EXCL, mode 0600), so the audio never sits in a more open file.
+        let fd = open(partialURL.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw RecordingError(message: "create recording: errno \(errno)") }
+        close(fd)
+        do {
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Self.sampleRate,
+                                           AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32_000]
+            file = try AVAudioFile(forWriting: partialURL, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            let mode = (try FileManager.default.attributesOfItem(atPath: partialURL.path)[.posixPermissions] as? NSNumber)?.intValue
+            guard mode == 0o600 else { throw RecordingError(message: "recording file mode \(String(describing: mode)) is not 0600") }
+        } catch { try? FileManager.default.removeItem(at: partialURL); throw error }
     }
+
+    private func fail(_ error: Error) { lock.withLock { if failure == nil { failure = error } } }
 
     /// `start` is the sample index of `samples[0]` in the session. A jump forward (the capture window overflowed)
     /// is filled with silence so the file keeps the session's real duration.
     func append(_ samples: [Float], start: Int) {
+        let over: Bool = lock.withLock {
+            guard failure == nil else { return false }
+            if Double(pending + samples.count) > Self.maxPendingSeconds * Self.sampleRate { return true }
+            pending += samples.count
+            return false
+        }
+        if over { fail(RecordingError(message: "write backlog over \(Int(Self.maxPendingSeconds)) s, recording abandoned")); return }
         queue.async { [self] in
-            guard failure == nil, let file else { return }
+            defer { lock.withLock { pending -= samples.count } }
+            guard lock.withLock({ failure }) == nil, let file else { return }
             do {
                 guard start >= written else { throw RecordingError(message: "samples out of order: \(start) < \(written)") }
                 try write(file, [Float](repeating: 0, count: start - written))
                 try write(file, samples)
-            } catch { failure = error }
+            } catch { fail(error) }
         }
     }
 
@@ -105,18 +165,45 @@ nonisolated final class SessionRecorder: @unchecked Sendable { // all mutable st
         written += samples.count
     }
 
-    /// Flushes, closes the file and returns it; on any earlier error deletes the partial file and throws that error.
-    func finish() throws -> Recording {
-        try queue.sync {
-            file = nil // closing finalises the m4a
-            if let failure { try? FileManager.default.removeItem(at: url); throw failure }
-            guard written > 0 else { try? FileManager.default.removeItem(at: url); throw RecordingError(message: "nothing recorded") }
-            return Recording(audioPath: name, seconds: Double(written) / Self.sampleRate)
+    /// Waits for the queued audio without blocking a thread, closes the file, renames it to its final name and returns
+    /// it; on any earlier error deletes the partial file and throws that error.
+    func finish() async throws -> Recording {
+        try await withCheckedThrowingContinuation { cont in
+            queue.async { [self] in
+                file = nil // closing finalises the m4a
+                do {
+                    if let failure = lock.withLock({ failure }) { throw failure }
+                    guard written > 0 else { throw RecordingError(message: "nothing recorded") }
+                    try FileManager.default.moveItem(at: partialURL, to: finalURL)
+                    cont.resume(returning: Recording(audioPath: name, seconds: Double(written) / Self.sampleRate))
+                } catch {
+                    try? FileManager.default.removeItem(at: partialURL)
+                    cont.resume(throwing: error)
+                }
+            }
         }
     }
+}
 
-    /// Closes and deletes the file (session cancelled).
-    func discard() {
-        queue.sync { file = nil; try? FileManager.default.removeItem(at: url) }
+/// A session's optional recording: nothing when recordings are off, a failure kept for the caller when the file
+/// cannot be created. This is the part of `RecitationSession` that decides what happens to the audio.
+nonisolated final class SessionRecording: @unchecked Sendable { // written once in init, then read-only
+    private let recorder: SessionRecorder?
+    private let openError: Error?
+
+    /// `folder` nil = recordings off.
+    init(folder: () async throws -> URL?) async {
+        var recorder: SessionRecorder?, error: Error?
+        do { if let dir = try await folder() { recorder = try SessionRecorder(folder: dir) } } catch let e { error = e }
+        self.recorder = recorder; openError = error
+    }
+
+    func append(_ samples: [Float], start: Int) { recorder?.append(samples, start: start) }
+
+    /// nil = recording is off; otherwise the file or the reason there is none.
+    func finish() async -> Result<Recording, Error>? {
+        if let openError { return .failure(openError) }
+        guard let recorder else { return nil }
+        do { return .success(try await recorder.finish()) } catch { return .failure(error) }
     }
 }

@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The Dock's icon comes from LaunchServices' cache, which loses it for a rebuilt or moved bundle (stale or
         // duplicate Quran.app copies); setting it from the asset catalog keeps it showing while the app runs.
         if let icon = NSImage(named: "AppIcon") { NSApp.applicationIconImage = icon }
+        RecordingStore.sweepInBackground()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

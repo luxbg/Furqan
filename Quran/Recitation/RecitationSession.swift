@@ -26,14 +26,19 @@ nonisolated final class RecitationSession {
     /// Reveal button presses waiting for the loop, which owns the tracker.
     private let revealLock = NSLock()
     private var revealRequests = 0
-    /// Nil when "keep recordings" is off or the file could not be created (reported in `onRecording`).
-    private var recorder: SessionRecorder?
+    /// Where recordings go; nil = off. Default: the real folder when the "keep recordings" setting is on.
+    private let recordingFolder: () async throws -> URL?
+    private var recording: SessionRecording?
     /// Called once, from the loop's thread, after the loop ends: the finished recording, or why there is none.
     /// nil result = recording is off. The caller stores `audioPath` on the session row. Set before `start()`.
     var onRecording: (@Sendable (Result<Recording, Error>?) -> Void)?
 
-    init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState) {
+    init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState,
+         recordingFolder: @escaping () async throws -> URL? = {
+             await MainActor.run { AppSettings.shared.keepRecordings } ? try RecordingStore.folder() : nil
+         }) {
         self.audio = audio
+        self.recordingFolder = recordingFolder
         self.barState = barState
     }
 
@@ -63,12 +68,7 @@ nonisolated final class RecitationSession {
                 loopExited.signal()
                 return
             }
-            let keep = await MainActor.run { AppSettings.shared.keepRecordings }
-            var recordingError: Error?
-            if keep {
-                do { recorder = try SessionRecorder(folder: try RecordingStore.folder()) }
-                catch { recordingError = error; print("Recording unavailable: \(error)") }
-            }
+            recording = await SessionRecording(folder: recordingFolder)
             let locating = tracker.snapshot
             await MainActor.run {
                 barState.tracking = locating
@@ -84,12 +84,10 @@ nonisolated final class RecitationSession {
             }
             finish()
             audio.stop()
-            if let recordingError { onRecording?(.failure(recordingError)) }
-            else if let recorder {
-                let result = Result { try recorder.finish() }
-                if case .failure(let error) = result { print("Recording failed: \(error)") }
-                onRecording?(result)
-            } else { onRecording?(nil) }
+            let result = await recording?.finish()
+            if case .failure(let error) = result { print("Recording failed: \((error as NSError).domain) \((error as NSError).code)") }
+            onRecording?(result)
+            RecordingStore.sweepInBackground()
             loopExited.signal()
             await MainActor.run { barState.isPreparing = false }
         }
@@ -130,7 +128,7 @@ nonisolated final class RecitationSession {
         let start = total - count
         fed = total
         didFeed = true
-        recorder?.append(chunk, start: start)
+        recording?.append(chunk, start: start)
         // Silence first: an update's stop decisions need the silences up to its audio.
         for event in detector.process(chunk, start: start) { tracker?.silence(event) }
         if let update = asr.push(chunk) {
