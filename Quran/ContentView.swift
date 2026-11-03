@@ -32,6 +32,8 @@ struct ContentView: View {
     @State private var mountedRightPages: [Int]
     @State private var recitationBar = RecitationBarState()
     @State private var recitationSession: RecitationSession?
+    /// History / Session shown over the page. The page stays mounted underneath, so closing restores it as it was.
+    @State private var overlayRouter = OverlayRouter()
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
     /// speculatively warm, in whichever direction the user just paged -
@@ -145,6 +147,9 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .background(pageBackground)
+        // Quran pages read right-to-left whatever the app language; the page layout below is spelled out explicitly.
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(overlayRouter.isOpen)
         .overlay(alignment: .bottom) {
             RecitationControlBar(state: recitationBar) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
@@ -165,7 +170,16 @@ struct ContentView: View {
             } onRevealNext: {
                 recitationSession?.revealNext()
             }
+            .disabled(overlayRouter.isOpen)
+            .accessibilityHidden(overlayRouter.isOpen)
         }
+        .overlay {
+            if let overlay = overlayRouter.current {
+                OverlayHost(overlay: overlay, router: $overlayRouter)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
         .onAppear {
             NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
                 handleKeyDown($0)
@@ -178,6 +192,12 @@ struct ContentView: View {
                 direction: .forward,
                 count: preloadLookahead
             )
+            // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
+            switch ProcessInfo.processInfo.environment["QURAN_OVERLAY"] {
+            case "history": overlayRouter.open(.history)
+            case "session": overlayRouter.open(.session(1))
+            default: break
+            }
         }
         .onChange(of: rightPage) { _, newValue in
             UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
@@ -328,7 +348,7 @@ struct ContentView: View {
     /// Two-finger trackpad swipe. Content follows the fingers (same sign
     /// as a drag), whatever the "natural scrolling" setting.
     private func handleScroll(_ event: NSEvent) -> NSEvent? {
-        guard event.hasPreciseScrollingDeltas, containerWidth > 0 else { return event }
+        guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen else { return event }
         if event.phase == .began {
             scrollTranslation = 0
             scrollVelocity = 0
@@ -449,6 +469,10 @@ struct ContentView: View {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+        if overlayRouter.isOpen {
+            if event.keyCode == 53 { overlayRouter.close(); return nil }  // Esc
+            return event  // page turns wait until the overlay is closed
+        }
         switch event.keyCode {
         case 123:  // left arrow -> forward in reading order (right-to-left)
             if adjacentRightPage(after: rightPage) != nil {
