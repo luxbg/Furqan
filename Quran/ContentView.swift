@@ -178,7 +178,7 @@ struct ContentView: View {
             } onHistory: {
                 showHistory()
             } onSettings: {
-                openSettings()
+                _ = openSettings()
             }
             // Measures the bar as drawn, including its own 28 pt bottom padding; the overlay adds no outer padding.
             .background(GeometryReader { Color.clear.preference(key: BarHeightKey.self, value: $0.size.height) })
@@ -504,19 +504,23 @@ struct ContentView: View {
 
     private func showHistory() {
         guard !recitationBar.isRecording else { return }  // a session needs the page
-        overlayRouter.open(.history)
+        overlayRouter.toggleHistory()
     }
 
-    /// TODO(#42): open the Settings window once it exists; until then the button and Cmd+, do nothing.
-    private func openSettings() {}
+    /// Asks the app to open its Settings scene. There is none until #42, so this returns false and nothing happens;
+    /// once #42 adds a `Settings` scene the button and Cmd+, open it with no change here.
+    @discardableResult private func openSettings() -> Bool {
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         // Cmd+Y and Cmd+, work with the bar hidden too, so they live here and not on the buttons. Menu-bar items come with #30.
-        if event.modifierFlags.contains(.command), event.window === hostWindow, !recitationBar.isPreparing {
-            switch event.charactersIgnoringModifiers {
-            case "y": showHistory(); return nil
-            case ",": openSettings(); return nil
-            default: break
+        // An event is consumed only when it did something; anything else (Cmd+Shift+Y, a refused Cmd+Y) goes on.
+        if event.window === hostWindow, let shortcut = BarShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags) {
+            guard !recitationBar.isRecording, !recitationBar.isPreparing else { return event }  // a session needs the page and the bar
+            switch shortcut {
+            case .history: overlayRouter.toggleHistory(); return nil
+            case .settings: return openSettings() ? nil : event
             }
         }
         // Esc steps an overlay back; page turns wait until it is closed.

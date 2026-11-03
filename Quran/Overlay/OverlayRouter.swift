@@ -34,6 +34,11 @@ struct OverlayRouter: Equatable {
 
     mutating func close() { current = nil }
 
+    /// Cmd+Y: History closes if it is what is shown; from the page or a Session it opens.
+    mutating func toggleHistory() {
+        if current == .history { close() } else { open(.history) }
+    }
+
     /// A session goes back to History; History goes back to the page.
     mutating func back() {
         if case .session = current { current = .history } else { current = nil }

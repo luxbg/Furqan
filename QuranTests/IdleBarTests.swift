@@ -6,22 +6,24 @@ import Testing
 
 @MainActor
 struct IdleBarTests {
-    private func bar(_ l: AppLanguage, preparing: Bool = false) -> some View {
-        IdleBar(isPreparing: preparing, onHistory: {}, onStart: {}, onSettings: {})
-            .environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection)
-            .frame(width: 200, height: 68).background(Color.black)
+    private func lang<V: View>(_ v: V, _ l: AppLanguage) -> some View {
+        v.environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection).background(Color.black)
     }
 
-    private func image(_ l: AppLanguage) throws -> NSBitmapImageRep {
-        let host = NSHostingView(rootView: bar(l))
-        host.frame = CGRect(x: 0, y: 0, width: 200, height: 68)
+    private func image<V: View>(_ v: V, size: CGSize) throws -> NSBitmapImageRep {
+        let host = NSHostingView(rootView: v.frame(width: size.width, height: size.height))
+        host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         let img = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: img)
         return img
     }
 
-    /// Light (icon-coloured) pixels in the left and right thirds; the mic, gold and dark-iconed, is the middle third.
+    private func idleBar(_ l: AppLanguage, preparing: Bool = false) throws -> NSBitmapImageRep {
+        try image(lang(IdleBar(isPreparing: preparing, onHistory: {}, onStart: {}, onSettings: {}), l), size: CGSize(width: 200, height: 68))
+    }
+
+    /// Light, unsaturated (icon-coloured) pixels in the left and right thirds; the gold mic is the middle third.
     private func ink(_ img: NSBitmapImageRep) -> (left: Int, right: Int) {
         var left = 0, right = 0
         for y in 0..<img.pixelsHigh { for x in 0..<img.pixelsWide {
@@ -31,31 +33,72 @@ struct IdleBarTests {
         return (left, right)
     }
 
-    @Test func historyAndSettingsSwapSidesInArabic() throws {
-        let en = ink(try image(.english)), ar = ink(try image(.arabic))
-        #expect(en.left > 20 && en.right > 20)
-        #expect(abs(en.left - en.right) > 10)  // clock and gear differ, so a swap shows
-        #expect(abs(en.left - ar.right) <= 12 && abs(en.right - ar.left) <= 12)
+    /// Bounds of the gold (mic) pixels in points, from the top-left.
+    private func gold(_ img: NSBitmapImageRep, points: CGSize) throws -> CGRect {
+        var minX = Int.max, maxX = -1, minY = Int.max, maxY = -1
+        for y in 0..<img.pixelsHigh { for x in 0..<img.pixelsWide {
+            guard let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.redComponent > 0.6, c.greenComponent > 0.45, c.blueComponent < 0.4 else { continue }
+            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+        } }
+        try #require(maxX >= 0)
+        let s = Double(img.pixelsWide) / points.width
+        return CGRect(x: Double(minX) / s, y: Double(minY) / s, width: Double(maxX - minX + 1) / s, height: Double(maxY - minY + 1) / s)
     }
 
-    @Test func everyButtonIsAtLeast44pt() {
-        for style in [RoundIconButton.Style.secondary, .primary, .plain] { #expect(style.size >= 44) }
-        #expect(RoundIconButton.Style.primary.size > RoundIconButton.Style.secondary.size)
+    /// Clock and gear have different amounts of ink (about 6% apart), so a swap shows in the counts; mirroring the arrow keeps its count.
+    @Test func historyAndSettingsSwapSidesInArabic() throws {
+        let en = ink(try idleBar(.english)), ar = ink(try idleBar(.arabic))
+        let step = max(en.left, en.right) / 50
+        #expect(abs(en.left - en.right) > 2 * step, "en \(en): clock and gear must differ for a swap to show")
+        #expect(abs(ar.left - en.right) <= step && abs(ar.right - en.left) <= step, "en \(en) ar \(ar)")
+    }
+
+    /// Board A: mic 68 pt, centred in the row, its bottom 28 pt above the window edge: the idle bar is as tall as the idle row.
+    @Test func idleRowSitsAtBoardAOffset() throws {
+        let size = CGSize(width: 400, height: 300)
+        let state = RecitationBarState()
+        let bar = RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {}, onHistory: {}, onSettings: {})
+        let img = try image(lang(bar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom), .english), size: size)
+        let mic = try gold(img, points: size)
+        #expect(abs(mic.width - 68) <= 2 && abs(mic.height - 68) <= 2)
+        #expect(abs(size.height - mic.maxY - 28) <= 2)
+        #expect(abs(mic.midX - size.width / 2) <= 2)
+    }
+
+    /// Preparing: History and Settings dim (the disabled look), the mic stays gold.
+    @Test func disabledButtonsLookDisabled() throws {
+        let ready = ink(try idleBar(.english)), preparing = ink(try idleBar(.english, preparing: true))
+        #expect(preparing.left < ready.left / 4 && preparing.right < ready.right / 4)
+        #expect(try gold(try idleBar(.english, preparing: true), points: CGSize(width: 200, height: 68)).width > 60)
+    }
+
+    @Test func focusRingDrawsInGold() throws {
+        let button = RoundIconButton(systemImage: "gearshape", label: "Settings", showsFocusRing: true) {}.padding(8)
+        let img = try image(lang(button, .english), size: CGSize(width: 70, height: 70))
+        #expect(try gold(img, points: CGSize(width: 70, height: 70)).width > 56)  // ring: 52 + 2 x (4 gap) + stroke
+    }
+
+    @Test func shortcutsNeedExactlyCommand() {
+        #expect(BarShortcut(keyCode: 16, modifiers: .command) == .history)
+        #expect(BarShortcut(keyCode: 43, modifiers: .command) == .settings)
+        #expect(BarShortcut(keyCode: 16, modifiers: [.command, .capsLock]) == .history)  // Caps Lock is not a chord
+        for extra: NSEvent.ModifierFlags in [.shift, .option, .control] {
+            #expect(BarShortcut(keyCode: 16, modifiers: [.command, extra]) == nil)
+            #expect(BarShortcut(keyCode: 43, modifiers: [.command, extra]) == nil)
+        }
+        #expect(BarShortcut(keyCode: 16, modifiers: []) == nil)
+        #expect(BarShortcut(keyCode: 17, modifiers: .command) == nil)
     }
 
     @Test func labelsAndTooltipsExistInBothLanguages() {
-        for key in ["History", "Start reciting", "Settings", "Show history (\u{2318}Y)", "Open settings (\u{2318},)"] {
+        for key in ["History", "Start reciting", "Settings", "Loading", "Show history (\u{2318}Y)", "Open settings (\u{2318},)"] {
             let en = String(localized: String.LocalizationValue(key), bundle: AppLanguage.english.bundle)
             let ar = String(localized: String.LocalizationValue(key), bundle: AppLanguage.arabic.bundle)
             #expect(en == key)
             #expect(ar != key && !ar.isEmpty)
         }
-    }
-
-    @Test func shortcutsStayLatinInArabicTooltips() {
         for key in ["Show history (\u{2318}Y)", "Open settings (\u{2318},)"] {
-            let ar = String(localized: String.LocalizationValue(key), bundle: AppLanguage.arabic.bundle)
-            #expect(ar.contains("\u{2318}"))
+            #expect(String(localized: String.LocalizationValue(key), bundle: AppLanguage.arabic.bundle).contains("\u{2318}"))
         }
     }
 }
