@@ -7,6 +7,15 @@ enum Overlay: Equatable {
 
     /// Stand-in until History lists real sessions (#32).
     static let placeholderSessionID: Int64 = 1
+
+    /// The `QURAN_OVERLAY` launch value (DEBUG): "history" or "session".
+    init?(launchValue: String?) {
+        switch launchValue {
+        case "history": self = .history
+        case "session": self = .session(Self.placeholderSessionID)
+        default: return nil
+        }
+    }
 }
 
 /// Which overlay, if any, covers the page. Pure state: the page underneath is only ever hidden, never touched.

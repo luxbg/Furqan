@@ -203,11 +203,7 @@ struct ContentView: View {
             )
             #if DEBUG
             // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
-            switch ProcessInfo.processInfo.environment["QURAN_OVERLAY"] {
-            case "history": overlayRouter.open(.history)
-            case "session": overlayRouter.open(.session(Overlay.placeholderSessionID))
-            default: break
-            }
+            if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
             #endif
         }
         .onDisappear {
@@ -501,6 +497,13 @@ struct ContentView: View {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+        #if DEBUG
+        // Cmd+Y opens History until the bar button (#23) and the real shortcut (#30) exist.
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "y", event.window === hostWindow {
+            overlayRouter.open(.history)
+            return nil
+        }
+        #endif
         // Esc steps an overlay back; page turns wait until it is closed.
         switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: event.window != nil && event.window === hostWindow) {
         case .passThrough: return event

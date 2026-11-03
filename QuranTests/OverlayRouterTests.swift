@@ -81,4 +81,19 @@ final class OverlayRouterTests: XCTestCase {
         var closed = OverlayRouter()
         XCTAssertEqual(closed.route(keyCode: 123, inOurWindow: false), .passThrough)
     }
+
+    func testLaunchValues() {
+        XCTAssertEqual(Overlay(launchValue: "history"), .history)
+        XCTAssertEqual(Overlay(launchValue: "session"), .session(Overlay.placeholderSessionID))
+        XCTAssertNil(Overlay(launchValue: nil))
+        XCTAssertNil(Overlay(launchValue: "nope"))
+    }
+
+    /// The load-complete / recording transitions never touch the router; only starting to recite closes it, by design.
+    func testOpenSurvivesUnrelatedStateChanges() {
+        var r = OverlayRouter()
+        r.open(.history)
+        _ = r.route(keyCode: 123, inOurWindow: true)  // stray key
+        XCTAssertEqual(r.current, .history)
+    }
 }
