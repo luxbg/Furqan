@@ -19,6 +19,10 @@ struct ContentView: View {
     /// Narrow window: show one page at a time (`rightPage` is then simply
     /// the current page, any parity) instead of a facing spread.
     @State private var singlePage = false
+    @State private var scrollTranslation: CGFloat = 0
+    @State private var scrollIsHorizontal = false
+    @State private var scrollVelocity: CGFloat = 0
+    @State private var scrollLastTime: TimeInterval = 0
     /// Right-page numbers whose WKWebView should stay mounted (and
     /// therefore loaded), oldest-visited first, capped at
     /// `maxMountedSpreads`. Recency-based rather than a fixed distance
@@ -62,6 +66,11 @@ struct ContentView: View {
         static let commitCeiling: CGFloat = 260
         static let flickPredictedFraction: CGFloat = 0.6
         static let flickMinRealDrag: CGFloat = 44
+        /// Trackpad flick: points/second, tiny minimum travel, and how
+        /// stale (seconds) the last movement may be at lift-off.
+        static let scrollFlickVelocity: CGFloat = 500
+        static let scrollFlickMinDrag: CGFloat = 15
+        static let scrollFlickMaxIdle: TimeInterval = 0.08
         /// Resistance applied when dragging past the first/last spread,
         /// where there's no neighbor to reveal.
         static let reboundFactor: CGFloat = 0.3
@@ -89,9 +98,8 @@ struct ContentView: View {
                 // stale content back onscreen before it catches up.
                 //
                 // Dragging right (positive translation) reveals the
-                // previous spread sliding in from the right, mirroring
-                // the arrow-key/transition convention that "forward"
-                // (toward higher page numbers) moves content leftward.
+                // next spread sliding in from the left, as when turning
+                // a right-to-left book.
                 ForEach(visibleRightPages, id: \.self) { right in
                     spreadView(for: right)
                         .offset(
@@ -161,6 +169,9 @@ struct ContentView: View {
         .onAppear {
             NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
                 handleKeyDown($0)
+            }
+            NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) {
+                handleScroll($0)
             }
             preload(
                 ahead: rightPage,
@@ -287,32 +298,68 @@ struct ContentView: View {
             }
             .onEnded { value in
                 let translation = value.translation.width
-                let predicted = value.predictedEndTranslation.width
-                let commitThreshold = min(
-                    max(
-                        width * DragPhysics.commitFraction,
-                        DragPhysics.commitFloor
-                    ),
-                    DragPhysics.commitCeiling
+                finishDrag(
+                    translation: translation,
+                    flick: abs(value.predictedEndTranslation.width)
+                        >= width * DragPhysics.flickPredictedFraction
+                        && abs(translation) >= DragPhysics.flickMinRealDrag,
+                    width: width
                 )
-                let commits =
-                    abs(translation) >= commitThreshold
-                    || (abs(predicted) >= width
-                        * DragPhysics.flickPredictedFraction
-                        && abs(translation) >= DragPhysics.flickMinRealDrag)
-
-                if translation < 0, commits,
-                    adjacentRightPage(before: rightPage) != nil
-                {
-                    commit(toward: .backward, width: width)
-                } else if translation > 0, commits,
-                    adjacentRightPage(after: rightPage) != nil
-                {
-                    commit(toward: .forward, width: width)
-                } else {
-                    snapBack()
-                }
             }
+    }
+
+    /// Commits or snaps back; shared by mouse drags and trackpad scrolls.
+    private func finishDrag(translation: CGFloat, flick: Bool, width: CGFloat) {
+        let commitThreshold = min(
+            max(width * DragPhysics.commitFraction, DragPhysics.commitFloor),
+            DragPhysics.commitCeiling
+        )
+        let commits = abs(translation) >= commitThreshold || flick
+
+        if translation < 0, commits, adjacentRightPage(before: rightPage) != nil {
+            commit(toward: .backward, width: width)
+        } else if translation > 0, commits, adjacentRightPage(after: rightPage) != nil {
+            commit(toward: .forward, width: width)
+        } else {
+            snapBack()
+        }
+    }
+
+    /// Two-finger trackpad swipe. Content follows the fingers (same sign
+    /// as a drag), whatever the "natural scrolling" setting.
+    private func handleScroll(_ event: NSEvent) -> NSEvent? {
+        guard event.hasPreciseScrollingDeltas, containerWidth > 0 else { return event }
+        if event.phase == .began {
+            scrollTranslation = 0
+            scrollVelocity = 0
+            scrollIsHorizontal = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+        }
+        guard scrollIsHorizontal else { return event }
+        // Momentum after lift-off is ignored; the commit spring takes over.
+        if event.momentumPhase != [] { return nil }
+
+        let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+        if event.phase == .changed || event.phase == .began {
+            let dt = event.timestamp - scrollLastTime
+            if scrollLastTime > 0, dt > 0 {
+                // Smoothed points/second; the lift-off event itself carries no delta.
+                scrollVelocity = 0.6 * sign * event.scrollingDeltaX / dt + 0.4 * scrollVelocity
+            }
+            scrollLastTime = event.timestamp
+            scrollTranslation += sign * event.scrollingDeltaX
+            dragOffset = resistedOffset(for: scrollTranslation)
+        } else if event.phase == .ended || event.phase == .cancelled {
+            // A pause before lift-off means the user stopped, not flicked.
+            let live = event.timestamp - scrollLastTime < DragPhysics.scrollFlickMaxIdle
+            let flick = live
+                && abs(scrollVelocity) >= DragPhysics.scrollFlickVelocity
+                && scrollVelocity * scrollTranslation > 0
+                && abs(scrollTranslation) >= DragPhysics.scrollFlickMinDrag
+            finishDrag(translation: scrollTranslation, flick: flick, width: containerWidth)
+            scrollTranslation = 0
+            scrollLastTime = 0
+        }
+        return nil
     }
 
     private func resistedOffset(for translation: CGFloat) -> CGFloat {
