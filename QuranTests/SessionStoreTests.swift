@@ -149,6 +149,38 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int, 0o600)
     }
 
+    func testExistingLooseFileIsTightened() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o644]))
+        _ = try SessionStore(path: path)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int, 0o600)
+    }
+
+    func testCreateFailureThrows() {
+        XCTAssertThrowsError(try SessionStore(path: NSTemporaryDirectory() + "no-such-dir-\(UUID().uuidString)/h.sqlite"))
+    }
+
+    func testInvalidInputRejected() throws {
+        let store = try SessionStore(path: ":memory:")
+        for bad in [-0.1, 1.1, .nan] {
+            var s = sample(); s.accuracy = bad
+            XCTAssertThrowsError(try store.save(s))
+        }
+        var s = sample(); s.firstFlat = 15
+        XCTAssertThrowsError(try store.save(s))
+        s = sample(); s.firstFlat = -1
+        XCTAssertThrowsError(try store.save(s))
+        s = sample(); s.firstPage = 3
+        XCTAssertThrowsError(try store.save(s))
+        s = sample(); s.firstPage = -1
+        XCTAssertThrowsError(try store.save(s))
+        XCTAssertTrue(try store.sessions().isEmpty)
+        let id = try store.save(sample())
+        XCTAssertThrowsError(try store.setMarkedCorrect(sessionID: id, flat: 12, true, accuracy: 2))
+        XCTAssertEqual(try store.session(id: id)?.accuracy, 0.8)
+    }
+
     func testDefaultPath() throws {
         let base = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }

@@ -51,7 +51,10 @@ nonisolated final class SessionStore {
     init(path: String? = nil) throws {
         let p = try path ?? Self.defaultPath()
         if p != ":memory:" { // owner-only before SQLite writes anything, so a failed open or migration cannot leave looser perms
-            if !FileManager.default.fileExists(atPath: p) { FileManager.default.createFile(atPath: p, contents: nil, attributes: [.posixPermissions: 0o600]) }
+            if !FileManager.default.fileExists(atPath: p),
+               !FileManager.default.createFile(atPath: p, contents: nil, attributes: [.posixPermissions: 0o600]) {
+                throw SessionStoreError(message: "create \(p)")
+            }
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p)
         }
         guard sqlite3_open(p, &db) == SQLITE_OK else { throw SessionStoreError(message: "open \(p)") }
@@ -80,6 +83,10 @@ nonisolated final class SessionStore {
     /// Saves a finished session with its words and mistakes in one transaction. Returns the new id.
     @discardableResult
     func save(_ s: SessionRecord) throws -> Int64 {
+        try Self.check(accuracy: s.accuracy)
+        guard 0 <= s.firstFlat, s.firstFlat <= s.lastFlat, 0 <= s.firstPage, s.firstPage <= s.lastPage else {
+            throw SessionStoreError(message: "bad range: words \(s.firstFlat)...\(s.lastFlat), pages \(s.firstPage)...\(s.lastPage)")
+        }
         try exec("BEGIN")
         do {
             try run("INSERT INTO sessions (date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path) VALUES (?,?,?,?,?,?,?,?)",
@@ -122,6 +129,7 @@ nonisolated final class SessionStore {
     /// Flags a word's red mark as marked-correct (#66), or clears it (undo), and stores the new `accuracy`, which the caller recomputes.
     /// The mistakes rows are not touched. Only words that ended as mistakes (red) can be marked; anything else throws.
     func setMarkedCorrect(sessionID: Int64, flat: Int, _ marked: Bool, accuracy: Double) throws {
+        try Self.check(accuracy: accuracy)
         try exec("BEGIN")
         do {
             try run("UPDATE word_results SET marked_correct = ? WHERE session_id = ? AND flat = ? AND outcome = 1", [.i(marked ? 1 : 0), .i64(sessionID), .i(flat)])
@@ -138,6 +146,10 @@ nonisolated final class SessionStore {
     func delete(id: Int64) throws { try run("DELETE FROM sessions WHERE id = ?", [.i64(id)]) }
 
     func deleteAll() throws { try run("DELETE FROM sessions", []) }
+
+    private static func check(accuracy: Double) throws {
+        guard (0.0...1.0).contains(accuracy) else { throw SessionStoreError(message: "accuracy \(accuracy) not in 0...1") }
+    }
 
     // MARK: Schema
 
