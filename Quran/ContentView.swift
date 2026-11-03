@@ -232,6 +232,11 @@ struct ContentView: View {
         }
     }
 
+    /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
+    private var showsBar: Bool {
+        overlayRouter.showsBar(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing)
+    }
+
     /// The immediate neighbor spreads are always mounted (needed for
     /// the drag itself to reveal them), unioned with whatever recency
     /// history `mountedRightPages` has retained. Without the recency
@@ -240,11 +245,6 @@ struct ContentView: View {
     /// forces a full reload, which briefly shows the background color
     /// where its content should be while the reload's JS is still
     /// repositioning the crops.
-    /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
-    private var showsBar: Bool {
-        overlayRouter.showsBar(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing)
-    }
-
     private var visibleRightPages: [Int] {
         let required = [
             adjacentRightPage(before: rightPage), rightPage,
