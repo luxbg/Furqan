@@ -85,7 +85,7 @@ final class SessionStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(atPath: path) }
         var raw: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &raw), SQLITE_OK)
-        sqlite3_exec(raw, "PRAGMA user_version = 99", nil, nil, nil)
+        XCTAssertEqual(sqlite3_exec(raw, "PRAGMA user_version = 99", nil, nil, nil), SQLITE_OK)
         sqlite3_close(raw)
         XCTAssertThrowsError(try SessionStore(path: path))
     }
@@ -94,11 +94,12 @@ final class SessionStoreTests: XCTestCase {
         let path = NSTemporaryDirectory() + "store-\(UUID().uuidString).sqlite"
         defer { try? FileManager.default.removeItem(atPath: path) }
         var raw: OpaquePointer?
-        sqlite3_open(path, &raw)
-        sqlite3_exec(raw, "CREATE TABLE mistakes (x)", nil, nil, nil) // collides with the v1 schema, after sessions is created
+        XCTAssertEqual(sqlite3_open(path, &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, "CREATE TABLE mistakes (x)", nil, nil, nil), SQLITE_OK) // collides with the v1 schema, after sessions is created
         sqlite3_close(raw)
         XCTAssertThrowsError(try SessionStore(path: path))
-        sqlite3_open(path, &raw)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(sqlite3_open(path, &raw), SQLITE_OK)
         defer { sqlite3_close(raw) }
         var st: OpaquePointer?
         sqlite3_prepare_v2(raw, "SELECT count(*) FROM sqlite_master WHERE name = 'sessions'", -1, &st, nil)
@@ -115,8 +116,8 @@ final class SessionStoreTests: XCTestCase {
         let store = try SessionStore(path: path)
         let id = try store.save(sample())
         var raw: OpaquePointer?
-        sqlite3_open(path, &raw)
-        sqlite3_exec(raw, "UPDATE mistakes SET type = 'bogus'", nil, nil, nil)
+        XCTAssertEqual(sqlite3_open(path, &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, "UPDATE mistakes SET type = 'bogus'", nil, nil, nil), SQLITE_OK)
         sqlite3_close(raw)
         XCTAssertThrowsError(try store.session(id: id))
     }
@@ -135,8 +136,8 @@ final class SessionStoreTests: XCTestCase {
         let id = try store.save(sample())
         // a view that prepares fine but raises integer overflow when a row is evaluated
         var raw: OpaquePointer?
-        sqlite3_open(path, &raw)
-        sqlite3_exec(raw, "DROP TABLE mistakes; CREATE VIEW mistakes AS SELECT abs(-9223372036854775807 - 1) AS id, 1 AS session_id, 1 AS flat, 'x' AS expected, NULL AS heard, 'wrong' AS type", nil, nil, nil)
+        XCTAssertEqual(sqlite3_open(path, &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, "DROP TABLE mistakes; CREATE VIEW mistakes AS SELECT abs(-9223372036854775807 - 1) AS id, 1 AS session_id, 1 AS flat, 'x' AS expected, NULL AS heard, 'wrong' AS type", nil, nil, nil), SQLITE_OK)
         sqlite3_close(raw)
         XCTAssertThrowsError(try store.session(id: id))
     }

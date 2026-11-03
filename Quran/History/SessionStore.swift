@@ -50,11 +50,14 @@ nonisolated final class SessionStore {
     /// `path` ":memory:" for tests; nil = `~/Library/Application Support/<bundle>/history.sqlite`.
     init(path: String? = nil) throws {
         let p = try path ?? Self.defaultPath()
+        if p != ":memory:" { // owner-only before SQLite writes anything, so a failed open or migration cannot leave looser perms
+            if !FileManager.default.fileExists(atPath: p) { FileManager.default.createFile(atPath: p, contents: nil) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p)
+        }
         guard sqlite3_open(p, &db) == SQLITE_OK else { throw SessionStoreError(message: "open \(p)") }
         sqlite3_busy_timeout(db, 5000)
         try exec("PRAGMA foreign_keys = ON")
         try migrate()
-        if p != ":memory:" { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p) }
     }
 
     deinit { sqlite3_close(db) }
