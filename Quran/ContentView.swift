@@ -185,6 +185,7 @@ struct ContentView: View {
             } onRevealNext: {
                 recitationSession?.revealNext()
             }
+            // Measures the bar as drawn, including its own 28 pt bottom padding; the overlay adds no outer padding.
             .background(GeometryReader { Color.clear.preference(key: BarHeightKey.self, value: $0.size.height) })
         }
         .onPreferenceChange(BarHeightKey.self) { barHeight = $0 }
@@ -534,7 +535,8 @@ private struct WindowReader: NSViewRepresentable {
 
     private final class Tracker: NSView {
         var onWindow: (NSWindow?) -> Void = { _ in }
-        override func viewDidMoveToWindow() { onWindow(window) }
+        // Deferred: this fires during a SwiftUI update, and the callback writes @State.
+        override func viewDidMoveToWindow() { DispatchQueue.main.async { [weak self] in self?.onWindow(self?.window) } }
     }
 
     func makeNSView(context: Context) -> NSView {
