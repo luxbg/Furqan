@@ -17,7 +17,7 @@ final class AppSettings {
 
     // General
     /// nil = follow the system. Same key and raw values as `AppLanguage.current`, so the setting and the app language cannot disagree.
-    var language: AppLanguage? { didSet { defaults.set(language?.rawValue ?? "system", forKey: AppLanguage.key) } }
+    var language: AppLanguage? { didSet { defaults.set(language?.rawValue ?? AppLanguage.systemRawValue, forKey: AppLanguage.key) } }
     var digitStyle: DigitStyle { didSet { defaults.set(digitStyle.rawValue, forKey: "digitStyle") } }
     // Reading
     var pageLayout: PageLayout { didSet { defaults.set(pageLayout.rawValue, forKey: "pageLayout") } }

@@ -37,7 +37,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(suite.string(forKey: AppLanguage.key), "ar")
         XCTAssertEqual(AppLanguage.resolve(suite.string(forKey: AppLanguage.key)), .arabic)
         s.language = nil
-        XCTAssertEqual(suite.string(forKey: AppLanguage.key), "system")
+        XCTAssertEqual(suite.string(forKey: AppLanguage.key), AppLanguage.systemRawValue)
         XCTAssertNil(AppSettings(defaults: suite).language)
     }
 
