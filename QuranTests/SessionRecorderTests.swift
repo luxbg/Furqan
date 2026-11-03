@@ -50,6 +50,19 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 
+    func testAppendAfterFailureQueuesNothingAndKeepsPendingBalanced() async throws {
+        let r = try SessionRecorder(folder: folder)
+        r.append(tone(seconds: 1), start: 100) // start > written 0: pads silence, ok
+        r.append(tone(seconds: 1), start: 0)   // out of order: fails
+        await assertThrows { try await r.finish() }
+        XCTAssertEqual(r.pendingSamples, 0)
+        r.append(tone(seconds: 1), start: 0)   // after failure: dropped before the queue
+        await assertThrows { try await r.finish() } // runs behind anything queued, so a stray decrement would show
+        XCTAssertEqual(r.pendingSamples, 0)
+        r.append([Float](repeating: 0, count: Int(SessionRecorder.maxPendingSeconds * 16_000) + 1), start: 0) // overflow path too
+        XCTAssertEqual(r.pendingSamples, 0)
+    }
+
     func testEmptyRecordingThrows() async throws {
         let r = try SessionRecorder(folder: folder)
         await assertThrows { try await r.finish() }

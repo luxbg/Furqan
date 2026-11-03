@@ -185,18 +185,26 @@ nonisolated final class SessionRecorder: @unchecked Sendable { // `file`/`writte
         } catch { try? FileManager.default.removeItem(at: partialURL); throw error }
     }
 
+    /// Samples queued but not yet written (tests).
+    var pendingSamples: Int { lock.withLock { pending } }
+
     private func fail(_ error: Error) { lock.withLock { if failure == nil { failure = error } } }
 
     /// `start` is the sample index of `samples[0]` in the session. A jump forward (the capture window overflowed)
     /// is filled with silence so the file keeps the session's real duration.
     func append(_ samples: [Float], start: Int) {
-        let over: Bool = lock.withLock {
-            guard failure == nil else { return false }
-            if Double(pending + samples.count) > Self.maxPendingSeconds * Self.sampleRate { return true }
+        enum Admit { case skip, overflow, queued }
+        let admit: Admit = lock.withLock {
+            guard failure == nil else { return .skip } // already failed: drop quietly, `finish` throws the first error
+            if Double(pending + samples.count) > Self.maxPendingSeconds * Self.sampleRate { return .overflow }
             pending += samples.count
-            return false
+            return .queued
         }
-        if over { fail(RecordingError(message: "write backlog over \(Int(Self.maxPendingSeconds)) s, recording abandoned")); return }
+        switch admit {
+        case .skip: return
+        case .overflow: fail(RecordingError(message: "write backlog over \(Int(Self.maxPendingSeconds)) s, recording abandoned")); return
+        case .queued: break
+        }
         queue.async { [self] in
             defer { lock.withLock { pending -= samples.count } }
             guard lock.withLock({ failure }) == nil, let file else { return }
