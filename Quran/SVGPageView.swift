@@ -187,13 +187,18 @@ struct MushafPageView: NSViewRepresentable {
             var margin = __hizb.onLeft ? edgeL : W - edgeR;
             var host = __hizb.host, yPx = offY + (__hizb.y - cb.y) * scale, bx = __hizb.box;
             // bx: the marker art's box around the centre of its text, in page units; drawn at page scale if it fits
-            var size = bx ? bx[2] * Math.min(scale, (margin - 4) / bx[2]) : Math.min(70, margin - 4);
+            var gap = 2 * scale;  // the marker sits just outside the frame
+            var size = bx ? bx[2] * Math.min(scale, (margin - gap - 2) / bx[2]) : Math.min(70, margin - 4);
             if (size < 16) { host.style.visibility = 'hidden'; return; }
             if (bx) {
                 var k = size / bx[2];
                 host.style.width = size + 'px';
                 host.style.height = (bx[3] * k) + 'px';
                 host.style.top = (yPx + bx[1] * k) + 'px';
+                host.style.left = (__hizb.onLeft ? edgeL - gap - size : edgeR + gap) + 'px';
+                host.style.right = '';
+                host.style.visibility = 'visible';
+                return;
             } else {
                 host.style.width = size + 'px';
                 host.style.height = size + 'px';
@@ -293,12 +298,15 @@ struct MushafPageView: NSViewRepresentable {
             if (hizbTarget && hizbHost && contentBox) {
                 var hbox = hizbTarget.getBBox();
                 var hpad = Math.max(hbox.width, hbox.height) * 0.1;
-                var hizbArt = document.getElementById('pf-hizb-art');
+                // Two-row text (juz, full hizb) gets the tall cartouche; quarter and sajda markers keep the arch.
+                var hizbArt = document.getElementById(hbox.height < 19.5 ? 'pf-juz-art' : 'pf-hizb-art');
                 var artBox = hizbArt ? hizbArt.getAttribute('data-box').split(' ').map(Number) : null;
                 if (artBox) {
                     // Frame art for the marker, centred on its text.
                     var hcx = hbox.x + hbox.width / 2, hcy = hbox.y + hbox.height / 2;
-                    document.getElementById('pf-hizb-use').setAttribute('transform', 'translate(' + hcx + ' ' + hcy + ')');
+                    var hu = document.getElementById('pf-hizb-use');
+                    hu.setAttribute('href', '#' + hizbArt.id);
+                    hu.setAttribute('transform', 'translate(' + hcx + ' ' + hcy + ')');
                     hizbHost.setAttribute('viewBox', [hcx + artBox[0], hcy + artBox[1], artBox[2], artBox[3]].join(' '));
                 } else {
                     hizbHost.setAttribute('viewBox', [

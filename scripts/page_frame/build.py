@@ -194,10 +194,36 @@ def hizb_art(c=APP):
     return '<g id="pf-hizb-art" data-box="-18.5 -41.5 37 60">%s</g>' % body
 
 
+def juz_art(c=APP):
+    """Marker for a juz or full hizb: a tall pointed cartouche, a lotus bud with interlaced rings at each end,
+    hairlines past the tips. The two-row text sits in the panel, centred on the origin."""
+    outer = ('M0 -40C2.4 -36.5 6.8 -33.5 9.6 -29.4C13.2 -24.2 16.6 -21 16.6 -14V14C16.6 21 13.2 24.2 9.6 29.4C6.8 33.5 2.4 36.5 0 40'
+             'C-2.4 36.5 -6.8 33.5 -9.6 29.4C-13.2 24.2 -16.6 21 -16.6 14V-14C-16.6 -21 -13.2 -24.2 -9.6 -29.4C-6.8 -33.5 -2.4 -36.5 0 -40Z')
+    panel = 'M-11.6 -14C-11.6 -17 -9 -19.5 -6 -19.5H6C9 -19.5 11.6 -17 11.6 -14V14C11.6 17 9 19.5 6 19.5H-6C-9 19.5 -11.6 17 -11.6 14Z'
+    inner = 'M-10.4 -13.4C-10.4 -16 -8.4 -18.2 -5.8 -18.2H5.8C8.4 -18.2 10.4 -16 10.4 -13.4V13.4C10.4 16 8.4 18.2 5.8 18.2H-5.8C-8.4 18.2 -10.4 16 -10.4 13.4Z'
+    crown = ''.join([
+        '<circle cx="-2.3" cy="-24.6" r="3.4" %s/><circle cx="2.3" cy="-24.6" r="3.4" %s/>' % (stroke(c, .45), stroke(c, .45)),
+        leaf(-1.2, -23.8, -150, 8.2, 2.7, c), leaf(1.2, -23.8, -30, 8.2, 2.7, c),
+        '<path d="M-5 -19.8C-10 -20 -13.5 -23 -12.4 -26.2M5 -19.8C10 -20 13.5 -23 12.4 -26.2" %s/>' % stroke(c, .5),
+        shape('M0 -33.5C2.6 -30.5 2.9 -26 0 -22C-2.9 -26 -2.6 -30.5 0 -33.5Z', c['petal'], c, '.35'),
+        '<circle cx="0" cy="-27.4" r=".9" fill="%s"/>' % c['petal2'],
+    ])
+    body = ''.join([
+        shape(outer, c['body'], c, '.5'),
+        '<path d="%s" fill="%s" transform="scale(.86 .9)"/>' % (outer, c['ground']),
+        shape(panel, c['field'], c, '.4'),
+        '<path d="%s" %s/>' % (inner, stroke(c, .25)),
+        crown, '<g transform="scale(1 -1)">%s</g>' % crown,
+        '<circle cx="0" cy="-41.3" r=".9" fill="%s"/><circle cx="0" cy="41.3" r=".9" fill="%s"/>' % (c['light'], c['light']),
+        '<path d="M0 -42.2V-54M0 42.2V54" %s/>' % stroke(c, .5),
+    ])
+    return '<g id="pf-juz-art" data-box="-17.5 -54.5 35 109">%s</g>' % body
+
+
 def art(c=APP):
-    """Shared art for the app: the frame and the hizb marker as one hidden <svg>."""
+    """Shared art for the app: the frame and the two hizb markers as one hidden <svg>."""
     # zero-size and explicitly visible: the app hides its art container, and clip paths inherit that
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" visibility="visible">%s%s</svg>' % (frame(c), hizb_art(c))
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" visibility="visible">%s%s%s</svg>' % (frame(c), hizb_art(c), juz_art(c))
 
 
 if __name__ == '__main__':
