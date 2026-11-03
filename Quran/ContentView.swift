@@ -143,6 +143,7 @@ struct ContentView: View {
             }
         }
         // The mushaf is laid out right-to-left by hand (offsets, facing pages), whatever the app language mirrors.
+        // Applied to this subtree only: the bar `.overlay` below wraps it, so the bar follows the app language.
         .environment(\.layoutDirection, .leftToRight)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()

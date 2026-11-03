@@ -49,11 +49,10 @@ final class RecitationBarState {
         isPreparing = true
     }
 
-    /// Clean revealed words / attempted, and mistakes, in words: "96% · 2 mistakes".
-    var stats: String {
-        guard let tracking, !tracking.committed.revealed.isEmpty || tracking.mistakeCount > 0 else { return "" }
-        let mistakes = String(localized: "\(tracking.mistakeCount) mistakes", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
-        return String(localized: "\(Int((tracking.accuracy * 100).rounded()))% \u{00B7} \(mistakes)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
+    /// Clean revealed words / attempted (percent), and mistakes; nil until there is something to show.
+    var stats: (percent: Int, mistakes: Int)? {
+        guard let tracking, !tracking.committed.revealed.isEmpty || tracking.mistakeCount > 0 else { return nil }
+        return (Int((tracking.accuracy * 100).rounded()), tracking.mistakeCount)
     }
 
     func startRecording() {
@@ -107,7 +106,7 @@ struct RecitationControlBar: View {
     private let recordingHeight: CGFloat = 120
 
     private var idleLabelWidth: CGFloat {
-        state.isPreparing ? preparingWidth : (state.isExpanded || !state.stats.isEmpty ? expandedIdleWidth : idleSize)
+        state.isPreparing ? preparingWidth : (state.isExpanded || state.stats != nil ? expandedIdleWidth : idleSize)
     }
 
     private var width: CGFloat {
@@ -200,11 +199,11 @@ struct RecitationControlBar: View {
                     Image(systemName: "mic.fill")
                         .font(.system(size: 20, weight: .medium))
                 }
-                if state.isExpanded || state.isPreparing || !state.stats.isEmpty {
+                if state.isExpanded || state.isPreparing || state.stats != nil {
                     Group {
                         if state.isPreparing { Text("Loading\u{2026}") }
                         else if state.isExpanded { Text("Start Reciting") }
-                        else { Text(verbatim: state.stats) }
+                        else if let stats = state.stats { StatsText(stats) }
                     }
                         .font(.system(size: 15, weight: .semibold))
                         .fixedSize()
@@ -245,7 +244,7 @@ struct RecitationControlBar: View {
                 .environment(\.layoutDirection, .rightToLeft)
 
             HStack {
-                Text(state.stats)
+                Group { if let stats = state.stats { StatsText(stats) } }
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                     .fixedSize()
@@ -287,3 +286,6 @@ struct RecitationControlBar: View {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
+
+/// "96% \u{00B7} 2 mistakes", resolved by the environment locale so it follows the app language.
+private func StatsText(_ s: (percent: Int, mistakes: Int)) -> Text { Text("\(s.percent)% \u{00B7} \(s.mistakes) mistakes") }

@@ -31,7 +31,7 @@ struct KitGallery: View {
                 VStack(alignment: .leading, spacing: 26) {
                     Text(title).font(.system(size: 26, weight: .semibold)).foregroundStyle(Theme.text)
 
-                    section("Round icon button") {
+                    section("Round icon button" as LocalizedStringKey) {
                         HStack(spacing: 14) {
                             RoundIconButton(systemImage: "clock.arrow.circlepath", label: "History") {}
                             RoundIconButton(systemImage: "mic", label: "Start reciting", style: .primary) {}
@@ -47,13 +47,13 @@ struct KitGallery: View {
                         }
                     }
 
-                    section("Segmented control") {
+                    section("Segmented control" as LocalizedStringKey) {
                         KitSegmentedControl(options: [(0, "Gentle"), (1, "Standard"), (2, "Strict")],
                                             selection: $mode)
                             .frame(maxWidth: 360)
                     }
 
-                    section("Switch") {
+                    section("Switch" as LocalizedStringKey) {
                         KitCard {
                             VStack(spacing: 0) {
                                 KitRow(title: "Start with the page hidden ahead", subtitle: "The eye in the bar shows the whole page") {
@@ -67,7 +67,7 @@ struct KitGallery: View {
                         }
                     }
 
-                    section("Card") {
+                    section("Card" as LocalizedStringKey) {
                         HStack(spacing: 12) {
                             ForEach([(0, "Gentle" as LocalizedStringKey), (1, "Standard"), (2, "Strict")], id: \.0) { id, name in
                                 Button { strictness = id } label: {
@@ -91,7 +91,7 @@ struct KitGallery: View {
             }
         }
 
-        private func section<C: View>(_ name: String, @ViewBuilder _ content: () -> C) -> some View {
+        private func section<C: View>(_ name: LocalizedStringKey, @ViewBuilder _ content: () -> C) -> some View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(name).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                 content()

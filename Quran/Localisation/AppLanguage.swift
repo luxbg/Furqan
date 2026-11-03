@@ -18,7 +18,8 @@ enum AppLanguage: String, CaseIterable {
         return match.first.flatMap(AppLanguage.init) ?? .english
     }
 
-    var locale: Locale { Locale(identifier: rawValue) }
+    /// Latin digits in Arabic too, until the digit-style setting (#69) decides.
+    var locale: Locale { Locale(identifier: self == .arabic ? "ar-u-nu-latn" : rawValue) }
     var layoutDirection: LayoutDirection { self == .arabic ? .rightToLeft : .leftToRight }
     /// The language's own strings, for lookups that SwiftUI's environment locale does not reach.
     var bundle: Bundle { Bundle.main.path(forResource: rawValue, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main }
