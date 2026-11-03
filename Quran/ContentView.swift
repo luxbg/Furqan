@@ -142,10 +142,7 @@ struct ContentView: View {
                 preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .background(pageBackground)
-        .overlay(alignment: .bottom) {
+        .mushafStage(background: pageBackground) {
             RecitationControlBar(state: recitationBar) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
                 // instead of the mic (dev/testing).
