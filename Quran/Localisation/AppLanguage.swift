@@ -31,8 +31,13 @@ private struct AppLanguageModifier: ViewModifier {
     @AppStorage(AppLanguage.key) private var stored = AppLanguage.systemRawValue
 
     func body(content: Content) -> some View {
+        #if DEBUG
+        // QURAN_LANG=ar|en: the language for a review screenshot, without touching the stored setting. Views only.
+        let language = ProcessInfo.processInfo.environment["QURAN_LANG"].flatMap(AppLanguage.init) ?? AppLanguage.resolve(stored)
+        #else
         let language = AppLanguage.resolve(stored)
-        content
+        #endif
+        return content
             .environment(\.locale, language.locale)
             .environment(\.layoutDirection, language.layoutDirection)
     }

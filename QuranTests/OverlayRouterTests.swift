@@ -105,4 +105,20 @@ final class OverlayRouterTests: XCTestCase {
         r.open(.session(7))
         XCTAssertFalse(r.showsBar(isRecording: false, isPreparing: false))
     }
+
+    func testToggleHistoryOpensThenCloses() {
+        var r = OverlayRouter()
+        r.toggleHistory()
+        XCTAssertEqual(r.current, .history)
+        r.toggleHistory()
+        XCTAssertNil(r.current)
+    }
+
+    /// From a Session, Cmd+Y goes to History rather than closing everything.
+    func testToggleHistoryFromSessionShowsHistory() {
+        var r = OverlayRouter()
+        r.open(.session(3))
+        r.toggleHistory()
+        XCTAssertEqual(r.current, .history)
+    }
 }

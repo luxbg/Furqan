@@ -175,6 +175,10 @@ struct ContentView: View {
                 recitationSession = nil
             } onRevealNext: {
                 recitationSession?.revealNext()
+            } onHistory: {
+                showHistory()
+            } onSettings: {
+                _ = openSettings()
             }
             // Measures the bar as drawn, including its own 28 pt bottom padding; the overlay adds no outer padding.
             .background(GeometryReader { Color.clear.preference(key: BarHeightKey.self, value: $0.size.height) })
@@ -498,14 +502,25 @@ struct ContentView: View {
         page % 2 == 0 ? page - 1 : page
     }
 
+    private func showHistory() {
+        guard !recitationBar.isRecording else { return }  // a session needs the page
+        overlayRouter.toggleHistory()
+    }
+
+    /// Asks the app to open its Settings scene. There is none until #42, so this returns false and nothing happens;
+    /// once #42 adds a `Settings` scene the button and Cmd+, open it with no change here.
+    @discardableResult private func openSettings() -> Bool {
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
-        #if DEBUG
-        // Cmd+Y opens History until the bar button (#23) and the real shortcut (#30) exist.
-        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "y", event.window === hostWindow {
-            overlayRouter.open(.history)
-            return nil
+        // Cmd+Y and Cmd+, work with the bar hidden too, so they live here and not on the buttons. Menu-bar items come with #30.
+        // An event is consumed only when it did something; anything else (Cmd+Shift+Y, a refused Cmd+Y) goes on.
+        if event.window === hostWindow, let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) {
+            let used = shortcut.perform(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing,
+                                        router: &overlayRouter, openSettings: openSettings)
+            return used ? nil : event
         }
-        #endif
         // Esc steps an overlay back; page turns wait until it is closed.
         switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: event.window != nil && event.window === hostWindow) {
         case .passThrough: return event

@@ -12,7 +12,6 @@ import SwiftUI
 @Observable
 final class RecitationBarState {
     var isVisible = true
-    var isExpanded = false
 
     var isRecording = false
     /// Between tapping start and the pipeline (models + mic) being ready:
@@ -81,141 +80,55 @@ final class RecitationBarState {
 
 /// Bottom-docked control for live recitation transcription.
 ///
-/// A single `.ultraThinMaterial` shape backs every state - its width,
-/// height and corner radius are plain computed properties driven by
-/// `state`, so changing them inside `withAnimation` makes the shape itself
-/// stretch (circle -> pill -> rounded rectangle) instead of cross-fading
-/// between separately-shaped views. Only the content inside cross-fades.
-/// Idle tap starts a recording session; the same control then shows
-/// elapsed time, the live transcript and the running score, with quiet
-/// Reveal and Done controls; after Done it keeps the session's score beside the mic. Tapping the page content anywhere toggles the whole control's
-/// visibility - `state.toggle()` - independent of whether a session is in
-/// progress.
+/// Idle it is `IdleBar` (History, mic, Settings). Recording, a `.ultraThinMaterial` rounded rectangle replaces it,
+/// with the elapsed time, the live transcript, the running score and Done. Tapping the page content anywhere toggles
+/// the whole control's visibility - `state.toggle()` - independent of whether a session is in progress.
 struct RecitationControlBar: View {
     var state: RecitationBarState
     var onStartReciting: () -> Void
     var onStopReciting: () -> Void
     var onRevealNext: () -> Void
+    var onHistory: () -> Void
+    var onSettings: () -> Void
 
     @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let idleSize: CGFloat = 56
-    private let expandedIdleWidth: CGFloat = 190
-    private let preparingWidth: CGFloat = 236
     private let recordingWidth: CGFloat = 300
     private let recordingHeight: CGFloat = 120
 
-    private var idleLabelWidth: CGFloat {
-        state.isPreparing ? preparingWidth : (state.isExpanded || state.stats != nil ? expandedIdleWidth : idleSize)
-    }
-
-    private var width: CGFloat {
-        if state.isRecording { return recordingWidth }
-        return idleLabelWidth
-    }
-
-    private var height: CGFloat {
-        state.isRecording ? recordingHeight : idleSize
-    }
-
-    private var cornerRadius: CGFloat {
-        state.isRecording ? 24 : height / 2
-    }
-
     var body: some View {
         if state.isVisible {
-            // Both idleContent and recordingContent stay in the tree at all
-            // times - only their opacity toggles. Swapping them via if/else
-            // instead would replace the whole subtree each time, and mixing
-            // that with an ancestor's geometry animation is a known-flaky
-            // combo in SwiftUI (particularly on macOS): the ancestor's
-            // frame/clipShape change can silently stop animating when its
-            // child's view identity changes in the same update. Content is
-            // always laid out at its own final/intrinsic size (never the
-            // live animating size), so it never reflows mid-animation - the
-            // outer frame below is what actually animates, clipping/
-            // revealing the fixed-size content underneath as it grows.
-            ZStack {
-                // Sequenced, not simultaneous: the outgoing piece fades out
-                // fast with no delay, the incoming piece fades in slightly
-                // scaled-up-from-small after a short delay, so they don't
-                // sit on top of each other mid-crossfade (which read as a
-                // flat double-exposure ghost rather than one thing becoming
-                // another).
-                idleContent
-                    .opacity(state.isRecording ? 0 : 1)
-                    .scaleEffect(state.isRecording ? 0.9 : 1)
-                    .allowsHitTesting(!state.isRecording)
-                    .animation(
-                        state.isRecording
-                            ? .easeOut(duration: 0.15)
-                            : .easeOut(duration: 0.2).delay(0.15),
-                        value: state.isRecording
-                    )
-                recordingContent
-                    .opacity(state.isRecording ? 1 : 0)
-                    .scaleEffect(state.isRecording ? 1 : 0.9)
-                    .allowsHitTesting(state.isRecording)
-                    .animation(
-                        state.isRecording
-                            ? .easeOut(duration: 0.2).delay(0.15)
-                            : .easeOut(duration: 0.15),
-                        value: state.isRecording
-                    )
+            // Only the visible half is in the tree, so the bar is as tall as what it shows (the overlay inset reads that),
+            // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
+            ZStack(alignment: .bottom) {
+                if state.isRecording {
+                    recordingPanel.transition(swap)
+                } else {
+                    IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
+                        .transition(swap)
+                }
             }
-            .frame(width: width, height: height)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
-            // Tied directly to the trigger values, rather than depending on
-            // every call site remembering to wrap its mutation in
-            // `withAnimation` - guarantees the geometry (and the
-            // idle/recording content crossfade riding along with it) always
-            // animates however `isRecording`/`isExpanded` end up changing.
-            .animation(.spring(response: 0.45, dampingFraction: 0.78), value: state.isRecording)
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isExpanded)
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.isPreparing)
-            .onHover { hovering in
-                guard !state.isRecording else { return }
-                state.isExpanded = hovering
-            }
+            .animation(.easeOut(duration: 0.2), value: state.isRecording)
             .padding(.bottom, 28)
             .onAppear { pulse = true }
         }
     }
 
-    private var idleContent: some View {
-        Button {
-            guard !state.isPreparing else { return }
-            state.beginPreparing()
-            onStartReciting()
-        } label: {
-            HStack(spacing: 8) {
-                if state.isPreparing {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(width: 20, height: 20)
-                } else {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 20, weight: .medium))
-                }
-                if state.isExpanded || state.isPreparing || state.stats != nil {
-                    Group {
-                        if state.isPreparing { Text("Loading\u{2026}") }
-                        else if state.isExpanded { Text("Start Reciting") }
-                        else if let stats = state.stats { statsText(stats) }
-                    }
-                        .font(.system(size: 15, weight: .semibold))
-                        .fixedSize()
-                        .transition(.opacity)
-                }
-            }
-            .foregroundStyle(.primary)
-            .frame(width: idleLabelWidth, height: idleSize)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(state.isPreparing)
+    private var swap: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
+    }
+
+    private var recordingPanel: some View {
+        recordingContent
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+    }
+
+    private func start() {
+        guard !state.isPreparing else { return }
+        state.beginPreparing()
+        onStartReciting()
     }
 
     private var recordingContent: some View {

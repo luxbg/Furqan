@@ -79,7 +79,7 @@ struct LocalisationTests {
         func dot(_ l: AppLanguage) throws -> Double {
             let state = RecitationBarState()
             state.isRecording = true
-            let img = try hostImage(inLanguage(RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {}), l)
+            let img = try hostImage(inLanguage(RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {}, onHistory: {}, onSettings: {}), l)
                 .background(Color.black), size: CGSize(width: 400, height: 220))
             return try #require(greenCentre(img))
         }
@@ -105,7 +105,7 @@ struct LocalisationTests {
             state.isRecording = true
             let pages = HStack(spacing: 0) { Color.red; Color.blue }
             let stage = pages.mushafStage(background: .black, overlay: { EmptyView() }) {
-                RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {})
+                RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {}, onHistory: {}, onSettings: {})
             }
             let img = try hostImage(inLanguage(stage, l), size: CGSize(width: 400, height: 400))
             var redX = 0, n = 0

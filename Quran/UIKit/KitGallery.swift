@@ -34,7 +34,7 @@ struct KitGallery: View {
 
                     section("Round icon button" as LocalizedStringKey) {
                         HStack(spacing: 14) {
-                            RoundIconButton(systemImage: "clock.arrow.circlepath", label: "History") {}
+                            RoundIconButton(label: "History", glyph: { HistoryGlyph() }) {}
                             RoundIconButton(systemImage: "mic", label: "Start reciting", style: .primary) {}
                             RoundIconButton(systemImage: "gearshape", label: "Settings") {}
                             Spacer().frame(width: 4)
@@ -46,6 +46,16 @@ struct KitGallery: View {
                             .background(Capsule().fill(Theme.surface))
                             .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
                         }
+                    }
+
+                    section("Round icon button states: disabled, busy, focus ring, pressed look is on click" as LocalizedStringKey) {
+                        HStack(spacing: 14) {
+                            RoundIconButton(label: "History", glyph: { HistoryGlyph() }) {}.disabled(true)
+                            RoundIconButton(systemImage: "mic", label: "Start reciting", style: .primary, isBusy: true) {}
+                            RoundIconButton(systemImage: "gearshape", label: "Settings", showsFocusRing: true) {}
+                            RoundIconButton(systemImage: "eye.slash", label: "Show whole page", style: .plain, showsFocusRing: true) {}
+                        }
+                        .padding(6)
                     }
 
                     section("Segmented control" as LocalizedStringKey) {
