@@ -14,7 +14,7 @@ final class AppSettingsTests: XCTestCase {
 
     func testDefaults() {
         let s = AppSettings(defaults: suite)
-        XCTAssertEqual(s.language, .system)
+        XCTAssertNil(s.language)
         XCTAssertEqual(s.digitStyle, .western)
         XCTAssertEqual(s.pageLayout, .auto)
         XCTAssertTrue(s.followCursor)
@@ -29,6 +29,23 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(s.keepRecordings)
         XCTAssertEqual(s.deleteRecordingsAfterDays, 30)
         XCTAssertNil(s.keepHistoryDays)
+    }
+
+    func testLanguageSharesAppLanguageKey() {
+        let s = AppSettings(defaults: suite)
+        s.language = .arabic
+        XCTAssertEqual(suite.string(forKey: AppLanguage.key), "ar")
+        XCTAssertEqual(AppLanguage.resolve(suite.string(forKey: AppLanguage.key)), .arabic)
+        s.language = nil
+        XCTAssertEqual(suite.string(forKey: AppLanguage.key), "system")
+        XCTAssertNil(AppSettings(defaults: suite).language)
+    }
+
+    func testLegacyLanguageValuesFallBackToSystem() {
+        suite.set("arabic", forKey: AppLanguage.key)
+        XCTAssertNil(AppSettings(defaults: suite).language)
+        suite.set("ar", forKey: AppLanguage.key)
+        XCTAssertEqual(AppSettings(defaults: suite).language, .arabic)
     }
 
     func testPersistence() {
