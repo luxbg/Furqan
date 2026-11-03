@@ -12,17 +12,29 @@ nonisolated enum RecordingStore {
     /// True when running inside a test bundle (XCTest loaded).
     static var underTest: Bool { NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
 
-    /// `base` replaces Application Support (tests). Without it the real folder is used, which tests must never touch: throws under test.
-    static func folder(base: URL? = nil) throws -> URL {
+    private static func path(base: URL?) throws -> URL {
+        // `base` replaces Application Support (tests). Without it the real folder is used, which tests must never touch.
         if base == nil, underTest { throw RecordingError(message: "the real recordings folder is off limits under test") }
         let base = try base ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        var dir = base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Furqan", isDirectory: true)
+        return base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Furqan", isDirectory: true)
             .appendingPathComponent("Recordings", isDirectory: true)
+    }
+
+    /// The recordings folder, created 0700 and excluded from backups if needed.
+    static func folder(base: URL? = nil) throws -> URL {
+        var dir = try path(base: base)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) // dir may predate this build
         var values = URLResourceValues(); values.isExcludedFromBackup = true
         try dir.setResourceValues(values)
         return dir
+    }
+
+    /// The folder if it already exists; never creates it.
+    static func existingFolder(base: URL? = nil) throws -> URL? {
+        let dir = try path(base: base)
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir) && isDir.boolValue ? dir : nil
     }
 
     /// A bare file name: no separators, not "." or "..", no NUL.
@@ -82,16 +94,25 @@ nonisolated enum RecordingStore {
     /// The folder a session records into: nil when "keep recordings" is off, else the real folder.
     static func defaultFolder(keep: Bool) throws -> URL? { keep ? try folder() : nil }
 
-    /// `sweep`, then clears `audio_path` for every removed file through `clear`, continuing past failures.
-    /// Returns every per-file failure (delete or clear) so nothing is lost silently.
+    /// `sweep`, then clears `audio_path` of every row whose file is missing: files just removed, and rows left dangling
+    /// by an earlier failed clear, so a failure here is retried by the next sweep. Continues past failures and returns
+    /// all of them (delete or clear) so nothing is lost silently.
     static func sweepAndClear(in folder: URL, store: SessionStore, retentionDays: Int?, now: Date = Date(),
                               clear: ((String) throws -> Void)? = nil) throws -> [(name: String, error: Error)] {
-        let result = try sweep(in: folder, referenced: try store.audioPaths(), retentionDays: retentionDays, now: now)
-        var failed = result.failed
-        for name in result.removed {
+        let referenced = try store.audioPaths()
+        var failed = try sweep(in: folder, referenced: referenced, retentionDays: retentionDays, now: now).failed
+        let dir = folder.resolvingSymlinksInPath()
+        for name in referenced.sorted() where (try? checkName(name)) != nil
+            && !FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) {
             do { try (clear ?? store.clearAudioPath)(name) } catch { failed.append((name, error)) }
         }
         return failed
+    }
+
+    /// One sweep. With recordings off the folder is not created: no folder, nothing to sweep.
+    static func sweepNow(keep: Bool, retentionDays: Int?, base: URL? = nil, store: () throws -> SessionStore) throws -> [(name: String, error: Error)] {
+        guard let dir = keep ? try folder(base: base) : try existingFolder(base: base) else { return [] }
+        return try sweepAndClear(in: dir, store: try store(), retentionDays: retentionDays)
     }
 
     /// The app's own sweep: real folder, real store, retention from settings. Never blocks the caller; failures are
@@ -99,9 +120,9 @@ nonisolated enum RecordingStore {
     static func sweepInBackground() {
         guard !underTest else { return }
         Task.detached(priority: .utility) {
-            let days = await MainActor.run { AppSettings.shared.deleteRecordingsAfterDays }
+            let (keep, days) = await MainActor.run { (AppSettings.shared.keepRecordings, AppSettings.shared.deleteRecordingsAfterDays) }
             do {
-                for f in try sweepAndClear(in: try folder(), store: try SessionStore(), retentionDays: days) {
+                for f in try sweepNow(keep: keep, retentionDays: days, store: { try SessionStore() }) {
                     print("Recording sweep failed on a file: \((f.error as NSError).domain) \((f.error as NSError).code)")
                 }
             } catch { print("Recording sweep failed: \((error as NSError).domain) \((error as NSError).code)") }

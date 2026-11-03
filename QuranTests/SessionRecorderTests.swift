@@ -216,6 +216,50 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertNil(try store.session(id: id)?.audioPath)
     }
 
+    func testSweepClearsRowsWhoseFileIsMissing() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try store.save(SessionRecord(date: Date(), firstFlat: 0, lastFlat: 0, firstPage: 1, lastPage: 1, accuracy: 1, durationSeconds: 1, audioPath: "gone.m4a"))
+        try touch("here.m4a", daysOld: 0)
+        let kept = try store.save(SessionRecord(date: Date(), firstFlat: 0, lastFlat: 0, firstPage: 1, lastPage: 1, accuracy: 1, durationSeconds: 1, audioPath: "here.m4a"))
+        XCTAssertTrue(try RecordingStore.sweepAndClear(in: folder, store: store, retentionDays: nil).isEmpty)
+        XCTAssertNil(try store.session(id: id)?.audioPath)
+        XCTAssertEqual(try store.session(id: kept)?.audioPath, "here.m4a")
+    }
+
+    func testFailedClearIsRetriedBySweep() throws {
+        try touch("a.m4a", daysOld: 5)
+        let store = try SessionStore(path: ":memory:")
+        let id = try store.save(SessionRecord(date: Date(), firstFlat: 0, lastFlat: 0, firstPage: 1, lastPage: 1, accuracy: 1, durationSeconds: 1, audioPath: "a.m4a"))
+        struct Boom: Error {}
+        let failed = try RecordingStore.sweepAndClear(in: folder, store: store, retentionDays: 1) { _ in throw Boom() }
+        XCTAssertEqual(failed.count, 1)
+        XCTAssertEqual(try store.session(id: id)?.audioPath, "a.m4a") // file gone, row still linked
+        XCTAssertTrue(try RecordingStore.sweepAndClear(in: folder, store: store, retentionDays: 1).isEmpty) // next sweep reconciles
+        XCTAssertNil(try store.session(id: id)?.audioPath)
+    }
+
+    func testSweepWithRecordingsOffDoesNotCreateFolder() throws {
+        let fresh = FileManager.default.temporaryDirectory.appendingPathComponent("rec-fresh-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: fresh) }
+        var opened = false
+        let off = try RecordingStore.sweepNow(keep: false, retentionDays: 30, base: fresh) { opened = true; return try SessionStore(path: ":memory:") }
+        XCTAssertTrue(off.isEmpty)
+        XCTAssertFalse(opened)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fresh.path))
+        XCTAssertNil(try RecordingStore.existingFolder(base: fresh))
+        // off but folder exists (earlier recordings): still swept
+        let dir = try RecordingStore.folder(base: fresh)
+        try Data([1]).write(to: dir.appendingPathComponent("old.m4a"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-5 * 86_400)], ofItemAtPath: dir.appendingPathComponent("old.m4a").path)
+        _ = try RecordingStore.sweepNow(keep: false, retentionDays: 1, base: fresh) { try SessionStore(path: ":memory:") }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [])
+        // on: folder is created
+        let on = FileManager.default.temporaryDirectory.appendingPathComponent("rec-on-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: on) }
+        _ = try RecordingStore.sweepNow(keep: true, retentionDays: 30, base: on) { try SessionStore(path: ":memory:") }
+        XCTAssertNotNil(try RecordingStore.existingFolder(base: on))
+    }
+
     func testFinishAndReportDeliversResult() async throws {
         let got = Box()
         let on = await SessionRecording(folder: { self.folder })
