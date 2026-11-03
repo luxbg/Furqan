@@ -26,6 +26,11 @@ nonisolated final class RecitationSession {
     /// Reveal button presses waiting for the loop, which owns the tracker.
     private let revealLock = NSLock()
     private var revealRequests = 0
+    /// Nil when "keep recordings" is off or the file could not be created (reported in `onRecording`).
+    private var recorder: SessionRecorder?
+    /// Called once, from the loop's thread, after the loop ends: the finished recording, or why there is none.
+    /// nil result = recording is off. The caller stores `audioPath` on the session row. Set before `start()`.
+    var onRecording: (@Sendable (Result<Recording, Error>?) -> Void)?
 
     init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState) {
         self.audio = audio
@@ -58,6 +63,12 @@ nonisolated final class RecitationSession {
                 loopExited.signal()
                 return
             }
+            let keep = await MainActor.run { AppSettings.shared.keepRecordings }
+            var recordingError: Error?
+            if keep {
+                do { recorder = try SessionRecorder(folder: try RecordingStore.folder()) }
+                catch { recordingError = error; print("Recording unavailable: \(error)") }
+            }
             let locating = tracker.snapshot
             await MainActor.run {
                 barState.tracking = locating
@@ -73,6 +84,12 @@ nonisolated final class RecitationSession {
             }
             finish()
             audio.stop()
+            if let recordingError { onRecording?(.failure(recordingError)) }
+            else if let recorder {
+                let result = Result { try recorder.finish() }
+                if case .failure(let error) = result { print("Recording failed: \(error)") }
+                onRecording?(result)
+            } else { onRecording?(nil) }
             loopExited.signal()
             await MainActor.run { barState.isPreparing = false }
         }
@@ -83,9 +100,6 @@ nonisolated final class RecitationSession {
     }
 
     func stop() {
-        // Keep the last ~30 s of audio so a misbehaving recitation can be replayed (QURAN_REPLAY_AUDIO).
-        let (samples, _) = audio.snapshot()
-        if samples.count > 16_000 { Self.saveDebugWAV(samples) }
         loopTask?.cancel()
         loopTask = nil
     }
@@ -98,19 +112,6 @@ nonisolated final class RecitationSession {
             _ = session.loopExited.wait(timeout: .now() + 3)
         }
         RecitationResources.shutdown()
-    }
-
-    private static func saveDebugWAV(_ samples: [Float]) {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("quran-last-session.wav")
-        var data = Data()
-        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
-        let pcm = samples.map { Int16(max(-1, min(1, $0)) * 32767) }
-        data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + pcm.count * 2)); data.append(contentsOf: Array("WAVEfmt ".utf8))
-        put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(16_000)); put(UInt32(32_000)); put(UInt16(2)); put(UInt16(16))
-        data.append(contentsOf: Array("data".utf8)); put(UInt32(pcm.count * 2))
-        for v in pcm { put(v) }
-        try? data.write(to: url)
-        print("[stream] saved last session audio to \(url.path)")
     }
 
     private func tick() {
@@ -129,6 +130,7 @@ nonisolated final class RecitationSession {
         let start = total - count
         fed = total
         didFeed = true
+        recorder?.append(chunk, start: start)
         // Silence first: an update's stop decisions need the silences up to its audio.
         for event in detector.process(chunk, start: start) { tracker?.silence(event) }
         if let update = asr.push(chunk) {
