@@ -102,8 +102,8 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(sqlite3_open(path, &raw), SQLITE_OK)
         defer { sqlite3_close(raw) }
         var st: OpaquePointer?
-        sqlite3_prepare_v2(raw, "SELECT count(*) FROM sqlite_master WHERE name = 'sessions'", -1, &st, nil)
-        sqlite3_step(st)
+        XCTAssertEqual(sqlite3_prepare_v2(raw, "SELECT count(*) FROM sqlite_master WHERE name = 'sessions'", -1, &st, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_step(st), SQLITE_ROW)
         XCTAssertEqual(sqlite3_column_int(st, 0), 0)
         sqlite3_finalize(st)
     }
