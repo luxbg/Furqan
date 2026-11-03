@@ -186,6 +186,60 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertTrue(e is Boom)
     }
 
+    func testRealFolderIsOffLimitsUnderTest() throws {
+        XCTAssertTrue(RecordingStore.underTest)
+        XCTAssertThrowsError(try RecordingStore.folder())
+        XCTAssertThrowsError(try RecordingStore.defaultFolder(keep: true))
+        XCTAssertNil(try RecordingStore.defaultFolder(keep: false))
+        RecordingStore.sweepInBackground() // no-op under test; must not touch the real history or folder
+    }
+
+    func testSweepAndClearClearsRowsAndContinuesPastFailures() throws {
+        try touch("a.m4a", daysOld: 5); try touch("b.m4a", daysOld: 5); try touch("c.m4a", daysOld: 5)
+        let store = try SessionStore(path: ":memory:")
+        for n in ["a.m4a", "b.m4a", "c.m4a"] {
+            try store.save(SessionRecord(date: Date(), firstFlat: 0, lastFlat: 0, firstPage: 1, lastPage: 1, accuracy: 1, durationSeconds: 1, audioPath: n))
+        }
+        var cleared: [String] = []
+        struct Boom: Error {}
+        let failed = try RecordingStore.sweepAndClear(in: folder, store: store, retentionDays: 1) { name in
+            if name == "a.m4a" || (cleared.isEmpty && name == "b.m4a") { throw Boom() }
+            cleared.append(name); try store.clearAudioPath(name)
+        }
+        XCTAssertEqual(failed.count, 2) // one failure did not stop the rest
+        XCTAssertEqual(cleared.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+        // default clear path
+        try touch("d.m4a", daysOld: 5)
+        let id = try store.save(SessionRecord(date: Date(), firstFlat: 0, lastFlat: 0, firstPage: 1, lastPage: 1, accuracy: 1, durationSeconds: 1, audioPath: "d.m4a"))
+        XCTAssertTrue(try RecordingStore.sweepAndClear(in: folder, store: store, retentionDays: 1).isEmpty)
+        XCTAssertNil(try store.session(id: id)?.audioPath)
+    }
+
+    func testFinishAndReportDeliversResult() async throws {
+        let got = Box()
+        let on = await SessionRecording(folder: { self.folder })
+        on.append(tone(seconds: 1), start: 0)
+        await on.finishAndReport { got.set($0) }
+        guard case .success(let rec)? = got.value else { return XCTFail("expected success") }
+        XCTAssertEqual(rec.seconds, 1, accuracy: 0.001)
+
+        let off = await SessionRecording(folder: { nil })
+        await off.finishAndReport { got.set($0) }
+        XCTAssertNil(got.value)
+        XCTAssertTrue(got.called == 2)
+
+        let bad = await SessionRecording(folder: { self.base.appendingPathComponent("nope") })
+        await bad.finishAndReport { got.set($0) }
+        guard case .failure? = got.value else { return XCTFail("expected failure") }
+        await bad.finishAndReport(to: nil) // no listener is fine
+    }
+
+    private final class Box: @unchecked Sendable {
+        var value: Result<Recording, Error>?; var called = 0
+        func set(_ v: Result<Recording, Error>?) { value = v; called += 1 }
+    }
+
     private func assertThrows(_ f: () async throws -> some Any, file: StaticString = #filePath, line: UInt = #line) async {
         do { _ = try await f(); XCTFail("expected throw", file: file, line: line) } catch {}
     }

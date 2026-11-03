@@ -35,7 +35,7 @@ nonisolated final class RecitationSession {
 
     init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState,
          recordingFolder: @escaping () async throws -> URL? = {
-             await MainActor.run { AppSettings.shared.keepRecordings } ? try RecordingStore.folder() : nil
+             try RecordingStore.defaultFolder(keep: await MainActor.run { AppSettings.shared.keepRecordings })
          }) {
         self.audio = audio
         self.recordingFolder = recordingFolder
@@ -84,9 +84,7 @@ nonisolated final class RecitationSession {
             }
             finish()
             audio.stop()
-            let result = await recording?.finish()
-            if case .failure(let error) = result { print("Recording failed: \((error as NSError).domain) \((error as NSError).code)") }
-            onRecording?(result)
+            if let recording { await recording.finishAndReport(to: onRecording) } else { onRecording?(nil) }
             RecordingStore.sweepInBackground()
             loopExited.signal()
             await MainActor.run { barState.isPreparing = false }

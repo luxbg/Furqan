@@ -9,8 +9,12 @@ nonisolated enum RecordingStore {
     /// A crash leaves the partial name, which is unplayable (no moov atom) and removed by `sweep`.
     static let partialSuffix = ".partial.m4a"
 
-    /// `base` replaces Application Support (tests).
+    /// True when running inside a test bundle (XCTest loaded).
+    static var underTest: Bool { NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
+
+    /// `base` replaces Application Support (tests). Without it the real folder is used, which tests must never touch: throws under test.
     static func folder(base: URL? = nil) throws -> URL {
+        if base == nil, underTest { throw RecordingError(message: "the real recordings folder is off limits under test") }
         let base = try base ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         var dir = base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Furqan", isDirectory: true)
             .appendingPathComponent("Recordings", isDirectory: true)
@@ -75,15 +79,31 @@ nonisolated enum RecordingStore {
         return result
     }
 
-    /// The app's own sweep: real folder, real store, retention from settings. Never blocks the caller; failures are logged.
+    /// The folder a session records into: nil when "keep recordings" is off, else the real folder.
+    static func defaultFolder(keep: Bool) throws -> URL? { keep ? try folder() : nil }
+
+    /// `sweep`, then clears `audio_path` for every removed file through `clear`, continuing past failures.
+    /// Returns every per-file failure (delete or clear) so nothing is lost silently.
+    static func sweepAndClear(in folder: URL, store: SessionStore, retentionDays: Int?, now: Date = Date(),
+                              clear: ((String) throws -> Void)? = nil) throws -> [(name: String, error: Error)] {
+        let result = try sweep(in: folder, referenced: try store.audioPaths(), retentionDays: retentionDays, now: now)
+        var failed = result.failed
+        for name in result.removed {
+            do { try (clear ?? store.clearAudioPath)(name) } catch { failed.append((name, error)) }
+        }
+        return failed
+    }
+
+    /// The app's own sweep: real folder, real store, retention from settings. Never blocks the caller; failures are
+    /// logged. Does nothing under test (it would touch the real history and recordings).
     static func sweepInBackground() {
+        guard !underTest else { return }
         Task.detached(priority: .utility) {
             let days = await MainActor.run { AppSettings.shared.deleteRecordingsAfterDays }
             do {
-                let store = try SessionStore()
-                let result = try sweep(in: try folder(), referenced: try store.audioPaths(), retentionDays: days)
-                for name in result.removed { try store.clearAudioPath(name) }
-                for f in result.failed { print("Recording sweep failed on a file: \((f.error as NSError).domain) \((f.error as NSError).code)") }
+                for f in try sweepAndClear(in: try folder(), store: try SessionStore(), retentionDays: days) {
+                    print("Recording sweep failed on a file: \((f.error as NSError).domain) \((f.error as NSError).code)")
+                }
             } catch { print("Recording sweep failed: \((error as NSError).domain) \((error as NSError).code)") }
         }
     }
@@ -205,5 +225,12 @@ nonisolated final class SessionRecording: @unchecked Sendable { // written once 
         if let openError { return .failure(openError) }
         guard let recorder else { return nil }
         do { return .success(try await recorder.finish()) } catch { return .failure(error) }
+    }
+
+    /// Finishes and hands the outcome to `onRecording` (nil callback = nobody listens). A failure is also logged.
+    func finishAndReport(to onRecording: (@Sendable (Result<Recording, Error>?) -> Void)?) async {
+        let result = await finish()
+        if case .failure(let error) = result { print("Recording failed: \((error as NSError).domain) \((error as NSError).code)") }
+        onRecording?(result)
     }
 }
