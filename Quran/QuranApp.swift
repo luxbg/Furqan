@@ -20,6 +20,9 @@ struct QuranApp: App {
                 #endif
             }
             .appLanguage()
+            #if DEBUG
+            .reviewWindowPlacement()
+            #endif
         }
         .windowResizability(.contentSize)
     }
