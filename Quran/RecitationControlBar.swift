@@ -52,8 +52,8 @@ final class RecitationBarState {
     /// Clean revealed words / attempted, and mistakes, in words: "96% · 2 mistakes".
     var stats: String {
         guard let tracking, !tracking.committed.revealed.isEmpty || tracking.mistakeCount > 0 else { return "" }
-        let mistakes = tracking.mistakeCount == 1 ? "1 mistake" : "\(tracking.mistakeCount) mistakes"
-        return "\(Int((tracking.accuracy * 100).rounded()))% \u{00B7} \(mistakes)"
+        let mistakes = String(localized: "\(tracking.mistakeCount) mistakes", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
+        return String(localized: "\(Int((tracking.accuracy * 100).rounded()))% \u{00B7} \(mistakes)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
     }
 
     func startRecording() {
@@ -201,7 +201,11 @@ struct RecitationControlBar: View {
                         .font(.system(size: 20, weight: .medium))
                 }
                 if state.isExpanded || state.isPreparing || !state.stats.isEmpty {
-                    Text(state.isPreparing ? "Loading\u{2026}" : state.isExpanded ? "Start Reciting" : state.stats)
+                    Group {
+                        if state.isPreparing { Text("Loading\u{2026}") }
+                        else if state.isExpanded { Text("Start Reciting") }
+                        else { Text(verbatim: state.stats) }
+                    }
                         .font(.system(size: 15, weight: .semibold))
                         .fixedSize()
                         .transition(.opacity)
