@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Live recitation: mic capture -> silence detector + tier0 ASR -> tracker -> the page masks and the control bar.
 ///
@@ -9,6 +10,10 @@ nonisolated final class RecitationSession {
     private let barState: RecitationBarState
 
     private var loopTask: Task<Void, Never>?
+    /// Signalled when the loop is done with the models (before its final main-actor hop, so a main-thread wait can't deadlock).
+    private let loopExited = DispatchSemaphore(value: 0)
+    private static let current = OSAllocatedUnfairLock<WeakSession>(initialState: WeakSession())
+    private struct WeakSession { weak var session: RecitationSession? }
     private var asr: Tier0ASR?
     private var detector = SilenceDetector(config: .live)
     private var tracker: RecitationTracker?
@@ -31,22 +36,26 @@ nonisolated final class RecitationSession {
         setvbuf(stdout, nil, _IOLBF, 0)    // line-buffered: a log redirected to a file keeps up with the session
 
         let barState = barState
+        Self.current.withLock { $0.session = self }
         loopTask = Task {
             // Models first (the slow part; cached after the first session), then the mic, then flip the UI to
             // recording - so the button shows loading until the pipeline can keep up.
             let model = RecitationResources.load().1
+            guard !Task.isCancelled else { loopExited.signal(); return }
             let shadow = RecitationResources.shadowModel()
             let tracker = RecitationTracker(reference: RecitationResources.reference(), config: .live)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { loopExited.signal(); return }
             do {
                 try await audio.start()
             } catch {
                 print("MicrophoneCapture failed to start: \(error)")
+                loopExited.signal()
                 await MainActor.run { barState.endRecording() }
                 return
             }
             guard !Task.isCancelled else {
                 audio.stop()
+                loopExited.signal()
                 return
             }
             let locating = tracker.snapshot
@@ -64,6 +73,7 @@ nonisolated final class RecitationSession {
             }
             finish()
             audio.stop()
+            loopExited.signal()
             await MainActor.run { barState.isPreparing = false }
         }
     }
@@ -78,6 +88,16 @@ nonisolated final class RecitationSession {
         if samples.count > 16_000 { Self.saveDebugWAV(samples) }
         loopTask?.cancel()
         loopTask = nil
+    }
+
+    /// App quit: stop the running session, wait for its loop to let go of the models, then free them so `exit()`
+    /// finds no live whisper context.
+    static func shutdown() {
+        if let session = current.withLock({ $0.session }) {
+            session.stop()
+            _ = session.loopExited.wait(timeout: .now() + 3)
+        }
+        RecitationResources.shutdown()
     }
 
     private static func saveDebugWAV(_ samples: [Float]) {
@@ -168,6 +188,14 @@ nonisolated enum RecitationResources {
         let m = CausalWhisperModel()
         shadow = m
         return m
+    }
+
+    /// Frees the whisper models (see `CausalWhisperModel.close`). Waits out a model still loading, via the lock.
+    static func shutdown() {
+        lock.lock()
+        defer { lock.unlock() }
+        cached?.1.close()
+        shadow?.close()
     }
 
     /// The tracker's parsed copy of the Quran text.
