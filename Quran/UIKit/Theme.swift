@@ -14,6 +14,8 @@ enum Theme {
     static let icon = Color(hex: "C7C2B8")
     static let textSecondary = Color(hex: "a8a399")
     static let textTertiary = Color(hex: "7d786f")
+    /// A secondary button's outline: 3.6:1 on the page, over the 3:1 non-text minimum. `raised` is only 1.4:1.
+    static let controlEdge = textTertiary
 
     static let cardRadius: CGFloat = 14
     static let floatingShadow = Color.black.opacity(0.45)

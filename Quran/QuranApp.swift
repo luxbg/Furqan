@@ -8,7 +8,7 @@ struct QuranApp: App {
         WindowGroup {
             Group {
                 #if DEBUG
-                if UserDefaults.standard.bool(forKey: "kitGallery") {
+                if UserDefaults.standard.bool(forKey: "kitGallery") || ProcessInfo.processInfo.environment["QURAN_KIT"] != nil {
                     KitGallery()
                 } else {
                     ContentView()
