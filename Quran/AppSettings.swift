@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-enum AppLanguage: String, CaseIterable { case system, english, arabic }
 enum DigitStyle: String, CaseIterable { case western, arabicIndic }
 enum Strictness: String, CaseIterable { case gentle, standard, strict }
 enum MistakeFeedback: String, CaseIterable { case redKeepGoing, redAndPause, none }
@@ -17,7 +16,8 @@ final class AppSettings {
     @ObservationIgnored private let defaults: UserDefaults
 
     // General
-    var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
+    /// nil = follow the system. Same key and raw values as `AppLanguage.current`, so the setting and the app language cannot disagree.
+    var language: AppLanguage? { didSet { defaults.set(language?.rawValue ?? AppLanguage.systemRawValue, forKey: AppLanguage.key) } }
     var digitStyle: DigitStyle { didSet { defaults.set(digitStyle.rawValue, forKey: "digitStyle") } }
     // Reading
     var pageLayout: PageLayout { didSet { defaults.set(pageLayout.rawValue, forKey: "pageLayout") } }
@@ -50,7 +50,8 @@ final class AppSettings {
             let v = defaults.integer(forKey: k)
             return v > 0 ? min(v, Self.maxDays) : nil
         }
-        language = e("language", .system)
+        // Anything else (incl. the legacy "english"/"arabic") falls back to system.
+        language = defaults.string(forKey: AppLanguage.key).flatMap(AppLanguage.init(rawValue:))
         digitStyle = e("digitStyle", .western)
         pageLayout = e("pageLayout", .auto)
         followCursor = b("followCursor", true)
