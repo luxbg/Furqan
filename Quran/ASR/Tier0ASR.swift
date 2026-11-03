@@ -161,7 +161,10 @@ nonisolated final class Tier0ASR {
         buffer += samples
         let w = window
         let fed = w.encoder.feed(samples: end - w.origin) { audio(w, $0, $1) }
-        if fed > 0, w.encoder.blocks > 0 { step(w) }
+        if fed > 0, w.encoder.blocks > 0 {
+            step(w)
+            net.keepWarm()
+        }
         let cut = handover()
         let keep = min(window.start, shadow?.start ?? window.start) - Self.sampleRate
         if keep - bufferStart > 20 * Self.sampleRate {

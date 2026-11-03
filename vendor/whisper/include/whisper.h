@@ -404,6 +404,8 @@ extern "C" {
     WHISPER_API int whisper_debug_get_embd_conv(struct whisper_context * ctx, float * out, int n_floats);
     WHISPER_API int whisper_debug_get_embd_enc(struct whisper_context * ctx, float * out, int n_floats);
     // whisper_decode, but logits for every token from index first_logit on (rows of n_vocab in whisper_get_logits)
+    // Run `reps` fixed 2048x2048x1024 matmuls on the GPU: keeps Apple GPU clocks up between chunks.
+    WHISPER_API int whisper_gpu_warm(struct whisper_context * ctx, int reps);
     WHISPER_API int whisper_decode_logits_from(struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
 
     WHISPER_API int whisper_n_audio_ctx     (struct whisper_context * ctx);
