@@ -6,6 +6,8 @@ enum AppLanguage: String, CaseIterable {
     case english = "en", arabic = "ar"
 
     static let key = "appLanguage"
+    /// Stored when following the system; any value that is not a case resolves to the system language.
+    static let systemRawValue = "system"
 
     /// Resolved from the stored choice; read by non-view code (`String(localized:bundle:)`).
     static var current: AppLanguage {
@@ -26,7 +28,7 @@ enum AppLanguage: String, CaseIterable {
 }
 
 private struct AppLanguageModifier: ViewModifier {
-    @AppStorage(AppLanguage.key) private var stored = "system"
+    @AppStorage(AppLanguage.key) private var stored = AppLanguage.systemRawValue
 
     func body(content: Content) -> some View {
         let language = AppLanguage.resolve(stored)
