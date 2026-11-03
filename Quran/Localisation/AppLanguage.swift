@@ -44,12 +44,20 @@ extension View {
     /// The mushaf is laid out right-to-left by hand (offsets, facing pages), so its subtree never mirrors with the app language.
     func mushafLayout() -> some View { environment(\.layoutDirection, .leftToRight) }
 
-    /// The pages pinned left-to-right, with `bar` over them. The overlay wraps the pinned view, so the bar follows the app language.
-    func mushafStage<Bar: View>(background: Color, @ViewBuilder bar: () -> Bar) -> some View {
+    /// The pages pinned left-to-right, then `overlay` (History, Session) filling the window, then `bar` on top.
+    /// Overlay and bar sit outside the pinned subtree, so they follow the app language. `pagesHidden` hides only the pages from VoiceOver.
+    func mushafStage<Overlay: View, Bar: View>(
+        background: Color,
+        pagesHidden: Bool = false,
+        @ViewBuilder overlay: () -> Overlay,
+        @ViewBuilder bar: () -> Bar
+    ) -> some View {
         mushafLayout()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .background(background)
+            .accessibilityHidden(pagesHidden)
+            .overlay(content: overlay)
             .overlay(alignment: .bottom, content: bar)
     }
 }

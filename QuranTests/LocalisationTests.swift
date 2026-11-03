@@ -104,7 +104,7 @@ struct LocalisationTests {
             let state = RecitationBarState()
             state.isRecording = true
             let pages = HStack(spacing: 0) { Color.red; Color.blue }
-            let stage = pages.mushafStage(background: .black) {
+            let stage = pages.mushafStage(background: .black, overlay: { EmptyView() }) {
                 RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {})
             }
             let img = try hostImage(inLanguage(stage, l), size: CGSize(width: 400, height: 400))
@@ -118,6 +118,30 @@ struct LocalisationTests {
         let en = try layout(.english), ar = try layout(.arabic)
         #expect(en.redOnLeft && ar.redOnLeft)
         #expect(!en.dotOnRight && ar.dotOnRight)
+    }
+
+    /// The overlay layer of the stage (History, Session) follows the app language; the pages under it stay pinned left-to-right.
+    @Test func stageOverlayMirrorsWhilePagesStayPut() throws {
+        func marker(_ l: AppLanguage) throws -> (orangeOnLeft: Bool, redOnLeft: Bool) {
+            let pages = HStack(spacing: 0) { Color.red; Color.blue }
+            let stage = pages.mushafStage(background: .black, pagesHidden: true, overlay: {
+                HStack { Color.orange.frame(width: 40, height: 40); Spacer() }.frame(maxHeight: .infinity, alignment: .top)
+            }, bar: { EmptyView() })
+            let img = try hostImage(inLanguage(stage, l), size: CGSize(width: 400, height: 400))
+            func centre(_ hit: (NSColor) -> Bool) -> Double {
+                var sum = 0, n = 0
+                for y in 0..<100 { for x in 0..<img.pixelsWide {
+                    if let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), hit(c) { sum += x; n += 1 }
+                } }
+                return Double(sum) / Double(max(n, 1)) / Double(img.pixelsWide)
+            }
+            let orange = centre { $0.redComponent > 0.9 && $0.greenComponent > 0.4 && $0.greenComponent < 0.7 && $0.blueComponent < 0.2 }
+            let red = centre { $0.redComponent > 0.9 && $0.greenComponent < 0.2 && $0.blueComponent < 0.2 }
+            return (orange < 0.5, red < 0.5)
+        }
+        let en = try marker(.english), ar = try marker(.arabic)
+        #expect(en.orangeOnLeft && !ar.orangeOnLeft)
+        #expect(en.redOnLeft && ar.redOnLeft)
     }
 
     /// The gallery in both languages: the halves differ, and the Arabic half is mirrored. Set LOCALISATION_PNG_DIR to keep the picture.

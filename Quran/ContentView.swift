@@ -32,6 +32,14 @@ struct ContentView: View {
     @State private var mountedRightPages: [Int]
     @State private var recitationBar = RecitationBarState()
     @State private var recitationSession: RecitationSession?
+    /// History / Session shown over the page. The page stays mounted underneath, so closing restores it as it was.
+    @State private var overlayRouter = OverlayRouter()
+    @State private var eventMonitors: [Any] = []
+    /// This view's window: key events from any other window (Settings, later) are not ours.
+    @State private var hostWindow: NSWindow?
+    @State private var previousFirstResponder: NSResponder?
+    @FocusState private var overlayFocused: Bool
+    @State private var barHeight: CGFloat = 0
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
     /// speculatively warm, in whichever direction the user just paged -
@@ -142,7 +150,12 @@ struct ContentView: View {
                 preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
             }
         }
-        .mushafStage(background: pageBackground) {
+        .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen) {
+            if let overlay = overlayRouter.current {
+                OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: showsBar ? barHeight : 0, keyboardFocus: $overlayFocused)
+                    .transition(.opacity)
+            }
+        } bar: {
             RecitationControlBar(state: recitationBar) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
                 // instead of the mic (dev/testing).
@@ -153,6 +166,7 @@ struct ContentView: View {
                         audio = file
                     }
                 }
+                overlayRouter.close()  // reciting needs the page
                 let session = RecitationSession(audio: audio, barState: recitationBar)
                 recitationSession = session
                 session.start()
@@ -162,19 +176,53 @@ struct ContentView: View {
             } onRevealNext: {
                 recitationSession?.revealNext()
             }
+            // Measures the bar as drawn, including its own 28 pt bottom padding; the overlay adds no outer padding.
+            .background(GeometryReader { Color.clear.preference(key: BarHeightKey.self, value: $0.size.height) })
+            .opacity(showsBar ? 1 : 0)
+            .disabled(!showsBar)
+            .allowsHitTesting(showsBar)
+            .accessibilityHidden(!showsBar)
+            .animation(.easeOut(duration: 0.15), value: showsBar)
         }
+        .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
+        .onPreferenceChange(BarHeightKey.self) { barHeight = $0 }
         .onAppear {
-            NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
-                handleKeyDown($0)
-            }
-            NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) {
-                handleScroll($0)
+            if eventMonitors.isEmpty {
+                eventMonitors = [
+                    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { handleKeyDown($0) },
+                    NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { handleScroll($0) },
+                ].compactMap { $0 }
             }
             preload(
                 ahead: rightPage,
                 direction: .forward,
                 count: preloadLookahead
             )
+            #if DEBUG
+            // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
+            if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
+            #endif
+        }
+        .onDisappear {
+            eventMonitors.forEach(NSEvent.removeMonitor)
+            eventMonitors = []
+        }
+        .background(WindowReader { hostWindow = $0 })
+        .onChange(of: overlayRouter.isOpen) { _, open in
+            // Keyboard focus moves into the overlay on open and returns to where it was on close.
+            if open {
+                previousFirstResponder = hostWindow?.firstResponder  // saved before focus moves, same step
+                overlayFocused = true
+            } else if let responder = previousFirstResponder {
+                hostWindow?.makeFirstResponder(responder)
+                previousFirstResponder = nil
+            }
+            guard open else { return }
+            // An overlay opening mid-swipe must not leave a half-dragged page or stale swipe state behind.
+            scrollTranslation = 0
+            scrollVelocity = 0
+            scrollLastTime = 0
+            if dragOffset != 0 { snapBack() }
         }
         .onChange(of: rightPage) { _, newValue in
             UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
@@ -182,6 +230,11 @@ struct ContentView: View {
         .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
             followCursor(cursor)
         }
+    }
+
+    /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
+    private var showsBar: Bool {
+        overlayRouter.showsBar(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing)
     }
 
     /// The immediate neighbor spreads are always mounted (needed for
@@ -325,7 +378,7 @@ struct ContentView: View {
     /// Two-finger trackpad swipe. Content follows the fingers (same sign
     /// as a drag), whatever the "natural scrolling" setting.
     private func handleScroll(_ event: NSEvent) -> NSEvent? {
-        guard event.hasPreciseScrollingDeltas, containerWidth > 0 else { return event }
+        guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen else { return event }
         if event.phase == .began {
             scrollTranslation = 0
             scrollVelocity = 0
@@ -446,6 +499,19 @@ struct ContentView: View {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+        #if DEBUG
+        // Cmd+Y opens History until the bar button (#23) and the real shortcut (#30) exist.
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "y", event.window === hostWindow {
+            overlayRouter.open(.history)
+            return nil
+        }
+        #endif
+        // Esc steps an overlay back; page turns wait until it is closed.
+        switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: event.window != nil && event.window === hostWindow) {
+        case .passThrough: return event
+        case .consumed: return nil
+        case .page: break
+        }
         switch event.keyCode {
         case 123:  // left arrow -> forward in reading order (right-to-left)
             if adjacentRightPage(after: rightPage) != nil {
@@ -461,4 +527,28 @@ struct ContentView: View {
             return event
         }
     }
+}
+
+private struct BarHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// Hands back the window a view lives in as soon as it has one (and nil if it leaves).
+private struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    private final class Tracker: NSView {
+        var onWindow: (NSWindow?) -> Void = { _ in }
+        // Deferred: this fires during a SwiftUI update, and the callback writes @State.
+        override func viewDidMoveToWindow() { DispatchQueue.main.async { [weak self] in self?.onWindow(self?.window) } }
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = Tracker()
+        view.onWindow = onWindow
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
 }
