@@ -23,7 +23,7 @@ P = (W - 2 * D) / NH
 P0, D0, A = 47.5, 17.6, 23.75
 RULE = 3.5                   # inner rule thickness, tile units
 
-# app palette: the surah band's tones (bg #242322, stone #7d786f, gold #c9a24a); gold only on flower hearts
+# app palette: the surah band's tones (bg #242322, stone #7d786f, gold #c9a24a); gold on the outer border and flower hearts, like the band
 APP = {
     'field':  '#2c2b2a',   # hizb marker's text panel
     'body':   '#2c2b2a',
@@ -56,8 +56,8 @@ def pts(*p):
     return ' '.join('%s %s' % (f(x), f(y)) for x, y in p)
 
 
-def stroke(c, w):
-    return 'fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"' % (c['light'], w)
+def stroke(c, w, slot='light'):
+    return 'fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"' % (c[slot], w)
 
 
 def shape(d, fill, c, w='.3'):
@@ -104,7 +104,7 @@ def tile(c):
     """One repeat of the band, outer edge on top, lotus on the axis, almond buds on the boundaries."""
     ov = .3     # neighbouring tiles overlap a hair so joins never show the page through
     bottom = lambda y: 'L%s L%s Z' % (pts((P0 + ov, y)), pts((-ov, y)))
-    body = ('<path d="%s%s" fill="%s"/><path d="%s" %s/>' % (top_profile(), bottom(D0), c['body'], top_profile(), stroke(c, .5)))
+    body = ('<path d="%s%s" fill="%s"/><path d="%s" %s/>' % (top_profile(), bottom(D0), c['body'], top_profile(), stroke(c, .4, 'petal2')))
     ground = '<path d="%s%s" fill="%s"/>' % (top_profile(1.8), bottom(D0 - RULE), c['ground'])
     half = ''.join([
         # S-scroll vine and a lower scroll, both curling at the end
@@ -144,7 +144,7 @@ def corner(c):
     r = RULE * D / D0
     # outline only along the two outer edges: the arms' tiles continue the other two
     body = ('<path d="M1.3 %sV5.3Q1.3 1.3 5.3 1.3H%sV%sZ" fill="%s"/><path d="M%s 1.3H5.3Q1.3 1.3 1.3 5.3V%s" %s/>'
-            % (f(D), f(D), f(D), c['body'], f(D), f(D), stroke(c, .5)))
+            % (f(D), f(D), f(D), c['body'], f(D), f(D), stroke(c, .4, 'petal2')))
     ground = '<path d="M3.1 5.1Q3.1 3.1 5.1 3.1H%sV%sH%sV%sH3.1Z" fill="%s"/>' % (f(D), f(D - r), f(D - r), f(D), c['ground'])
     rule = '<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>' % (f(D - r), f(D - r), f(r), f(r), c['edge'])
     mid = (3.1 + D - r) / 2
