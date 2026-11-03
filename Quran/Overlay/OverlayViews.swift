@@ -4,6 +4,7 @@ import SwiftUI
 struct OverlayHost: View {
     let overlay: Overlay
     let router: Binding<OverlayRouter>
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         Group {
@@ -15,6 +16,10 @@ struct OverlayHost: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background)  // opaque: nothing reaches the page below
         .accessibilityAddTraits(.isModal)
+        #if DEBUG
+        // QURAN_RTL=1: preview the mirrored layout before the Arabic localisation lands (#67).
+        .environment(\.layoutDirection, ProcessInfo.processInfo.environment["QURAN_RTL"] != nil ? .rightToLeft : layoutDirection)
+        #endif
     }
 }
 
@@ -58,6 +63,7 @@ private struct SessionPlaceholder: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 40).padding(.horizontal, 56).padding(.bottom, 24)
     }
 }
