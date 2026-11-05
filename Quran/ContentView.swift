@@ -16,6 +16,7 @@ struct ContentView: View {
     /// Cached from the GeometryReader for use by keyboard-triggered
     /// page turns, which have no geometry of their own to read.
     @State private var containerWidth: CGFloat = 0
+    @State private var containerHeight: CGFloat = 0
     /// Narrow window: show one page at a time (`rightPage` is then simply
     /// the current page, any parity) instead of a facing spread.
     @State private var singlePage = false
@@ -58,17 +59,18 @@ struct ContentView: View {
     init() {
         let store = QuranPageStore()
         let saved = UserDefaults.standard.object(forKey: Self.lastReadPageKey) as? Int
-        var restored: Int
+        let savedPage: Int
         if let saved, store.svgURL(for: saved) != nil {
-            restored = saved % 2 == 0 ? saved - 1 : saved
+            savedPage = saved % 2 == 0 ? saved - 1 : saved
         } else {
-            restored = 1
+            savedPage = 1
         }
         #if DEBUG
         // QURAN_TRACK=page,n: open on that page (review screenshots; see `onAppear`).
-        if let page = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").first.flatMap({ Int($0) }) {
-            restored = page % 2 == 0 ? page - 1 : page
-        }
+        let tracked = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").first.flatMap { Int($0) }
+        let restored = tracked.map { $0 % 2 == 0 ? $0 - 1 : $0 } ?? savedPage
+        #else
+        let restored = savedPage
         #endif
         _rightPage = State(initialValue: restored)
         _mountedRightPages = State(initialValue: [restored])
@@ -140,8 +142,10 @@ struct ContentView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .onAppear {
                 containerWidth = geo.size.width
+                containerHeight = geo.size.height
                 singlePage = geo.size.width < Self.singlePageMaxWidth
             }
+            .onChange(of: geo.size.height) { _, newHeight in containerHeight = newHeight }
             .onChange(of: geo.size.width) { _, newWidth in
                 containerWidth = newWidth
                 let narrow = newWidth < Self.singlePageMaxWidth
@@ -347,7 +351,7 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, PageFit.bottomInset)
+        .padding(.bottom, PageFit.bottomInset(windowHeight: containerHeight))
     }
 
     @ViewBuilder
@@ -357,7 +361,8 @@ struct ContentView: View {
                 svgURL: url,
                 isOpenerPage: page <= 2,
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
-                wordStates: recitationBar.wordStates(page: page)
+                wordStates: recitationBar.wordStates(page: page),
+                accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
