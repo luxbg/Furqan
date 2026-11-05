@@ -46,6 +46,7 @@ struct MushafPageView: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
         context.coordinator.access = container.access
+        container.coordinator = context.coordinator
         container.access.onLayout = { [weak c = context.coordinator] in c?.refreshAccessibility() }
         Self.liveWebViews.add(context.coordinator)
         return container
@@ -63,6 +64,8 @@ struct MushafPageView: NSViewRepresentable {
         context.coordinator.loadedURL = svgURL
         context.coordinator.loadedAlign = textAlign
         context.coordinator.isLoaded = false
+        context.coordinator.generation += 1
+        container.access.show([])
         context.coordinator.latest = wordStates
         context.coordinator.sent = wordStates
         loadFreshPage(into: webView, context: context)
@@ -614,24 +617,31 @@ struct MushafPageView: NSViewRepresentable {
             if changed { refreshAccessibility() }
         }
 
-        /// One VoiceOver button per mistake word on screen, laid over the word, pressing it opens the popover. The layer
-        /// ignores the mouse, so it never takes a click from the page.
+        /// Bumped when the page changes: a lookup that started on the old page must not land on the new one.
+        var generation = 0
+
+        /// One real, focusable view per mistake word on screen, laid over the word (VoiceOver and keyboard reach it; Space
+        /// or Return opens the popover). The layer ignores the mouse, so it never takes a click from the page. Views
+        /// are reused and VoiceOver is told only when the set of words changes, so focus stays where it is.
         func refreshAccessibility() {
             guard let web = webView, let layer = access else { return }
-            guard isLoaded, mistakeSpeech != nil else { layer.elements = []; return }
+            guard isLoaded, mistakeSpeech != nil else { layer.show([]); return }
+            let token = generation
             web.callAsyncJavaScript("return __redRects()", arguments: [:], in: nil, in: .page) { [weak self, weak layer] result in
-                guard let self, let layer, let speech = self.mistakeSpeech, case .success(let value) = result, let list = value as? [[String: Any]] else { return }
-                layer.elements = list.compactMap { d in
+                guard let self, let layer, token == self.generation, let speech = self.mistakeSpeech,
+                      case .success(let value) = result, let list = value as? [[String: Any]] else { return }
+                let words: [(id: String, rect: CGRect)] = list.compactMap { d in
                     guard let id = d["id"] as? String, let x = (d["x"] as? NSNumber)?.doubleValue, let y = (d["y"] as? NSNumber)?.doubleValue,
                           let w = (d["w"] as? NSNumber)?.doubleValue, let h = (d["h"] as? NSNumber)?.doubleValue else { return nil }
                     let rect = CGRect(x: x, y: y, width: w, height: h)
-                    guard layer.bounds.intersects(rect) else { return nil }  // never an element off screen
-                    return MistakeElement(id: id, rect: rect, layer: layer, speech: { speech(id) }) { [weak self, weak web = self.webView] in
-                        guard let web, let self else { return false }
-                        return self.onMistakeTap(id, rect, web)
-                    }
+                    return layer.bounds.intersects(rect) ? (id, rect) : nil  // never one off screen
                 }
-                NSAccessibility.post(element: layer, notification: .layoutChanged)
+                layer.show(words) { id, rect in
+                    MistakeKey(id: id, speech: { speech(id) }, press: { [weak self] in
+                        guard let self, let web = self.webView else { return false }
+                        return self.onMistakeTap(id, rect, web)
+                    })
+                }
             }
         }
 
@@ -648,6 +658,7 @@ struct MushafPageView: NSViewRepresentable {
 final class PageContainer: NSView {
     let web = WKWebView()
     let access = MistakeAccessLayer()
+    weak var coordinator: MushafPageView.Coordinator?
     init() {
         super.init(frame: .zero)
         for v in [web, access] { v.autoresizingMask = [.width, .height]; addSubview(v) }
@@ -660,29 +671,61 @@ final class PageContainer: NSView {
     }
 }
 
-/// Transparent and click-through: it only hands VoiceOver its children.
+/// Transparent and click-through (never takes a mouse event); holds one `MistakeKey` per mistake word on screen.
 final class MistakeAccessLayer: NSView {
     var onLayout: (() -> Void)?
-    var elements: [MistakeElement] = []
+    private var keys: [String: MistakeKey] = [:]
+    override var isFlipped: Bool { true }  // the page's client coordinates
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
-    override func accessibilityChildren() -> [Any]? { elements }
     override func layout() { super.layout(); onLayout?() }
+
+    var words: [MistakeKey] { subviews.compactMap { $0 as? MistakeKey } }
+
+    /// Brings the keys to `words`: existing ones keep their view (and focus), only gone or new words change the set.
+    func show(_ words: [(id: String, rect: CGRect)], make: ((String, CGRect) -> MistakeKey)? = nil) {
+        var changed = false
+        for id in keys.keys where !words.contains(where: { $0.id == id }) {
+            keys[id]?.removeFromSuperview(); keys[id] = nil; changed = true
+        }
+        for (id, rect) in words {
+            if let key = keys[id] {
+                if key.frame != rect { key.frame = rect; key.noteFocusRingMaskChanged() }
+            } else if let make {
+                let key = make(id, rect)
+                key.frame = rect
+                addSubview(key)
+                keys[id] = key
+                changed = true
+            }
+        }
+        if changed { NSAccessibility.post(element: self, notification: .layoutChanged) }
+    }
 }
 
-final class MistakeElement: NSAccessibilityElement {
+/// A mistake word as a control: a keyboard stop with a focus ring, a VoiceOver button, Space or Return opens the popover.
+final class MistakeKey: NSView {
     let wordID: String
     private let speech: () -> (title: String, word: String)?
     private let press: () -> Bool
-    init(id: String, rect: CGRect, layer: NSView, speech: @escaping () -> (title: String, word: String)?, press: @escaping () -> Bool) {
+    init(id: String, speech: @escaping () -> (title: String, word: String)?, press: @escaping () -> Bool) {
         wordID = id
         self.speech = speech
         self.press = press
-        super.init()
-        setAccessibilityParent(layer)
-        // The layer is not flipped, the page's client coordinates are.
-        setAccessibilityFrameInParentSpace(CGRect(x: rect.minX, y: layer.bounds.height - rect.maxY, width: rect.width, height: rect.height))
+        super.init(frame: .zero)
+        focusRingType = .exterior
     }
+    required init?(coder: NSCoder) { nil }
+
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds.insetBy(dx: -2, dy: -2), xRadius: 4, yRadius: 4).fill() }
+    override func keyDown(with event: NSEvent) {
+        if [" ", "\r"].contains(event.charactersIgnoringModifiers) { _ = press() } else { super.keyDown(with: event) }
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
     override func accessibilityLabel() -> String? { speech()?.title }
     override func accessibilityValue() -> Any? { speech()?.word }

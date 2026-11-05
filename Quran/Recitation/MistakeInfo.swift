@@ -17,7 +17,7 @@ nonisolated struct MistakeInfo: Equatable {
             String(localized: String.LocalizationValue(key), bundle: language.bundle, locale: language.locale)
         }
     }
-        var flat: Int
+    var flat: Int
     var expected: String
     /// Empty when nothing was heard for the word (skipped, or revealed with the button).
     var heard: String

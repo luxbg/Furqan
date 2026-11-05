@@ -8,12 +8,14 @@ enum MistakePopover {
     /// Clears `current` whichever way the popover closes (click outside, Esc, `close()`), so none is held stale.
     private final class Delegate: NSObject, NSPopoverDelegate {
         func popoverDidClose(_ notification: Notification) {
-            if current === notification.object as? NSPopover { current = nil }
+            if current === notification.object as? NSPopover { forget() }
         }
     }
     private static let delegate = Delegate()
     private static var windowClose: Any?
     static var isShown: Bool { current != nil }
+    /// Whether the window-close observer is installed (only while a popover is up).
+    static var observesWindow: Bool { windowClose != nil }
 
     /// KFGQPC Hafs Uthmanic script, bundled in Resources; registered for this process on first use.
     static let uthmaniFontName: String = {
@@ -40,11 +42,16 @@ enum MistakePopover {
     }
 
     /// Page turn, resize, overlay, eye, language, end of session: the anchor word is no longer where it was.
-    static func close() {
+    private static func forget() {
         windowClose.map(NotificationCenter.default.removeObserver)
         windowClose = nil
-        current?.close()
         current = nil
+    }
+
+    static func close() {
+        let popover = current
+        forget()
+        popover?.close()
     }
 }
 

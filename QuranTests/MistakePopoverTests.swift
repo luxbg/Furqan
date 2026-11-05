@@ -60,6 +60,20 @@ struct MistakePopoverTests {
         #expect(MistakeInfo.Reason.vowelMarks.title(in: .english) == "Vowel marks")
     }
 
+    /// A dismissal the app did not ask for (click outside, Esc) leaves no state or observer behind.
+    @Test func selfDismissalCleansUp() throws {
+        let flat = Q.flat(1, 2, 1)
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "كتاب"), database: db))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        let anchor = NSView(frame: window.contentView!.bounds)
+        window.contentView!.addSubview(anchor)
+        let popover = MistakePopover.show(info, relativeTo: CGRect(x: 10, y: 10, width: 40, height: 20), of: anchor)
+        #expect(MistakePopover.observesWindow)
+        // What AppKit sends when Esc or a click outside closes it (an offscreen test window never shows, so it sends nothing itself).
+        popover.delegate?.popoverDidClose?(Notification(name: NSPopover.didCloseNotification, object: popover))
+        #expect(!MistakePopover.isShown && !MistakePopover.observesWindow)
+    }
+
     /// The popover goes with its window, however the window closes.
     @Test func closesWithItsWindow() throws {
         let flat = Q.flat(1, 2, 1)
@@ -216,38 +230,68 @@ final class MistakeTapHitTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         // The elements arrive after a JS round trip.
-        for _ in 0..<100 where c.access.elements.isEmpty && speech != nil { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<100 where c.access.words.isEmpty && speech != nil { try await Task.sleep(for: .milliseconds(20)) }
         return (c, host)
     }
 
-    /// Each mistake word gets a VoiceOver button over its drawn rect; pressing it taps the word; the layer never takes a click.
-    func testVoiceOverElementsOverMistakeWords() async throws {
+    /// Each mistake word gets a real control over its drawn rect: VoiceOver button, keyboard stop with a focus ring,
+    /// Space/Return and press open the popover. The layer never takes a click, and focus survives a refresh.
+    func testMistakeWordsAreControlsOverTheWords() async throws {
         let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
         let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
-        var tapped: (String, CGRect)?
+        var taps: [String] = []
         let (c, host) = try await container(page: 3, states: [id: WordRenderState.underlined.rawValue],
                                             speech: { $0 == id ? ("Wrong word", "الْحَمْدُ") : nil },
-                                            onTap: { id, rect, _ in tapped = (id, rect); return true })
+                                            onTap: { id, _, _ in taps.append(id); return true })
         defer { _ = host }
-        let el = try XCTUnwrap(c.access.elements.first)
-        XCTAssertEqual(c.access.elements.count, 1)
-        XCTAssertTrue(el.accessibilityRole() == NSAccessibility.Role.button)
-        XCTAssertEqual(el.accessibilityLabel(), "Wrong word")
-        XCTAssertEqual(el.accessibilityValue() as? String, "الْحَمْدُ")
-        let frame = el.accessibilityFrameInParentSpace()
-        XCTAssertTrue(c.access.bounds.contains(frame) || c.access.bounds.intersects(frame))
-        XCTAssertGreaterThan(frame.width, 4)
-        XCTAssertGreaterThan(frame.height, 4)
-        // Same rect as the page's own hit test reports for that word.
-        let hit = try await c.web.evaluateJavaScript("__redRects()") as? [[String: Any]]
-        let r = try XCTUnwrap(hit?.first)
+        XCTAssertEqual(c.access.words.count, 1)
+        let key = try XCTUnwrap(c.access.words.first)
+        XCTAssertTrue(key.accessibilityRole() == NSAccessibility.Role.button)
+        XCTAssertEqual(key.accessibilityLabel(), "Wrong word")
+        XCTAssertEqual(key.accessibilityValue() as? String, "الْحَمْدُ")
+        // The frame is the rect the page reports for the word.
+        let rects = try await c.web.evaluateJavaScript("__redRects()") as? [[String: Any]]
+        let r = try XCTUnwrap(rects?.first)
         XCTAssertEqual(r["id"] as? String, id)
-        XCTAssertEqual(frame.minX, (r["x"] as? Double) ?? -1, accuracy: 0.5)
-        XCTAssertEqual(frame.minY, c.access.bounds.height - ((r["y"] as? Double) ?? 0) - ((r["h"] as? Double) ?? 0), accuracy: 0.5)
-        XCTAssertTrue(el.accessibilityPerformPress())
-        XCTAssertEqual(tapped?.0, id)
-        XCTAssertNil(c.access.hitTest(NSPoint(x: frame.midX, y: frame.midY)), "click-through")
+        for (k, v) in [("x", key.frame.minX), ("y", key.frame.minY), ("w", key.frame.width), ("h", key.frame.height)] {
+            XCTAssertEqual(v, (r[k] as? Double) ?? -1, accuracy: 0.5, k)
+        }
+        XCTAssertGreaterThan(key.frame.width, 4)
+        // Keyboard: a stop with a focus ring; Space and Return press, other keys do not.
+        XCTAssertTrue(key.acceptsFirstResponder && key.canBecomeKeyView)
+        XCTAssertFalse(key.focusRingMaskBounds.isEmpty)
+        XCTAssertNotEqual(key.focusRingType, .none)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        XCTAssertTrue(window.makeFirstResponder(key))
+        func press(_ ch: String, _ code: UInt16) {
+            key.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: code)!)
+        }
+        press(" ", 49); press("\r", 36); press("a", 0)
+        XCTAssertEqual(taps, [id, id])
+        XCTAssertTrue(key.accessibilityPerformPress())
+        XCTAssertEqual(taps.count, 3)
+        // Click-through, and a refresh keeps the same view (so VoiceOver and keyboard focus stay).
+        XCTAssertNil(c.access.hitTest(NSPoint(x: key.frame.midX, y: key.frame.midY)))
         XCTAssertFalse(c.access.isAccessibilityElement())
+        c.coordinator?.refreshAccessibility()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(c.access.words.first === key, "view reused")
+        XCTAssertTrue(window.firstResponder === key, "focus kept")
+    }
+
+    /// A new page clears the old page's controls, and a lookup in flight from the old page is ignored.
+    func testPageChangeClearsControls() async throws {
+        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
+        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
+        let (c, host) = try await container(page: 3, states: [id: WordRenderState.red.rawValue], speech: { _ in ("t", "w") })
+        defer { _ = host }
+        XCTAssertEqual(c.access.words.count, 1)
+        c.coordinator?.refreshAccessibility()          // lookup in flight...
+        c.coordinator?.generation += 1   // ...the page changes
+        c.access.show([])
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(c.access.words.isEmpty, "stale result ignored")
     }
 
     /// Not tappable (no session, overlay open, page off screen): no elements at all, same as the mouse.
@@ -257,6 +301,6 @@ final class MistakeTapHitTests: XCTestCase {
         let (c, host) = try await container(page: 3, states: [id: WordRenderState.red.rawValue], speech: nil)
         defer { _ = host }
         try await Task.sleep(for: .milliseconds(300))
-        XCTAssertTrue(c.access.elements.isEmpty)
+        XCTAssertTrue(c.access.words.isEmpty)
     }
 }
