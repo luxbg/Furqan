@@ -424,7 +424,7 @@ final class MistakeTapHitTests: XCTestCase {
             let r = window.firstResponder
             seen.append((r as? MistakeKey)?.wordID ?? (r === pageL ? "pageL" : r === after ? "after" : "?"))
         }
-        XCTAssertEqual(Array(seen.prefix(5)), ["r1", "r2", "pageL", "l1", "after"])
+        XCTAssertEqual(seen, ["r1", "r2", "pageL", "l1", "after", "after"], "the chain ends at the last view; what lies beyond it is AppKit's (this bare window does not wrap)")
     }
 
     /// When all the words go away the page's own nextKeyView comes back: nil stays nil, an explicit one is restored.
@@ -446,6 +446,37 @@ final class MistakeTapHitTests: XCTestCase {
             show(l, words); show(l, [])  // and again
             XCTAssertTrue(page.nextKeyView === original)
         }
+    }
+
+    /// Something else sets the page's nextKeyView while the chain is up: that is kept, not overwritten by a stale value; a
+    /// hidden original is replaced by the next focusable view on restore.
+    func testExternalAndHiddenOriginals() {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let bounds = window.contentView!.bounds
+        let page = Stop(frame: bounds), old = Stop(frame: .zero), new = Stop(frame: .zero), next = Stop(frame: .zero)
+        let l = MistakeAccessLayer(frame: bounds)
+        l.fallbackFocus = page
+        for v in [page, l, old, new, next] { window.contentView!.addSubview(v) }
+        let words: [(String, CGRect)] = [("a", CGRect(x: 10, y: 10, width: 40, height: 20))]
+        page.nextKeyView = old
+        show(l, words)
+        XCTAssertTrue(l.words[0].nextKeyView === old)
+        page.nextKeyView = new                 // set from elsewhere while the chain is up
+        show(l, words)
+        XCTAssertTrue(page.nextKeyView === l.words[0] && l.words[0].nextKeyView === new, "recaptured, tail follows it")
+        show(l, [])
+        XCTAssertTrue(page.nextKeyView === new, "restores the new value, not the stale one")
+        // Set elsewhere and left alone when the chain empties: it stays.
+        show(l, words)
+        page.nextKeyView = old
+        show(l, [])
+        XCTAssertTrue(page.nextKeyView === old)
+        // A hidden original is not restored: the next focusable view is.
+        page.nextKeyView = old
+        show(l, words)
+        old.isHidden = true
+        show(l, [])
+        XCTAssertTrue(page.nextKeyView === new, "next focusable after the layer (old is hidden)")
     }
 
     /// The view after the words is looked up on every link: hide the old one and the tail moves on.

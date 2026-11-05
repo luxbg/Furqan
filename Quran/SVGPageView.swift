@@ -720,14 +720,23 @@ final class MistakeAccessLayer: NSView {
     /// refresh, so the tail follows whatever follows now.
     private func linkKeyLoop(_ ordered: [MistakeKey]) {
         guard let page = fallbackFocus else { return }
+        // The page's own link, if it is not one of ours: first time, or set from elsewhere while the chain was up.
+        func capture() { if original == nil || !(page.nextKeyView is MistakeKey) { original = WeakView(page.nextKeyView) } }
+        // Where the page led before, if that view is still on screen, else the next focusable view after the layer.
+        func following() -> NSView? { original?.view.flatMap { $0.window != nil && !$0.isHidden ? $0 : nil } ?? nextFocusableInHierarchy() }
         guard let first = ordered.first else {
-            if let original { page.nextKeyView = original.view; self.original = nil }
+            // Put the page's link back (a hidden or gone view becomes the next focusable one), unless something else has set
+            // its own meanwhile: then that stays.
+            if let original, page.nextKeyView == nil || page.nextKeyView is MistakeKey {
+                page.nextKeyView = original.view == nil ? nil : following()
+            }
+            original = nil
             return
         }
-        if original == nil { original = WeakView(page.nextKeyView) }
-        let following = original?.view.flatMap { $0.window != nil && !$0.isHidden ? $0 : nil } ?? nextFocusableInHierarchy()
+        capture()
+        let tail = following()
         page.nextKeyView = first
-        for (i, key) in ordered.enumerated() { key.nextKeyView = i + 1 < ordered.count ? ordered[i + 1] : following }
+        for (i, key) in ordered.enumerated() { key.nextKeyView = i + 1 < ordered.count ? ordered[i + 1] : tail }
     }
 
     /// Brings the keys to `words`: existing ones keep their view (and focus), only gone or new words change the set.
