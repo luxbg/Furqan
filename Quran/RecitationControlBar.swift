@@ -185,7 +185,7 @@ struct EyeHint: View {
     }
 
     private func announce() {
-        var note = AttributedString(showsWholePage ? "Whole page shown" : "Page hidden ahead")
+        var note = showsWholePage ? AttributedString(localized: "Whole page shown") : AttributedString(localized: "Page hidden ahead")
         note.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(note).post()
     }
