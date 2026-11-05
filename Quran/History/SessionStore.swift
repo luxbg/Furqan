@@ -11,6 +11,8 @@ nonisolated struct WordResult: Equatable {
     var outcome: WordOutcome
     /// Red word the reader tapped to mark correct (#66). Not counted in accuracy; History shows "marked correct".
     var markedCorrect = false
+    /// Seconds from the recording's start when the tracker committed this word (approximate, see docs/tracking-engine.md "Audio offsets"). nil = no recording or never timed.
+    var audioOffset: Double?
 }
 
 nonisolated struct MistakeRecord: Equatable {
@@ -19,6 +21,8 @@ nonisolated struct MistakeRecord: Equatable {
     /// What the ASR heard; nil when nothing was said (skipped, revealed).
     var heard: String?
     var type: MistakeType
+    /// Same clock as `WordResult.audioOffset`; for skipped words the time of the word that exposed the skip.
+    var audioOffset: Double?
 }
 
 nonisolated struct SessionRecord: Equatable {
@@ -44,7 +48,7 @@ nonisolated struct SessionStoreError: Error { let message: String }
 /// SQLite persistence for finished sessions. One file (`history.sqlite`), schema versioned with `PRAGMA user_version`.
 /// Not thread-safe: use from one actor/queue.
 nonisolated final class SessionStore {
-    static let schemaVersion = 1
+    static let schemaVersion = 2
     private var db: OpaquePointer?
 
     /// `path` ":memory:" for tests; nil = `~/Library/Application Support/<bundle>/history.sqlite`.
@@ -89,6 +93,9 @@ nonisolated final class SessionStore {
         guard 0 <= s.firstFlat, s.firstFlat <= s.lastFlat, 0 <= s.firstPage, s.firstPage <= s.lastPage else {
             throw SessionStoreError(message: "bad range: words \(s.firstFlat)...\(s.lastFlat), pages \(s.firstPage)...\(s.lastPage)")
         }
+        let offsets = s.words.compactMap(\.audioOffset) + s.mistakes.compactMap(\.audioOffset)
+        guard offsets.allSatisfy({ $0.isFinite && $0 >= 0 }) else { throw SessionStoreError(message: "audio offset must be finite and >= 0") }
+        guard offsets.isEmpty || s.audioPath != nil else { throw SessionStoreError(message: "audio offsets without a recording") }
         let range = s.firstFlat...s.lastFlat
         if let bad = s.words.map(\.flat).first(where: { !range.contains($0) }) ?? s.mistakes.map(\.flat).first(where: { !range.contains($0) }) {
             throw SessionStoreError(message: "word \(bad) outside session range \(range)")
@@ -100,12 +107,12 @@ nonisolated final class SessionStore {
                      .d(s.accuracy), .d(s.durationSeconds), .t(s.audioPath)])
             let id = sqlite3_last_insert_rowid(db)
             for w in s.words {
-                try run("INSERT INTO word_results (session_id, flat, outcome, marked_correct) VALUES (?,?,?,?)",
-                        [.i64(id), .i(w.flat), .i(w.outcome.rawValue), .i(w.markedCorrect ? 1 : 0)])
+                try run("INSERT INTO word_results (session_id, flat, outcome, marked_correct, audio_offset) VALUES (?,?,?,?,?)",
+                        [.i64(id), .i(w.flat), .i(w.outcome.rawValue), .i(w.markedCorrect ? 1 : 0), .optD(w.audioOffset)])
             }
             for m in s.mistakes {
-                try run("INSERT INTO mistakes (session_id, flat, expected, heard, type) VALUES (?,?,?,?,?)",
-                        [.i64(id), .i(m.flat), .t(m.expected), .t(m.heard), .t(m.type.rawValue)])
+                try run("INSERT INTO mistakes (session_id, flat, expected, heard, type, audio_offset) VALUES (?,?,?,?,?,?)",
+                        [.i64(id), .i(m.flat), .t(m.expected), .t(m.heard), .t(m.type.rawValue), .optD(m.audioOffset)])
             }
             try exec("COMMIT")
             return id
@@ -123,11 +130,11 @@ nonisolated final class SessionStore {
 
     func session(id: Int64) throws -> SessionRecord? {
         guard var s = try query("SELECT id, date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path FROM sessions WHERE id = ?", [.i64(id)], row).first else { return nil }
-        s.words = try query("SELECT flat, outcome, marked_correct FROM word_results WHERE session_id = ? ORDER BY flat", [.i64(id)]) {
-            WordResult(flat: Int(sqlite3_column_int($0, 0)), outcome: try enumValue(WordOutcome(rawValue: Int(sqlite3_column_int($0, 1))), "outcome"), markedCorrect: sqlite3_column_int($0, 2) != 0)
+        s.words = try query("SELECT flat, outcome, marked_correct, audio_offset FROM word_results WHERE session_id = ? ORDER BY flat", [.i64(id)]) {
+            WordResult(flat: Int(sqlite3_column_int($0, 0)), outcome: try enumValue(WordOutcome(rawValue: Int(sqlite3_column_int($0, 1))), "outcome"), markedCorrect: sqlite3_column_int($0, 2) != 0, audioOffset: double($0, 3))
         }
-        s.mistakes = try query("SELECT flat, expected, heard, type FROM mistakes WHERE session_id = ? ORDER BY flat, id", [.i64(id)]) {
-            MistakeRecord(flat: Int(sqlite3_column_int($0, 0)), expected: text($0, 1) ?? "", heard: text($0, 2), type: try enumValue(MistakeType(rawValue: text($0, 3) ?? ""), "mistake type"))
+        s.mistakes = try query("SELECT flat, expected, heard, type, audio_offset FROM mistakes WHERE session_id = ? ORDER BY flat, id", [.i64(id)]) {
+            MistakeRecord(flat: Int(sqlite3_column_int($0, 0)), expected: text($0, 1) ?? "", heard: text($0, 2), type: try enumValue(MistakeType(rawValue: text($0, 3) ?? ""), "mistake type"), audioOffset: double($0, 4))
         }
         return s
     }
@@ -188,6 +195,10 @@ nonisolated final class SessionStore {
                 flat INTEGER NOT NULL, expected TEXT NOT NULL, heard TEXT, type TEXT NOT NULL);
             CREATE INDEX mistakes_session ON mistakes(session_id);
             """) }
+            if v < 2 { try exec("""
+            ALTER TABLE word_results ADD COLUMN audio_offset REAL;
+            ALTER TABLE mistakes ADD COLUMN audio_offset REAL;
+            """) }
             try exec("PRAGMA user_version = \(Self.schemaVersion)")
             try exec("COMMIT")
         } catch {
@@ -198,7 +209,7 @@ nonisolated final class SessionStore {
 
     // MARK: SQLite helpers
 
-    private enum Arg { case i(Int), i64(Int64), d(Double), t(String?) }
+    private enum Arg { case i(Int), i64(Int64), d(Double), t(String?), optD(Double?) }
 
     private func exec(_ sql: String) throws {
         var err: UnsafeMutablePointer<CChar>?
@@ -220,6 +231,8 @@ nonisolated final class SessionStore {
             case .i(let v): sqlite3_bind_int64(st, i, Int64(v))
             case .i64(let v): sqlite3_bind_int64(st, i, v)
             case .d(let v): sqlite3_bind_double(st, i, v)
+            case .optD(let v):
+                if let v { sqlite3_bind_double(st, i, v) } else { sqlite3_bind_null(st, i) }
             case .t(let v):
                 if let v { sqlite3_bind_text(st, i, v, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) } else { sqlite3_bind_null(st, i) }
             }
@@ -250,6 +263,10 @@ nonisolated final class SessionStore {
 
     private func text(_ st: OpaquePointer, _ c: Int32) -> String? {
         sqlite3_column_text(st, c).map { String(cString: $0) }
+    }
+
+    private func double(_ st: OpaquePointer, _ c: Int32) -> Double? {
+        sqlite3_column_type(st, c) == SQLITE_NULL ? nil : sqlite3_column_double(st, c)
     }
 
     private func row(_ st: OpaquePointer) -> SessionRecord {
