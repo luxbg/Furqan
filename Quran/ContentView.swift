@@ -58,12 +58,18 @@ struct ContentView: View {
     init() {
         let store = QuranPageStore()
         let saved = UserDefaults.standard.object(forKey: Self.lastReadPageKey) as? Int
-        let restored: Int
+        var restored: Int
         if let saved, store.svgURL(for: saved) != nil {
             restored = saved % 2 == 0 ? saved - 1 : saved
         } else {
             restored = 1
         }
+        #if DEBUG
+        // QURAN_TRACK=page,n: open on that page (review screenshots; see `onAppear`).
+        if let page = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").first.flatMap({ Int($0) }) {
+            restored = page % 2 == 0 ? page - 1 : page
+        }
+        #endif
         _rightPage = State(initialValue: restored)
         _mountedRightPages = State(initialValue: [restored])
     }
@@ -203,6 +209,16 @@ struct ContentView: View {
             #if DEBUG
             // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
             if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
+            // QURAN_TRACK=page,n: a page recited up to its n-th word, two red, the rest ahead; no microphone.
+            if let n = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").compactMap({ Int($0) }), n.count == 2,
+               let flats = RecitationResources.load().0.flatIndicesByPage[n[0]], n[1] < flats.count {
+                var snapshot = TrackerSnapshot()
+                snapshot.phase = .tracking
+                snapshot.bound = flats[0]
+                snapshot.currentWord = flats[n[1]]
+                for (i, flat) in flats[..<n[1]].enumerated() { snapshot.statuses[flat] = [3, 11].contains(i) ? .correctAfterMistake : .correct }
+                recitationBar.tracking = snapshot
+            }
             // QURAN_PILL=96,2: show the recording pill with that score and mistake count, no microphone (review screenshots).
             if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
                 let n = spec.split(separator: ",").compactMap { Int($0) }

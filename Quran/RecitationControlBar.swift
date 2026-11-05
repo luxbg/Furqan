@@ -20,7 +20,9 @@ final class RecitationBarState {
     /// Tracked for the session record; never drawn.
     var elapsed: TimeInterval = 0
     /// The eye: true shows the whole page, false hides what is ahead. It never touches the score; the page reads it (#25, #26).
-    var showsWholePage = false
+    var showsWholePage = false {
+        didSet { renderStates = [:] }
+    }
     /// True for a moment after the eye is tapped: the bar shows a one-line hint about the new state.
     private(set) var eyeHintVisible = false
     @ObservationIgnored private var eyeHintTask: Task<Void, Never>?
@@ -52,7 +54,8 @@ final class RecitationBarState {
     func wordStates(page: Int) -> [String: Int]? {
         guard let tracking else { return nil }
         if let cached = renderStates[page] { return cached }
-        let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0)
+        let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0,
+                                     showAll: showsWholePage)
         renderStates[page] = states
         return states
     }

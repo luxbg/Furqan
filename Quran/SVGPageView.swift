@@ -330,32 +330,64 @@ struct MushafPageView: NSViewRepresentable {
             __layoutHizb();
         })();
 
-        // Word masking during recitation. Edits to the hidden source copy reach the rendered <use> copy. An underline
-        // is a rect in the word's line group, so it survives the word being masked and moves with the line.
+        // Word masking during recitation. Edits to the hidden source copy reach the rendered <use> copy. Underlines and the
+        // blank line are rects in the word's line group, so they survive the word being masked and move with the line.
         var __wordStates = {}, __lineBottoms = {};
+        var __still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        // One level per line, whatever each glyph's own depth. Measured before the line holds any rect.
+        function __lineBottom(line) {
+            if (!(line.id in __lineBottoms)) {
+                var lb = line.getBBox();
+                __lineBottoms[line.id] = lb.y + lb.height;
+            }
+            return __lineBottoms[line.id];
+        }
         function __applyWord(id, state) {
             var el = document.getElementById(id);
             if (!el) return;
+            el.style.transition = __still ? '' : 'opacity .3s, fill .3s, filter .3s';
             el.style.opacity = (state === 1 || state === 3) ? '0' : '';
-            el.style.fill = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A' }[state] || '';
+            el.style.fill = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: '#8A857B' }[state] || '';
+            el.style.filter = state === 5 ? 'drop-shadow(0 0 3px rgba(255,201,74,.8))' : '';
             var old = document.getElementById(id + '-underline');
             if (old) old.remove();
             if (state !== 3) return;
             var b = el.getBBox();
             var line = el.parentNode;
-            // One level per line, whatever each glyph's own depth. Measured before the line holds any rect.
-            if (!(line.id in __lineBottoms)) {
-                var lb = line.getBBox();
-                __lineBottoms[line.id] = lb.y + lb.height;
-            }
             var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
             r.setAttribute('id', id + '-underline');
             r.setAttribute('x', b.x);
-            r.setAttribute('y', __lineBottoms[line.id]);
+            r.setAttribute('y', __lineBottom(line));
             r.setAttribute('width', b.width);
             r.setAttribute('height', 1.2);
             r.setAttribute('fill', '#E5534B');
             line.appendChild(r);
+        }
+        // Hidden words show as one blank line per text row, across the gaps between them: neutral, thinner than the red
+        // mistake underline and always behind it.
+        function __drawBlanks(states) {
+            document.querySelectorAll('.blank-line').forEach(function(r) { r.remove(); });
+            var rows = new Map();
+            Object.keys(states).forEach(function(id) {
+                if (states[id] !== 1) return;
+                var el = document.getElementById(id);
+                if (!el) return;
+                var b = el.getBBox(), row = rows.get(el.parentNode) || { x0: Infinity, x1: -Infinity, el: el };
+                row.x0 = Math.min(row.x0, b.x);
+                row.x1 = Math.max(row.x1, b.x + b.width);
+                rows.set(el.parentNode, row);
+            });
+            rows.forEach(function(row, line) {
+                var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                r.setAttribute('class', 'blank-line');
+                r.setAttribute('x', row.x0);
+                r.setAttribute('y', __lineBottom(line));
+                r.setAttribute('width', row.x1 - row.x0);
+                r.setAttribute('height', 0.7);
+                r.setAttribute('fill', getComputedStyle(row.el).fill);
+                r.setAttribute('opacity', 0.4);
+                line.insertBefore(r, line.firstChild);
+            });
         }
         function setWordStates(next) {
             Object.keys(__wordStates).forEach(function(id) {
@@ -365,6 +397,7 @@ struct MushafPageView: NSViewRepresentable {
                 if (__wordStates[id] !== next[id]) __applyWord(id, next[id]);
             });
             __wordStates = next;
+            __drawBlanks(next);
         }
         setWordStates(\(Self.json(wordStates)));
         </script>

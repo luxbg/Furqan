@@ -76,4 +76,38 @@ final class WordRenderStateTests: XCTestCase {
         XCTAssertEqual(states[db.slot(atFlatIndex: flat).svgElementIds[0]], WordRenderState.red.rawValue)
         XCTAssertEqual(states.count, db.slot(atFlatIndex: flat).svgElementIds.count)
     }
+
+    /// The eye: masked words draw dimmed, red and the current word stay as they are, and the tracker snapshot is untouched.
+    func testShowAllOnlyUnmasksAhead() {
+        let db = Q.database
+        let page = db.slot(atFlatIndex: Q.flat(32, 4)).page
+        let flats = db.flatIndicesByPage[page] ?? []
+        var s = TrackerSnapshot()
+        s.phase = .tracking
+        s.bound = flats[0]
+        s.currentWord = flats[2]
+        s.statuses = [flats[0]: .correctAfterMistake, flats[1]: .correct, flats[2]: .correct, flats[3]: .mistakeLive]
+        let before = s
+        let hidden = wordRenderStates(page: page, snapshot: s, database: db)
+        let shown = wordRenderStates(page: page, snapshot: s, database: db, showAll: true)
+        XCTAssertEqual(s, before, "scoring state never changes")
+        XCTAssertEqual(Set(hidden.keys), Set(shown.keys))
+        XCTAssertTrue(hidden.values.contains(WordRenderState.masked.rawValue))
+        XCTAssertFalse(shown.values.contains(WordRenderState.masked.rawValue))
+        for (id, state) in hidden {
+            XCTAssertEqual(shown[id], state == WordRenderState.masked.rawValue ? WordRenderState.ahead.rawValue : state, id)
+        }
+        XCTAssertEqual(shown[db.slot(atFlatIndex: flats[0]).svgElementIds[0]], WordRenderState.red.rawValue)
+    }
+
+    func testEyeRefreshesPageStates() {
+        let bar = RecitationBarState()
+        var s = TrackerSnapshot()
+        s.phase = .locating
+        bar.tracking = s
+        let page = Q.database.slot(atFlatIndex: Q.flat(32, 4)).page
+        XCTAssertEqual(Set(bar.wordStates(page: page)?.values.map { $0 } ?? []), [WordRenderState.masked.rawValue])
+        bar.showsWholePage = true
+        XCTAssertEqual(Set(bar.wordStates(page: page)?.values.map { $0 } ?? []), [WordRenderState.ahead.rawValue])
+    }
 }
