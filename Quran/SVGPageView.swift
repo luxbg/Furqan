@@ -21,6 +21,8 @@ struct MushafPageView: NSViewRepresentable {
     var wordStates: [String: Int]?
     /// What VoiceOver calls the page, e.g. "Quran page 415".
     var accessibilityLabel = ""
+    /// A red word was tapped: its glyph id and its rect in this web view's coordinates.
+    var onMistakeTap: (String, CGRect, NSView) -> Void = { _, _, _ in }
 
     enum TextAlign: String {
         case center = "xMidYMid", leading = "xMinYMid", trailing = "xMaxYMid"
@@ -35,11 +37,14 @@ struct MushafPageView: NSViewRepresentable {
         let webView = WKWebView()
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
+        context.coordinator.webView = webView
+        Self.liveWebViews.add(context.coordinator)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         webView.setAccessibilityLabel(accessibilityLabel)
+        context.coordinator.onMistakeTap = onMistakeTap
         guard context.coordinator.loadedURL != svgURL || context.coordinator.loadedAlign != textAlign else {
             context.coordinator.apply(wordStates, to: webView)
             return
@@ -475,11 +480,68 @@ struct MushafPageView: NSViewRepresentable {
             });
             __step();
         }
+        // Hit test for a click on a red word (called from native: the SwiftUI layer above the web views takes the click
+        // itself). The words live in the hidden .source copy and are drawn through <use>, so it works by geometry:
+        // client point -> the crop's viewBox space -> each red word's own space, against its bbox. Returns the id
+        // and client rect of the red word nearest the point, or null.
+        function __hitMistake(cx, cy) {
+            var crop = document.getElementById('crop-content');
+            var inner = document.getElementById('md-page-inner');
+            if (!crop || !inner || !crop.getScreenCTM() || !inner.getCTM()) return null;
+            var cropToClient = crop.getScreenCTM();
+            var pt = new DOMPoint(cx, cy).matrixTransform(cropToClient.inverse());
+            var innerToRoot = inner.getCTM();
+            var best = null;
+            for (var id in __wordStates) {
+                if (__wordStates[id] !== 2) continue;
+                var el = document.getElementById(id);
+                if (!el || !el.getCTM()) continue;
+                var wordToInner = innerToRoot.inverse().multiply(el.getCTM());
+                var local = pt.matrixTransform(wordToInner.inverse());
+                var b = el.getBBox();
+                var pad = Math.max(b.width, b.height) * 0.15;
+                if (local.x < b.x - pad || local.x > b.x + b.width + pad || local.y < b.y - pad || local.y > b.y + b.height + pad) continue;
+                var d = Math.hypot(local.x - (b.x + b.width / 2), local.y - (b.y + b.height / 2));
+                if (best && best.d <= d) continue;
+                var toClient = cropToClient.multiply(wordToInner), xs = [], ys = [];
+                [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].forEach(function(c) {
+                    var q = new DOMPoint(c[0], c[1]).matrixTransform(toClient);
+                    xs.push(q.x); ys.push(q.y);
+                });
+                var x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys);
+                best = { id: id, d: d, x: x0, y: y0, w: Math.max.apply(null, xs) - x0, h: Math.max.apply(null, ys) - y0 };
+            }
+            return best;
+        }
         setWordStates(\(Self.json(wordStates)));
         </script>
         </body></html>
         """
         webView.loadHTMLString(html, baseURL: svgURL.deletingLastPathComponent())
+    }
+
+    private static let liveWebViews = NSHashTable<Coordinator>.weakObjects()
+
+    /// Is the point (default: the mouse now) over a red word on any page? If so reports it to that page's `onMistakeTap`
+    /// and calls `completion(true)`; otherwise `completion(false)`.
+    static func hitTestMistake(atWindowPoint windowPoint: NSPoint? = nil, completion: @escaping (Bool) -> Void) {
+        let candidates = liveWebViews.allObjects.compactMap { c -> (Coordinator, WKWebView, CGPoint)? in
+            guard let view = c.webView, let window = view.window, !view.isHiddenOrHasHiddenAncestor else { return nil }
+            let p = view.convert(windowPoint ?? window.mouseLocationOutsideOfEventStream, from: nil)
+            return view.bounds.contains(p) ? (c, view, p) : nil
+        }
+        func next(_ rest: ArraySlice<(Coordinator, WKWebView, CGPoint)>) {
+            guard let (coordinator, view, p) = rest.first else { return completion(false) }
+            view.evaluateJavaScript("__hitMistake(\(p.x), \(p.y))") { result, _ in
+                guard let hit = result as? [String: Any], let id = hit["id"] as? String,
+                      let x = (hit["x"] as? NSNumber)?.doubleValue, let y = (hit["y"] as? NSNumber)?.doubleValue,
+                      let w = (hit["w"] as? NSNumber)?.doubleValue, let h = (hit["h"] as? NSNumber)?.doubleValue
+                else { return next(rest.dropFirst()) }
+                coordinator.onMistakeTap(id, CGRect(x: x, y: y, width: w, height: h), view)
+                completion(true)
+            }
+        }
+        next(candidates[...])
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -500,6 +562,8 @@ struct MushafPageView: NSViewRepresentable {
     /// native-to-JS round trip - that extra round trip was the visible
     /// gap during which the page sat fully hidden.
     final class Coordinator: NSObject, WKNavigationDelegate {
+        weak var webView: WKWebView?
+        var onMistakeTap: (String, CGRect, NSView) -> Void = { _, _, _ in }
         var loadedURL: URL?
         var loadedAlign: TextAlign?
         var isLoaded = false

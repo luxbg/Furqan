@@ -1,0 +1,119 @@
+import AppKit
+import SwiftUI
+import Testing
+import WebKit
+import XCTest
+@testable import Quran
+
+@MainActor
+struct MistakePopoverTests {
+    private let db = Q.database
+
+    private func snapshot(flat: Int, heard: String?) -> TrackerSnapshot {
+        var s = TrackerSnapshot()
+        s.phase = .tracking
+        s.committed.mistakeWords = [flat]
+        if let heard { s.committed.attempts = [Attempt(flat: flat, heard: heard, start: 0, end: 1)] }
+        return s
+    }
+
+    /// Wrong word: other letters. Vowel marks: same letters, other marks. Skipped: nothing heard.
+    @Test func reasons() throws {
+        let flat = Q.flat(1, 2, 1)  // الْحَمْدُ
+        let expected = db.flatWords[flat].rawWord
+        let wrong = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "كتاب"), database: db))
+        #expect(wrong.reason == .wrongWord && wrong.heard == "كتاب" && wrong.expected == expected)
+        let marks = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "الحِمد"), database: db))
+        #expect(marks.reason == .vowelMarks)
+        let skipped = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: nil), database: db))
+        #expect(skipped.reason == .skipped && skipped.heard.isEmpty)
+        #expect(MistakeInfo(flat: flat, snapshot: TrackerSnapshot(), database: db) == nil, "not a mistake: no popover")
+    }
+
+    /// A glyph id on its page finds the red word; the same id on a page where no such word is red finds nothing.
+    @Test func lookupBySVGID() throws {
+        let flat = Q.flat(1, 2, 1)
+        let slot = db.slot(atFlatIndex: flat)
+        let id = try #require(slot.svgElementIds.first)
+        let s = snapshot(flat: flat, heard: "كتاب")
+        #expect(MistakeInfo(svgID: id, page: slot.page, snapshot: s, database: db)?.flat == flat)
+        #expect(MistakeInfo(svgID: id, page: slot.page + 1, snapshot: s, database: db) == nil)
+    }
+
+    private func render(_ info: MistakeInfo, _ l: AppLanguage) throws -> NSBitmapImageRep {
+        let view = MistakeCard(info: info).environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection)
+            .background(Theme.surface)
+        let r = ImageRenderer(content: view)
+        r.scale = 2
+        return NSBitmapImageRep(cgImage: try #require(r.cgImage))
+    }
+
+    /// Titles, "You said" and the empty-heard texts exist in both languages, and the card draws in each.
+    @Test func localisedAndDrawn() throws {
+        let flat = Q.flat(1, 2, 1)
+        for l in AppLanguage.allCases {
+            for key: String.LocalizationValue in ["Wrong word", "Skipped", "Vowel marks", "You said", "Not recited", "Unclear"] {
+                let en = String(localized: key, bundle: AppLanguage.english.bundle, locale: AppLanguage.english.locale)
+                let t = String(localized: key, bundle: l.bundle, locale: l.locale)
+                #expect(l == .english || t != en, "\(key) untranslated in \(l)")
+            }
+            for heard in ["كتاب", ""] {
+                let img = try render(try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: heard.isEmpty ? nil : heard), database: db)), l)
+                #expect(img.pixelsWide > 400 && img.pixelsHigh > 100)
+            }
+        }
+    }
+}
+
+/// Loads a real mushaf page with one red word and checks the word's hit box is where it is drawn, at several sizes.
+@MainActor
+final class MistakeTapHitTests: XCTestCase {
+    func testRedWordHitBoxMatchesDrawnWord() async throws {
+        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
+        let redID = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
+        for size in [CGSize(width: 700, height: 1000), CGSize(width: 420, height: 640)] {
+            let web = try await PageWeb.load(page: 3, states: [redID: WordRenderState.red.rawValue], size: size)
+            let image = try await web.takeSnapshot(configuration: WKSnapshotConfiguration())
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+            let scale = Double(rep.pixelsWide) / Double(web.bounds.width)
+            var minX = Int.max, maxX = 0, minY = Int.max, maxY = 0, n = 0
+            for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+                for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                    guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          c.redComponent > 0.7, c.greenComponent < 0.5, c.blueComponent < 0.5, c.alphaComponent > 0.5 else { continue }
+                    n += 1; minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+            XCTAssertGreaterThan(n, 5, "no red word drawn at \(size)")
+            let cx = Double(minX + maxX) / 2 / scale, cy = Double(minY + maxY) / 2 / scale
+            let hit = try await web.evaluateJavaScript("__hitMistake(\(cx), \(cy))") as? [String: Any]
+            XCTAssertEqual(hit?["id"] as? String, redID, "no hit on the red word's centre at \(size)")
+            let x = try XCTUnwrap(hit?["x"] as? Double), y = try XCTUnwrap(hit?["y"] as? Double)
+            let w = try XCTUnwrap(hit?["w"] as? Double), h = try XCTUnwrap(hit?["h"] as? Double)
+            XCTAssertLessThanOrEqual(x, Double(minX) / scale + 2)
+            XCTAssertLessThanOrEqual(y, Double(minY) / scale + 2)
+            XCTAssertGreaterThanOrEqual(x + w, Double(maxX) / scale - 2)
+            XCTAssertGreaterThanOrEqual(y + h, Double(maxY) / scale - 2)
+            XCTAssertLessThan(w, Double(maxX - minX) / scale * 1.6 + 10)
+            let miss = try await web.evaluateJavaScript("__hitMistake(5, 5)")
+            XCTAssertTrue(miss is NSNull || miss == nil)
+        }
+    }
+
+    /// Only red words answer: the same spot is dead once the word is gold, masked or underlined.
+    func testOnlyRedWordsAreHit() async throws {
+        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
+        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
+        let web = try await PageWeb.load(page: 3, states: [id: WordRenderState.red.rawValue])
+        func hitsAnywhere() async throws -> Bool {
+            try await web.evaluateJavaScript("(function() { for (var y = 0; y < innerHeight; y += 4) for (var x = 0; x < innerWidth; x += 4) if (__hitMistake(x, y)) return true; return false; })()") as? Bool ?? false
+        }
+        let red = try await hitsAnywhere()
+        XCTAssertTrue(red)
+        for state in [WordRenderState.current, .masked, .underlined] {
+            _ = try await web.evaluateJavaScript("setWordStates({'\(id)': \(state.rawValue)})")
+            let hit = try await hitsAnywhere()
+            XCTAssertFalse(hit, "\(state) must not be tappable")
+        }
+    }
+}

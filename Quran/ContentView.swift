@@ -132,9 +132,9 @@ struct ContentView: View {
                     .gesture(dragGesture(width: geo.size.width))
                     .simultaneousGesture(
                         TapGesture().onEnded {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                recitationBar.toggle()
-                            }
+                            // This layer takes every click, so a click on a red word is forwarded to its page.
+                            guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }
+                            MushafPageView.hitTestMistake { if !$0 { toggleBar() } }
                         }
                     )
             }
@@ -143,6 +143,7 @@ struct ContentView: View {
                 containerWidth = geo.size.width
                 singlePage = geo.size.width < Self.singlePageMaxWidth
             }
+            .onChange(of: geo.size) { MistakePopover.close() }
             .onChange(of: geo.size.width) { _, newWidth in
                 containerWidth = newWidth
                 let narrow = newWidth < Self.singlePageMaxWidth
@@ -178,6 +179,7 @@ struct ContentView: View {
                 recitationSession = session
                 session.start()
             } onStopReciting: {
+                MistakePopover.close()
                 recitationSession?.stop()
                 recitationSession = nil
             } onHistory: {
@@ -250,11 +252,22 @@ struct ContentView: View {
             if dragOffset != 0 { snapBack() }
         }
         .onChange(of: rightPage) { _, newValue in
+            MistakePopover.close()
             UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
         }
         .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
             followCursor(cursor)
         }
+    }
+
+    private func toggleBar() {
+        withAnimation(.easeOut(duration: 0.2)) { recitationBar.toggle() }
+    }
+
+    private func showMistake(id: String, page: Int, rect: CGRect, in view: NSView) {
+        guard let snapshot = recitationBar.tracking,
+              let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: RecitationResources.load().0) else { return }
+        MistakePopover.show(info, relativeTo: rect, of: view)
     }
 
     /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
@@ -359,7 +372,8 @@ struct ContentView: View {
                 isOpenerPage: page <= 2,
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
                 wordStates: recitationBar.wordStates(page: page),
-                accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
+                accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
+                onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
