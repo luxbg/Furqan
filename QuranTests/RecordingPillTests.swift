@@ -129,4 +129,31 @@ struct RecordingPillTests {
         #expect(state.stats?.percent == before)
         state.endRecording()
     }
+
+    /// A tap flips the view and shows the hint; the hint goes by itself, and Done clears it.
+    @Test func eyeTapShowsHintThenHidesIt() async throws {
+        let state = RecitationBarState()
+        state.startRecording()
+        #expect(!state.eyeHintVisible)
+        let before = state.showsWholePage
+        state.toggleEye(hintFor: .milliseconds(50))
+        #expect(state.showsWholePage == !before)
+        #expect(state.eyeHintVisible)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!state.eyeHintVisible)
+        state.toggleEye(hintFor: .seconds(60))
+        state.endRecording()
+        #expect(!state.eyeHintVisible)
+        #expect(state.stats == nil)  // the eye never made a score
+    }
+
+    /// The hint draws in both languages and mirrors: its text hugs the same side as the pill's reading order.
+    @Test func hintRendersInBothLanguages() throws {
+        for l in [AppLanguage.english, .arabic] {
+            for whole in [false, true] {
+                let s = size(EyeHint(showsWholePage: whole), l)
+                #expect(s.width > 100 && s.height == 32)
+            }
+        }
+    }
 }

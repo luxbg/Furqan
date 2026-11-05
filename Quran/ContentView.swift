@@ -206,7 +206,8 @@ struct ContentView: View {
             // QURAN_PILL=96,2: show the recording pill with that score and mistake count, no microphone (review screenshots).
             if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
                 let n = spec.split(separator: ",").compactMap { Int($0) }
-                if n.count == 2 { recitationBar.reviewStats = (n[0], n[1]); recitationBar.startRecording() }
+                if n.count >= 2 { recitationBar.reviewStats = (n[0], n[1]); recitationBar.startRecording() }
+                if n.count == 3 { recitationBar.toggleEye(hintFor: .seconds(600)) }  // third value: eye tapped once, hint kept up
             }
             #endif
         }

@@ -21,6 +21,20 @@ final class RecitationBarState {
     var elapsed: TimeInterval = 0
     /// The eye: true shows the whole page, false hides what is ahead. It never touches the score; the page reads it (#25, #26).
     var showsWholePage = false
+    /// True for a moment after the eye is tapped: the bar shows a one-line hint about the new state.
+    private(set) var eyeHintVisible = false
+    @ObservationIgnored private var eyeHintTask: Task<Void, Never>?
+
+    /// The eye's tap: flips the view and shows the hint for `eyeHintDuration`. Never touches the score.
+    func toggleEye(hintFor eyeHintDuration: Duration = .seconds(2.5)) {
+        showsWholePage.toggle()
+        eyeHintVisible = true
+        eyeHintTask?.cancel()
+        eyeHintTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: eyeHintDuration)
+            if !Task.isCancelled { self?.eyeHintVisible = false }
+        }
+    }
 
     /// Live in-progress Arabic ASR transcript, written to from elsewhere as
     /// recognition results stream in. Purely display data - no logic here.
@@ -69,6 +83,7 @@ final class RecitationBarState {
         isPreparing = false
         isRecording = true
         elapsed = 0
+        eyeHintVisible = false
         showsWholePage = !AppSettings.shared.startPageHidden
         startTimer()
     }
@@ -76,6 +91,8 @@ final class RecitationBarState {
     func endRecording() {
         isPreparing = false
         isRecording = false
+        eyeHintTask?.cancel()
+        eyeHintVisible = false
         timer?.invalidate()
         timer = nil
     }
@@ -108,10 +125,15 @@ struct RecitationControlBar: View {
             // Only the visible half is in the tree, so the bar is as tall as what it shows (the overlay inset reads that),
             // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
             ZStack(alignment: .bottom) {
+                if state.isRecording, state.eyeHintVisible {
+                    EyeHint(showsWholePage: state.showsWholePage)
+                        .padding(.bottom, 88)
+                        .transition(.opacity)
+                }
                 if state.isRecording {
                     let stats = state.stats ?? (percent: 100, mistakes: 0)
                     RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
-                                  onToggleEye: { state.showsWholePage.toggle() }, onDone: done)
+                                  onToggleEye: { state.toggleEye() }, onDone: done)
                         .transition(swap)
                 } else {
                     IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
@@ -119,6 +141,7 @@ struct RecitationControlBar: View {
                 }
             }
             .animation(.easeOut(duration: 0.2), value: state.isRecording)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.eyeHintVisible)
             .padding(.bottom, 28)
         }
     }
@@ -142,3 +165,28 @@ struct RecitationControlBar: View {
 
 /// "96% \u{00B7} 2 mistakes", resolved by the environment locale so it follows the app language.
 func statsText(_ s: (percent: Int, mistakes: Int)) -> Text { Text("\(s.percent)% \u{00B7} \(s.mistakes) mistakes") }
+
+
+/// The line above the pill after the eye is tapped. Not focusable: VoiceOver gets the same words as an announcement.
+struct EyeHint: View {
+    var showsWholePage: Bool
+
+    var body: some View {
+        Text(showsWholePage ? "Whole page shown. Tap the eye again to hide what is ahead" : "Tap the eye to show the whole page")
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+            .background(Capsule().fill(Theme.surface.opacity(0.96)))
+            .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
+            .accessibilityHidden(true)
+            .onAppear(perform: announce)
+            .onChange(of: showsWholePage) { announce() }
+    }
+
+    private func announce() {
+        var note = AttributedString(showsWholePage ? "Whole page shown" : "Page hidden ahead")
+        note.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(note).post()
+    }
+}
