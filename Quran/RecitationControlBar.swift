@@ -17,7 +17,10 @@ final class RecitationBarState {
     /// Between tapping start and the pipeline (models + mic) being ready:
     /// the button shows a spinner and the timer hasn't started.
     var isPreparing = false
+    /// Tracked for the session record; never drawn.
     var elapsed: TimeInterval = 0
+    /// The eye: true shows the whole page, false hides what is ahead. It never touches the score; the page reads it (#25, #26).
+    var showsWholePage = false
 
     /// Live in-progress Arabic ASR transcript, written to from elsewhere as
     /// recognition results stream in. Purely display data - no logic here.
@@ -40,6 +43,11 @@ final class RecitationBarState {
         return states
     }
 
+    #if DEBUG
+    /// QURAN_PILL=96,2: a fixed score for review screenshots, which have no microphone.
+    var reviewStats: (percent: Int, mistakes: Int)?
+    #endif
+
     private var timer: Timer?
 
     func toggle() { isVisible.toggle() }
@@ -50,6 +58,9 @@ final class RecitationBarState {
 
     /// Clean revealed words / attempted (percent), and mistakes; nil until there is something to show.
     var stats: (percent: Int, mistakes: Int)? {
+        #if DEBUG
+        if let reviewStats { return reviewStats }
+        #endif
         guard let tracking, !tracking.committed.revealed.isEmpty || tracking.mistakeCount > 0 else { return nil }
         return (Int((tracking.accuracy * 100).rounded()), tracking.mistakeCount)
     }
@@ -58,6 +69,7 @@ final class RecitationBarState {
         isPreparing = false
         isRecording = true
         elapsed = 0
+        showsWholePage = !AppSettings.shared.startPageHidden
         startTimer()
     }
 
@@ -78,24 +90,18 @@ final class RecitationBarState {
     deinit { timer?.invalidate() }
 }
 
-/// Bottom-docked control for live recitation transcription.
+/// Bottom-docked control for live recitation.
 ///
-/// Idle it is `IdleBar` (History, mic, Settings). Recording, a `.ultraThinMaterial` rounded rectangle replaces it,
-/// with the elapsed time, the live transcript, the running score and Done. Tapping the page content anywhere toggles
-/// the whole control's visibility - `state.toggle()` - independent of whether a session is in progress.
+/// Idle it is `IdleBar` (History, mic, Settings). Recording, `RecordingPill` replaces it in the same slot (never both at once).
+/// Tapping the page content anywhere toggles the whole control's visibility - `state.toggle()` - independent of whether a session is in progress.
 struct RecitationControlBar: View {
     var state: RecitationBarState
     var onStartReciting: () -> Void
     var onStopReciting: () -> Void
-    var onRevealNext: () -> Void
     var onHistory: () -> Void
     var onSettings: () -> Void
 
-    @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let recordingWidth: CGFloat = 300
-    private let recordingHeight: CGFloat = 120
 
     var body: some View {
         if state.isVisible {
@@ -103,7 +109,10 @@ struct RecitationControlBar: View {
             // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
             ZStack(alignment: .bottom) {
                 if state.isRecording {
-                    recordingPanel.transition(swap)
+                    let stats = state.stats ?? (percent: 100, mistakes: 0)
+                    RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
+                                  onToggleEye: { state.showsWholePage.toggle() }, onDone: done)
+                        .transition(swap)
                 } else {
                     IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
                         .transition(swap)
@@ -111,18 +120,11 @@ struct RecitationControlBar: View {
             }
             .animation(.easeOut(duration: 0.2), value: state.isRecording)
             .padding(.bottom, 28)
-            .onAppear { pulse = true }
         }
     }
 
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
-    }
-
-    private var recordingPanel: some View {
-        recordingContent
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
     }
 
     private func start() {
@@ -131,74 +133,10 @@ struct RecitationControlBar: View {
         onStartReciting()
     }
 
-    private var recordingContent: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Circle()
-                    .fill(Color.green)
-                    .frame(width: 8, height: 8)
-                    .opacity(pulse ? 1 : 0.4)
-                    .animation(.easeInOut(duration: 1).repeatForever(autoreverses: true), value: pulse)
-                Spacer()
-                Text(formattedElapsed)
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.primary)
-                Spacer()
-                Color.clear.frame(width: 8, height: 8)
-            }
-
-            // The in-progress ASR transcript, right-aligned for Arabic text; the still-changing last word lighter.
-            (Text(state.liveTranscript).foregroundStyle(.secondary)
-                + Text(state.liveProvisional.isEmpty ? "" : " " + state.liveProvisional).foregroundStyle(.tertiary))
-                .font(.system(size: 13))
-                .lineLimit(1)
-                .truncationMode(.head)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .environment(\.layoutDirection, .rightToLeft)
-
-            HStack {
-                if let stats = state.stats {
-                    statsText(stats)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-
-                Spacer()
-
-                Button {
-                    onRevealNext()
-                } label: {
-                    Label("Reveal", systemImage: "eye")
-                        .labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(hex: "6FB3F2"))
-                .disabled(state.tracking?.phase != .tracking)
-                .opacity(state.tracking?.phase == .tracking ? 1 : 0.4)
-                .help("Show the next word. It counts as a mistake.")
-
-                Spacer().frame(width: 14)
-
-                Button("Done") {
-                    state.endRecording()
-                    state.beginPreparing()  // until the session has flushed: a new one can't share its model yet
-                    onStopReciting()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .frame(width: recordingWidth, height: recordingHeight)
-    }
-
-    private var formattedElapsed: String {
-        let total = Int(state.elapsed)
-        return String(format: "%d:%02d", total / 60, total % 60)
+    private func done() {
+        state.endRecording()
+        state.beginPreparing()  // until the session has flushed: a new one can't share its model yet
+        onStopReciting()
     }
 }
 

@@ -173,8 +173,6 @@ struct ContentView: View {
             } onStopReciting: {
                 recitationSession?.stop()
                 recitationSession = nil
-            } onRevealNext: {
-                recitationSession?.revealNext()
             } onHistory: {
                 showHistory()
             } onSettings: {
@@ -205,6 +203,11 @@ struct ContentView: View {
             #if DEBUG
             // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
             if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
+            // QURAN_PILL=96,2: show the recording pill with that score and mistake count, no microphone (review screenshots).
+            if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
+                let n = spec.split(separator: ",").compactMap { Int($0) }
+                if n.count == 2 { recitationBar.reviewStats = (n[0], n[1]); recitationBar.startRecording() }
+            }
             #endif
         }
         .onDisappear {
