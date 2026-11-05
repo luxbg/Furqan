@@ -330,10 +330,10 @@ struct MushafPageView: NSViewRepresentable {
             __layoutHizb();
         })();
 
-        // Word masking during recitation. Edits to the hidden source copy reach the rendered <use> copy. Underlines and the
-        // blank line are rects in the word's line group, so they survive the word being masked and move with the line.
+        // Word masking during recitation. Edits to the hidden source copy reach the rendered <use> copy. An underline is a rect
+        // in the word's line group, so it survives the word being masked and moves with the line.
         var __wordStates = {}, __lineBottoms = {};
-        // The dimmed colour of words ahead (eye on) and of the blank line (eye off): one value, so they always match.
+        // The dimmed colour of words ahead (eye on).
         var __AHEAD = '#8A857B';
         var __still = matchMedia('(prefers-reduced-motion: reduce)').matches;
         // One level per line, whatever each glyph's own depth. Measured before the line holds any rect.
@@ -347,7 +347,6 @@ struct MushafPageView: NSViewRepresentable {
         function __applyWord(id, state) {
             var el = document.getElementById(id);
             if (!el) return;
-            el.style.transition = __still ? '' : 'opacity .3s, fill .3s, filter .3s';
             el.style.opacity = (state === 1 || state === 3) ? '0' : '';
             el.style.fill = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: __AHEAD }[state] || '';
             el.style.filter = state === 5 ? 'drop-shadow(0 0 3px rgba(255,201,74,.8))' : '';
@@ -365,53 +364,38 @@ struct MushafPageView: NSViewRepresentable {
             r.setAttribute('fill', '#E5534B');
             line.appendChild(r);
         }
-        // Hidden words show as a blank line along each text row, across the gaps between them, in the colour of dimmed ahead words. It
-        // breaks at every ayah-end marker and carries on after it. Apart from the red mistake underline by weight (0.7
-        // against 1.2) and extent (a row, against one word), and always drawn behind it.
-        function __drawBlanks(states) {
-            document.querySelectorAll('.blank-line').forEach(function(r) { r.remove(); });
-            var rows = new Map();
-            Object.keys(states).forEach(function(id) {
-                if (states[id] !== 1) return;
-                var el = document.getElementById(id);
+        // The eye: words going between masked and ahead fade over 300 ms, ease-out; nothing else animates. A CSS transition
+        // cannot do this, because the rendered <use> copies are rebuilt on every style change. Reduce Motion: no fade.
+        var __fades = [], __raf = 0;
+        function __fadeSeek(ms) {
+            var p = Math.min(1, ms / 300), e = 1 - Math.pow(1 - p, 3);
+            __fades.forEach(function(f) {
+                var el = document.getElementById(f.id);
                 if (!el) return;
-                var b = el.getBBox(), row = rows.get(el.parentNode) || { x0: Infinity, x1: -Infinity, el: el };
-                row.x0 = Math.min(row.x0, b.x);
-                row.x1 = Math.max(row.x1, b.x + b.width);
-                rows.set(el.parentNode, row);
+                el.style.fill = __AHEAD;
+                el.style.opacity = f.to === 6 ? e : 1 - e;
             });
-            rows.forEach(function(row, line) {
-                var cuts = Array.prototype.map.call(line.querySelectorAll('[id^="md-aya-mark-"]'), function(m) {
-                    var mb = m.getBBox();
-                    return [mb.x, mb.x + mb.width];
-                }).filter(function(c) { return c[1] > row.x0 && c[0] < row.x1; }).sort(function(a, b) { return a[0] - b[0]; });
-                var pieces = [], x = row.x0;
-                cuts.forEach(function(c) {
-                    if (c[0] > x) pieces.push([x, c[0]]);
-                    x = Math.max(x, c[1]);
-                });
-                if (row.x1 > x) pieces.push([x, row.x1]);
-                pieces.forEach(function(p) {
-                    var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                    r.setAttribute('class', 'blank-line');
-                    r.setAttribute('x', p[0]);
-                    r.setAttribute('y', __lineBottom(line));
-                    r.setAttribute('width', p[1] - p[0]);
-                    r.setAttribute('height', 0.7);
-                    r.setAttribute('fill', __AHEAD);
-                    line.insertBefore(r, line.firstChild);
-                });
-            });
+            if (p >= 1) { __fades.forEach(function(f) { __applyWord(f.id, f.to); }); __fades = []; }
+        }
+        function __fadeRun(t0) {
+            __fadeSeek(performance.now() - t0);
+            if (__fades.length) __raf = requestAnimationFrame(function() { __fadeRun(t0); });
         }
         function setWordStates(next) {
+            cancelAnimationFrame(__raf);
+            __fadeSeek(300);
             Object.keys(__wordStates).forEach(function(id) {
                 if (!(id in next)) __applyWord(id, 0);
             });
             Object.keys(next).forEach(function(id) {
-                if (__wordStates[id] !== next[id]) __applyWord(id, next[id]);
+                var was = __wordStates[id];
+                if (was === next[id]) return;
+                var swap = (was === 1 && next[id] === 6) || (was === 6 && next[id] === 1);
+                if (swap && !__still) __fades.push({ id: id, to: next[id] });
+                else __applyWord(id, next[id]);
             });
             __wordStates = next;
-            __drawBlanks(next);
+            if (__fades.length) { __fadeSeek(0); if (!window.__fadeManual) __fadeRun(performance.now()); }
         }
         setWordStates(\(Self.json(wordStates)));
         </script>

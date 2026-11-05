@@ -73,37 +73,38 @@ final class PageViewModeShotTests: XCTestCase {
         }
     }
 
-    /// Hidden words get a line along the row that stops at each ayah marker and carries on after it.
-    func testBlankLineBreaksAtAyahMarkers() async throws {
+    /// The eye's fade, frozen at steps of its 0.3 s: frames written when QURAN_SHOT_DIR is set.
+    func testWriteTransitionFrames() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] else { throw XCTSkip("set QURAN_SHOT_DIR to write pictures") }
         let db = Q.database
         let page = 415
-        var locating = TrackerSnapshot()
-        locating.phase = .locating
+        let flats = try XCTUnwrap(db.flatIndicesByPage[page])
+        var snapshot = TrackerSnapshot()
+        snapshot.phase = .tracking
+        snapshot.bound = flats[0]
+        snapshot.currentWord = flats[22]
+        for (i, flat) in flats[..<22].enumerated() { snapshot.statuses[flat] = [3, 11].contains(i) ? .correctAfterMistake : .correct }
+        let off = wordRenderStates(page: page, snapshot: snapshot, database: db)
+        let on = wordRenderStates(page: page, snapshot: snapshot, database: db, showAll: true)
         let url = try XCTUnwrap(QuranPageStore().svgURL(for: page))
-        let states = wordRenderStates(page: page, snapshot: locating, database: db)
-        let host = NSHostingView(rootView: MushafPageView(svgURL: url, wordStates: states).frame(width: 520, height: 760))
+        let host = NSHostingView(rootView: MushafPageView(svgURL: url, wordStates: off).frame(width: 520, height: 760))
         host.frame = NSRect(x: 0, y: 0, width: 520, height: 760)
         host.layoutSubtreeIfNeeded()
         let web = try XCTUnwrap(Self.webView(in: host))
         for _ in 0..<100 where web.isLoading || web.url == nil { try await Task.sleep(for: .milliseconds(100)) }
-        try await Task.sleep(for: .seconds(1))
-        // Per row with a marker among hidden words: the lines on it, and how many overlap a marker.
-        let js = """
-        JSON.stringify(Array.from(new Set(Array.from(document.querySelectorAll('.blank-line')).map(r => r.parentNode))).map(line => {
-            const lines = Array.from(line.querySelectorAll('.blank-line')).map(r => [+r.getAttribute('x'), +r.getAttribute('x') + +r.getAttribute('width')]);
-            const marks = Array.from(line.querySelectorAll('[id^="md-aya-mark-"]')).map(m => { const b = m.getBBox(); return [b.x, b.x + b.width]; });
-            const overlap = lines.filter(l => marks.some(m => l[0] < m[1] - 0.01 && l[1] > m[0] + 0.01)).length;
-            const inside = marks.filter(m => lines.some(l => l[0] < m[0] && l[1] > m[1])).length;
-            const ys = new Set(Array.from(line.querySelectorAll('.blank-line')).map(r => r.getAttribute('y')));
-            return { segments: lines.length, marks: marks.length, overlap, ys: ys.size };
-        }))
-        """
-        let result = try await web.evaluateJavaScript(js) as? String
-        let rows = try JSONDecoder().decode([[String: Int]].self, from: Data(try XCTUnwrap(result).utf8))
-        XCTAssertFalse(rows.isEmpty)
-        XCTAssertTrue(rows.allSatisfy { $0["overlap"] == 0 }, "no line runs under a marker")
-        XCTAssertTrue(rows.allSatisfy { $0["ys"] == 1 }, "one level per row")
-        XCTAssertTrue(rows.contains { $0["marks"]! > 0 && $0["segments"]! >= 2 }, "a row with a marker in it splits")
+        try await Task.sleep(for: .seconds(1.5))
+        for (name, target) in [("fade-in", on), ("fade-out", off)] {
+            let json = String(decoding: try JSONEncoder().encode(target), as: UTF8.self)
+            _ = try await web.evaluateJavaScript("window.__fadeManual = true; setWordStates(\(json)); 0")
+            for (n, ms) in [0, 50, 100, 150, 200, 250, 300].enumerated() {
+                _ = try await web.evaluateJavaScript("__fadeSeek(\(ms)); 0")
+                try await Task.sleep(for: .milliseconds(150))
+                let image = try await web.takeSnapshot(configuration: WKSnapshotConfiguration())
+                let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+                try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "\(dir)/\(name)-\(n).png"))
+            }
+            _ = try await web.evaluateJavaScript("__fadeSeek(300); 0")
+        }
     }
 
     private static func webViews(in view: NSView) -> [WKWebView] {
