@@ -103,14 +103,16 @@ final class TrackerE2ETests: XCTestCase {
             return final + tentative
         }
         var noise: [String: [Float]] = ["zero": [Float](repeating: 0, count: 12 * 16_000)]
-        for db: Float in [-70, -50, -35] {
+        for db: Float in [-70, -50, -35, -20, -10] {
             let rms = pow(10, db / 20)
             noise["\(db) dB"] = (0..<12 * 16_000).map { _ in Float.random(in: -1...1) * rms * 1.73 }
         }
         for (name, samples) in noise.sorted(by: { $0.key < $1.key }) {
             let invented = words(samples)
             print("[conf] noise \(name): \(invented.map { "\($0.text) \(String(format: "%.2f", $0.confidence))" })")
-            XCTAssertTrue(invented.allSatisfy { $0.confidence < TrackerConfig.live.minWordConfidence }, name)
+            // Expectation on ep3: no words at all on noise. Not a threshold test; if a model ever invents words, they must
+            // stay under the live cut.
+            XCTAssertTrue(invented.isEmpty || invented.allSatisfy { $0.confidence < TrackerConfig.live.minWordConfidence }, name)
         }
         let speech = try WAVLoader.load(url: Self.audio.appendingPathComponent("Al Sajdah ayah 2-4 with backtracking correct.m4a"))
         let c = words(speech).map(\.confidence).sorted()

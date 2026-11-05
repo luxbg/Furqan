@@ -3,6 +3,32 @@ import XCTest
 
 /// Bugs real audio found (TrackerE2ETests), pinned without the model.
 final class TrackerE2ERegressionTests: TrackerTestCase {
+    /// Lowest real word seen live (ep2, 7:43 «لِهَذَا»). A cut above it drops the word and the next one reads as a skip.
+    private static let lowestRealConfidence: Float = 0.349
+
+    func testLiveConfidenceCutBounds() {
+        let cut = TrackerConfig.live.minWordConfidence
+        XCTAssertLessThan(cut, Self.lowestRealConfidence)
+        // Noise words scored <= 0.24 on ep2 (old tuning figure, not re-measurable on ep3, which invents none): not asserted.
+        XCTAssertGreaterThan(cut, 0)
+    }
+
+    /// Live recording (7:43): the model gave «لِهَذَا» confidence 0.349. Under the old 0.35 cut it was dropped before the
+    /// tracker, the next word read as a skip, and the cursor stayed red there for the rest of the recitation.
+    func testBarelyUnderConfidenceWordIsNotASkip() {
+        let start = Q.flat(7, 43)
+        let weak = (start..<Q.flat(7, 44)).first { Q.text($0) == "لِهَٰذَا" }!
+        let count = weak - start + 4
+        var tracker = RecitationTracker(reference: Q.reference, config: .live)
+        for i in 0..<count {
+            tracker.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [r(start + i, 1 + i, p: start + i == weak ? Self.lowestRealConfidence : 0.9)], tentative: []))
+        }
+        tracker.end()
+        let s = tracker.snapshot
+        XCTAssertEqual(s.committed.revealed, Set(start..<(start + count)))
+        XCTAssertEqual(s.committed.mistakeWords, [])
+    }
+
     /// Dagger alef: the model leaves it out, and may spell it out.
     func testDaggerAlefIsOptional() {
         let ref = "إِلَٰهَكُمْ"
