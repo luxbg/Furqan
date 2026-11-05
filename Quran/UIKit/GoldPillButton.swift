@@ -18,7 +18,7 @@ struct GoldPillButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(label).font(.system(size: 14, weight: .bold))
+            Text(label).font(.system(size: 14, weight: .bold)).lineLimit(1).fixedSize()
         }
         .buttonStyle(Style(showsFocusRing: showsFocusRing))
         .focusEffectDisabled()  // the face draws the gold ring itself
@@ -47,7 +47,7 @@ struct GoldPillButton: View {
                     .foregroundStyle(Theme.background)
                     .padding(.horizontal, 20)
                     .frame(minWidth: 44, minHeight: 44)
-                    .background(Capsule().fill(Theme.gold).brightness(pressed ? -0.1 : (isHovering ? 0.06 : 0)))
+                    .background(Capsule().fill(pressed ? Color(hex: "b08a36") : (isHovering ? Color(hex: "d6b25c") : Theme.gold)))
                     .overlay { if ringShown { Capsule().inset(by: -4).strokeBorder(Theme.gold, lineWidth: 2) } }
                     .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
                     .contentShape(Capsule())

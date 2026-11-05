@@ -58,9 +58,8 @@ struct RecordingPill: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 76)
-        .background(Capsule().fill(Theme.surface.opacity(0.96)))
+        .background(Capsule().fill(Theme.surface.opacity(0.96)).shadow(color: Theme.floatingShadow, radius: 15, y: 10))
         .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
-        .shadow(color: Theme.floatingShadow, radius: 15, y: 10)
         .environment(\.locale, digitStyle.locale(from: locale))
         .onChange(of: mistakes) { old, new in
             guard new > old else { return }
