@@ -699,7 +699,8 @@ final class MistakeAccessLayer: NSView {
     /// Brings the keys to `words`: existing ones keep their view (and focus), only gone or new words change the set.
     func show(_ words: [(id: String, rect: CGRect)], make: ((String, CGRect) -> MistakeKey)? = nil) {
         var changed = false
-        let hadFocus = keys.values.contains { $0 === window?.firstResponder }
+        let before = self.words
+        let focused = before.firstIndex { $0 === window?.firstResponder }
         for id in keys.keys where !words.contains(where: { $0.id == id }) {
             keys[id]?.removeFromSuperview(); keys[id] = nil; changed = true
         }
@@ -716,8 +717,14 @@ final class MistakeAccessLayer: NSView {
         }
         let ordered = Self.readingOrder(words).compactMap { keys[$0.id] }
         if ordered.map(ObjectIdentifier.init) != self.words.map(ObjectIdentifier.init) { subviews = ordered }
-        if hadFocus, !keys.values.contains(where: { $0 === window?.firstResponder }) {
-            window?.makeFirstResponder(ordered.first ?? fallbackFocus)  // focus is never dropped silently
+        // Tab follows the key-view loop, not subview order: chain the keys explicitly in reading order. The last one
+        // keeps the default, so Tab goes on to the rest of the window.
+        for (i, key) in ordered.enumerated() { key.nextKeyView = i + 1 < ordered.count ? ordered[i + 1] : nil }
+        if let focused, !ordered.contains(where: { $0 === window?.firstResponder }) {
+            // Focus goes to the nearest key that is left in reading order: the next one, else the previous one, else the page.
+            let alive = { (k: MistakeKey) in ordered.contains { $0 === k } }
+            let heir = before[(focused + 1)...].first(where: alive) ?? before[..<focused].last(where: alive)
+            window?.makeFirstResponder(heir ?? fallbackFocus)
         }
         if changed { NSAccessibility.post(element: self, notification: .layoutChanged) }
     }

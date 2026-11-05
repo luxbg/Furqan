@@ -363,6 +363,22 @@ final class MistakeTapHitTests: XCTestCase {
         XCTAssertEqual(l.words.map(\.wordID), ["a1", "a2", "e", "b", "c", "d"])
     }
 
+    /// Real Tab traversal (the window's key-view loop) follows reading order, forwards and backwards.
+    func testTabTraversalFollowsReadingOrder() {
+        func r(_ x: CGFloat, _ y: CGFloat) -> CGRect { CGRect(x: x, y: y, width: 40, height: 20) }
+        // Arrival and geometry both disagree with reading order (left to right would be a2, a1 ...).
+        let (l, window, _) = layer([("c", r(100, 52)), ("a2", r(100, 11)), ("a1", r(400, 10)), ("b", r(500, 50))])
+        let ids = ["a1", "a2", "b", "c"]
+        XCTAssertEqual(l.words.map(\.wordID), ids)
+        XCTAssertTrue(window.makeFirstResponder(l.words[0]))
+        var seen = [(window.firstResponder as? MistakeKey)?.wordID]
+        for _ in 1..<ids.count { window.selectNextKeyView(nil); seen.append((window.firstResponder as? MistakeKey)?.wordID) }
+        XCTAssertEqual(seen, ids)
+        var back = [(window.firstResponder as? MistakeKey)?.wordID]
+        for _ in 1..<ids.count { window.selectPreviousKeyView(nil); back.append((window.firstResponder as? MistakeKey)?.wordID) }
+        XCTAssertEqual(back, ids.reversed())
+    }
+
     /// A key that has focus and goes away hands focus to another key, or back to the page.
     func testFocusIsHandedOver() {
         let (l, window, web) = layer([("a", CGRect(x: 400, y: 10, width: 40, height: 20)), ("b", CGRect(x: 100, y: 10, width: 40, height: 20))])
@@ -371,6 +387,19 @@ final class MistakeTapHitTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === l.words.first, "next key")
         show(l, [])
         XCTAssertTrue(window.firstResponder === web, "back to the page")
+    }
+
+    /// The heir is the nearest key in reading order: the next one, else the previous one.
+    func testFocusGoesToTheNearestKey() {
+        func r(_ x: CGFloat) -> CGRect { CGRect(x: x, y: 10, width: 40, height: 20) }
+        let all: [(String, CGRect)] = [("a", r(500)), ("b", r(400)), ("c", r(300)), ("d", r(200))]
+        let (l, window, _) = layer(all)
+        XCTAssertTrue(window.makeFirstResponder(l.words[1]))  // b
+        show(l, all.filter { $0.0 != "b" })
+        XCTAssertEqual((window.firstResponder as? MistakeKey)?.wordID, "c", "next in reading order, not the first key")
+        show(l, all.filter { $0.0 == "a" || $0.0 == "c" }.filter { $0.0 != "d" })  // d was never focused; focus is on c
+        show(l, [all[0]])  // c goes: the only one left is a, the previous one
+        XCTAssertEqual((window.firstResponder as? MistakeKey)?.wordID, "a")
     }
 
     /// Not tappable (no session, overlay open, page off screen): no elements at all, same as the mouse.
