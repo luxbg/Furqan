@@ -82,6 +82,7 @@ struct RecordingPill: View {
         .background(Capsule().fill(Theme.surface.opacity(0.96)).shadow(color: Theme.floatingShadow, radius: 15, y: 10))
         .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
         .environment(\.locale, digitStyle.locale(from: locale))
+        .onDisappear { flashTask?.cancel() }
         .onChange(of: mistakes) { old, new in
             guard new > old else { return }
             flash = true

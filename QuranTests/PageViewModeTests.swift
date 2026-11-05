@@ -4,6 +4,8 @@ import WebKit
 @testable import Quran
 
 /// Offscreen page helpers: a real `MushafPageView` in a web view that never sits in a window.
+struct PageLoadError: Error, CustomStringConvertible { var description: String { "the page did not finish loading within 10 s" } }
+
 @MainActor
 enum PageWeb {
     static func load(page: Int, states: [String: Int]? = nil, size: CGSize = CGSize(width: 520, height: 760), label: String = "") async throws -> WKWebView {
@@ -19,7 +21,7 @@ enum PageWeb {
             if ready == true { return web }
             try await Task.sleep(for: .milliseconds(20))
         }
-        throw XCTSkip("page did not load")
+        throw PageLoadError()  // a page that never loads must fail the tests, not skip them
     }
     /// Keeps the hosting views alive for the test run.
     private static var retained: [NSView] = []
@@ -144,12 +146,11 @@ final class PageRevealTests: XCTestCase {
         XCTAssertEqual(items, 0)
         XCTAssertEqual(underline, 1)
         // With the eye on it is a red word, so it fades in with the others.
-        var shown = wordRenderStates(page: 415, snapshot: snapshot, database: db, showAll: true)
+        let shown = wordRenderStates(page: 415, snapshot: snapshot, database: db, showAll: true)
         XCTAssertEqual(shown[id], WordRenderState.red.rawValue)
         try await PageWeb.setStates(web, shown)
         let fading = try await PageWeb.number(web, "__items['\(id)'] ? 1 : 0")
         XCTAssertEqual(fading, 1)
-        shown.removeAll()
     }
 
     /// An id the page does not have must not stop the rest of an update.

@@ -148,7 +148,7 @@ struct RecordingPillTests {
     }
 
     /// The eye is a view setting: toggling it leaves the score alone, and a new session starts from the "hidden ahead" setting.
-    @Test func eyeNeverTouchesTheScore() throws {
+    @Test func eyeNeverTouchesTheScore() {
         let settings = isolatedSettings()
         let state = RecitationBarState()
         state.startRecording(settings: settings)

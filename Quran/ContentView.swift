@@ -16,7 +16,6 @@ struct ContentView: View {
     /// Cached from the GeometryReader for use by keyboard-triggered
     /// page turns, which have no geometry of their own to read.
     @State private var containerWidth: CGFloat = 0
-    @State private var containerHeight: CGFloat = 0
     /// Narrow window: show one page at a time (`rightPage` is then simply
     /// the current page, any parity) instead of a facing spread.
     @State private var singlePage = false
@@ -117,7 +116,7 @@ struct ContentView: View {
                 // next spread sliding in from the left, as when turning
                 // a right-to-left book.
                 ForEach(visibleRightPages, id: \.self) { right in
-                    spreadView(for: right)
+                    spreadView(for: right, windowHeight: geo.size.height)
                         .offset(
                             x: xOffset(
                                 for: right,
@@ -142,10 +141,8 @@ struct ContentView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .onAppear {
                 containerWidth = geo.size.width
-                containerHeight = geo.size.height
                 singlePage = geo.size.width < Self.singlePageMaxWidth
             }
-            .onChange(of: geo.size.height) { _, newHeight in containerHeight = newHeight }
             .onChange(of: geo.size.width) { _, newWidth in
                 containerWidth = newWidth
                 let narrow = newWidth < Self.singlePageMaxWidth
@@ -339,7 +336,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func spreadView(for right: Int) -> some View {
+    private func spreadView(for right: Int, windowHeight: CGFloat) -> some View {
         Group {
             if singlePage {
                 pageView(for: right)
@@ -351,7 +348,7 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, PageFit.bottomInset(windowHeight: containerHeight))
+        .padding(.bottom, PageFit.bottomInset(windowHeight: windowHeight))
     }
 
     @ViewBuilder
