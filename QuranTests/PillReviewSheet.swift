@@ -34,9 +34,12 @@ struct PillReviewSheet {
                 row("Idle bar (merged #23)", bar(recording: false))
                 row("Recording: page hidden ahead, 96% and 2 mistakes", pill(96, 2))
                 row("Eye on: whole page shown", pill(96, 2, whole: true))
+                row("Colour stages: no mistakes, 100%", pill(100, 0))
+                row("A few: 94%, 4 mistakes", pill(94, 4))
+                row("Midpoint: 90%, 8 mistakes", pill(90, 8))
+                row("Many: 80% and below, 25 mistakes", pill(78, 25))
                 row("Long numbers: 100% and 128 mistakes", pill(100, 128))
                 row("One mistake", pill(97, 1))
-                row("No mistakes", pill(100, 0))
                 if l == .arabic { row("Eastern Arabic digits (Settings)", pill(96, 2, digits: .arabicIndic)) }
             }
             .padding(20).background(Color.black)

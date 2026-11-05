@@ -8,20 +8,36 @@ extension DigitStyle {
     }
 }
 
-/// The ring of the score: from the top, in the reading direction. SwiftUI mirrors the shape in right-to-left, so it sweeps the other way in Arabic.
-struct ScoreRing: View {
+/// The score as a full circle whose colour moves from green to red as the score drops. Colour is never the only cue:
+/// the percent is written inside and the mistake count sits beside it.
+struct ScoreCircle: View {
     var percent: Int
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// 100% and above is green (#7fc08a), 80% and below is red (#ef7b6f), linear in between (90% is the midpoint).
+    static let greenAt = 100, redAt = 80
+
+    /// 0 at `greenAt`, 1 at `redAt`, clamped.
+    static func badness(percent: Int) -> Double {
+        min(1, max(0, Double(greenAt - percent) / Double(greenAt - redAt)))
+    }
+
+    /// sRGB components 0...255 of the circle's colour.
+    static func rgb(percent: Int) -> (r: Double, g: Double, b: Double) {
+        let t = badness(percent: percent)
+        func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
+        return (mix(127, 239), mix(192, 123), mix(138, 111))
+    }
+
+    static func color(percent: Int) -> Color {
+        let c = rgb(percent: percent)
+        return Color(.sRGB, red: c.r / 255, green: c.g / 255, blue: c.b / 255)
+    }
+
     var body: some View {
         ZStack {
-            Circle().stroke(Theme.raised, lineWidth: 4)
-            Circle()
-                .trim(from: 0, to: CGFloat(min(100, max(0, percent))) / 100)
-                .stroke(Theme.good, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: percent)
+            Circle().stroke(Self.color(percent: percent), lineWidth: 4)
             Text((Double(percent) / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale)))
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.text)
@@ -29,10 +45,11 @@ struct ScoreRing: View {
                 .lineLimit(1)
         }
         .frame(width: 52, height: 52)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: percent)
     }
 }
 
-/// The bar while a session records (variant C of #24): the score ring, the mistake count, the eye and Done.
+/// The bar while a session records (variant C of #24): the score circle, the mistake count, the eye and Done.
 /// No elapsed time is ever drawn. The eye only shows or hides the page; the score does not depend on it.
 struct RecordingPill: View {
     var percent: Int
@@ -74,7 +91,7 @@ struct RecordingPill: View {
     /// One VoiceOver element: "Score, 96 percent, 2 mistakes". It updates often, so VoiceOver does not announce each change.
     private var score: some View {
         HStack(spacing: 12) {
-            ScoreRing(percent: percent)
+            ScoreCircle(percent: percent)
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(mistakes)")
                     .font(.system(size: 18, weight: .bold))

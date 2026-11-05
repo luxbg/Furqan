@@ -67,20 +67,28 @@ struct RecordingPillTests {
         #expect(abs(done.bottomGap - 44) <= 2, "\(done)")
     }
 
-    /// The ring starts at the top and runs in the reading direction: a quarter is on the right in English, on the left in Arabic.
-    @Test func ringSweepsTheOtherWayInArabic() throws {
-        func greenCentreX(_ l: AppLanguage) throws -> Double {
-            let img = try image(lang(ScoreRing(percent: 25), l), size: CGSize(width: 52, height: 52))
-            var sum = 0, n = 0
-            for y in 0..<img.pixelsHigh { for x in 0..<img.pixelsWide {
-                guard let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.greenComponent > c.redComponent + 0.12, c.greenComponent > c.blueComponent + 0.12 else { continue }
-                sum += x; n += 1
+    /// The circle is always whole, in both directions and at any score: ink in all four quadrants.
+    @Test func circleIsAlwaysFull() throws {
+        for l in AppLanguage.allCases { for percent in [100, 90, 25] {
+            let img = try image(lang(ScoreCircle(percent: percent), l), size: CGSize(width: 52, height: 52))
+            let w = img.pixelsWide, h = img.pixelsHigh
+            var quadrants = Set<Int>()
+            for y in 0..<h { for x in 0..<w {
+                guard let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.redComponent > 0.4, c.saturationComponent > 0.3 else { continue }
+                quadrants.insert((x < w / 2 ? 0 : 1) + (y < h / 2 ? 0 : 2))
             } }
-            #expect(n > 20)
-            return Double(sum) / Double(max(n, 1)) / Double(img.pixelsWide)
-        }
-        #expect(try greenCentreX(.english) > 0.6)
-        #expect(try greenCentreX(.arabic) < 0.4)
+            #expect(quadrants.count == 4, "\(l) \(percent)")
+        } }
+    }
+
+    /// Green at 100% and above, red at 80% and below, linear between (90% is the midpoint).
+    @Test func circleColourMapping() {
+        func rgb(_ p: Int) -> [Int] { let c = ScoreCircle.rgb(percent: p); return [c.r, c.g, c.b].map { Int($0.rounded()) } }
+        #expect(rgb(100) == [127, 192, 138] && rgb(105) == [127, 192, 138])
+        #expect(rgb(80) == [239, 123, 111] && rgb(0) == [239, 123, 111])
+        #expect(rgb(90) == [183, 158, 125])  // (127+239)/2, (192+123)/2 rounded, (138+111)/2 rounded
+        #expect(rgb(95) == [155, 175, 131])
+        #expect(ScoreCircle.badness(percent: 96) == 0.2)
     }
 
     /// The label under the count: Arabic has six plural forms.
