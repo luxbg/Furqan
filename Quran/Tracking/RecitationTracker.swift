@@ -110,6 +110,8 @@ nonisolated struct TrackerSnapshot: Equatable {
     var currentWord: Int?
     /// Non-default statuses by flat index; read through `status(of:)`.
     var statuses: [Int: WordStatus] = [:]
+    /// What was heard for each red word, committed or not yet (a live mistake has no committed attempt).
+    var liveAttempts: [Attempt] = []
 
     /// Locating: `hidden`. Tracking: `shown` before the bound and for head words, `hidden` for untouched words.
     /// Finished: never `hidden` or a mistake status: untouched words are `shown`, red words are `correctAfterMistake`.
@@ -289,6 +291,7 @@ nonisolated struct RecitationTracker {
         }
         for flat in hinted { statuses[flat] = .hinted }
         out.statuses = statuses
+        out.liveAttempts = live.attempts
         if phase == .tracking {
             let repeating = live.repeatPtr.flatMap { $0 < cursor ? $0 - 1 : nil }
             let current = repeating ?? cursor - 1
