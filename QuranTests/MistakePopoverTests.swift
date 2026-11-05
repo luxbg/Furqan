@@ -407,6 +407,66 @@ final class MistakeTapHitTests: XCTestCase {
         XCTAssertTrue(tab(from: a) === b)
     }
 
+    /// Facing spread: two pages with red words chain one after the other, then on to whatever follows.
+    func testTabAcrossAFacingSpread() {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let bounds = window.contentView!.bounds
+        let pageR = Stop(frame: bounds), pageL = Stop(frame: bounds), after = Stop(frame: CGRect(x: 0, y: 580, width: 50, height: 20))
+        let layerR = MistakeAccessLayer(frame: bounds), layerL = MistakeAccessLayer(frame: bounds)
+        layerR.fallbackFocus = pageR; layerL.fallbackFocus = pageL
+        for v in [pageR, layerR, pageL, layerL, after] { window.contentView!.addSubview(v) }
+        show(layerR, [("r1", CGRect(x: 400, y: 10, width: 40, height: 20)), ("r2", CGRect(x: 100, y: 10, width: 40, height: 20))])
+        show(layerL, [("l1", CGRect(x: 400, y: 10, width: 40, height: 20))])
+        XCTAssertTrue(window.makeFirstResponder(pageR))
+        var seen: [String] = []
+        for _ in 0..<6 {
+            window.selectNextKeyView(nil)
+            let r = window.firstResponder
+            seen.append((r as? MistakeKey)?.wordID ?? (r === pageL ? "pageL" : r === after ? "after" : "?"))
+        }
+        XCTAssertEqual(Array(seen.prefix(5)), ["r1", "r2", "pageL", "l1", "after"])
+    }
+
+    /// When all the words go away the page's own nextKeyView comes back: nil stays nil, an explicit one is restored.
+    func testPageKeyViewIsRestoredWhenTheChainEmpties() {
+        for explicit in [false, true] {
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            let bounds = window.contentView!.bounds
+            let page = Stop(frame: bounds), other = Stop(frame: CGRect(x: 0, y: 580, width: 50, height: 20))
+            let l = MistakeAccessLayer(frame: bounds)
+            l.fallbackFocus = page
+            for v in [page, l] + (explicit ? [other] : []) { window.contentView!.addSubview(v) }
+            if explicit { page.nextKeyView = other }
+            let original = page.nextKeyView
+            let words: [(String, CGRect)] = [("a", CGRect(x: 10, y: 10, width: 40, height: 20))]
+            show(l, words)
+            XCTAssertTrue(page.nextKeyView === l.words.first)
+            show(l, [])
+            XCTAssertTrue(page.nextKeyView === original, "explicit: \(explicit)")
+            show(l, words); show(l, [])  // and again
+            XCTAssertTrue(page.nextKeyView === original)
+        }
+    }
+
+    /// The view after the words is looked up on every link: hide the old one and the tail moves on.
+    func testTailFollowsWhatFollowsNow() {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let bounds = window.contentView!.bounds
+        let page = Stop(frame: bounds), a1 = Stop(frame: .zero), a2 = Stop(frame: .zero)
+        let l = MistakeAccessLayer(frame: bounds)
+        l.fallbackFocus = page
+        for v in [page, l, a1, a2] { window.contentView!.addSubview(v) }
+        let words: [(String, CGRect)] = [("a", CGRect(x: 10, y: 10, width: 40, height: 20))]
+        show(l, words)
+        XCTAssertTrue(l.words[0].nextKeyView === a1)
+        a1.isHidden = true
+        show(l, words)
+        XCTAssertTrue(l.words[0].nextKeyView === a2, "tail recomputed")
+        a2.isHidden = true
+        show(l, words)
+        XCTAssertNil(l.words[0].nextKeyView, "nothing follows: no dangling link")
+    }
+
     /// A key that has focus and goes away hands focus to another key, or back to the page.
     func testFocusIsHandedOver() {
         let (l, window, web) = layer([("a", CGRect(x: 400, y: 10, width: 40, height: 20)), ("b", CGRect(x: 100, y: 10, width: 40, height: 20))])

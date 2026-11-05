@@ -696,7 +696,9 @@ final class MistakeAccessLayer: NSView {
         return rows.flatMap { $0.sorted { $0.rect.midX > $1.rect.midX } }
     }
 
-    private weak var linkedAfter: NSView?
+    private final class WeakView { weak var view: NSView?; init(_ v: NSView?) { view = v } }
+    /// The page's own `nextKeyView` from before the chain was spliced in (nil is a value too), put back when it empties.
+    private var original: WeakView?
 
     /// The first key-view candidate after this layer in view-hierarchy order (what AppKit's default loop would reach next).
     private func nextFocusableInHierarchy() -> NSView? {
@@ -714,20 +716,18 @@ final class MistakeAccessLayer: NSView {
     }
 
     /// Tab follows the window's key-view loop, not subview order: chain the keys in reading order and splice the chain
-    /// between the page (which Tab enters it from) and the view that followed the page, both ways.
+    /// between the page (which Tab enters it from) and the view that followed the page, both ways. Run again on every
+    /// refresh, so the tail follows whatever follows now.
     private func linkKeyLoop(_ ordered: [MistakeKey]) {
         guard let page = fallbackFocus else { return }
-        var after = linkedAfter
-        if after == nil {
-            after = nextFocusableInHierarchy()
-        }
         guard let first = ordered.first else {
-            if linkedAfter != nil { page.nextKeyView = linkedAfter; linkedAfter = nil }
+            if let original { page.nextKeyView = original.view; self.original = nil }
             return
         }
-        linkedAfter = after
+        if original == nil { original = WeakView(page.nextKeyView) }
+        let following = original?.view.flatMap { $0.window != nil && !$0.isHidden ? $0 : nil } ?? nextFocusableInHierarchy()
         page.nextKeyView = first
-        for (i, key) in ordered.enumerated() { key.nextKeyView = i + 1 < ordered.count ? ordered[i + 1] : after }
+        for (i, key) in ordered.enumerated() { key.nextKeyView = i + 1 < ordered.count ? ordered[i + 1] : following }
     }
 
     /// Brings the keys to `words`: existing ones keep their view (and focus), only gone or new words change the set.
