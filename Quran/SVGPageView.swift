@@ -335,7 +335,7 @@ struct MushafPageView: NSViewRepresentable {
         var __wordStates = {}, __lineBottoms = {};
         // The dimmed colour of words ahead (eye on).
         var __AHEAD = '#8A857B';
-        var __still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var __still = false;
         // One level per line, whatever each glyph's own depth. Measured before the line holds any rect.
         function __lineBottom(line) {
             if (!(line.id in __lineBottoms)) {
@@ -364,38 +364,77 @@ struct MushafPageView: NSViewRepresentable {
             r.setAttribute('fill', '#E5534B');
             line.appendChild(r);
         }
-        // The eye: words going between masked and ahead fade over 300 ms, ease-out; nothing else animates. A CSS transition
-        // cannot do this, because the rendered <use> copies are rebuilt on every style change. Reduce Motion: no fade.
-        var __fades = [], __raf = 0;
-        function __fadeSeek(ms) {
-            var p = Math.min(1, ms / 300), e = 1 - Math.pow(1 - p, 3);
-            __fades.forEach(function(f) {
-                var el = document.getElementById(f.id);
-                if (!el) return;
-                el.style.fill = __AHEAD;
-                el.style.opacity = f.to === 6 ? e : 1 - e;
+        // Words appearing (the eye on, or recited) resolve out of a soft blur one after another in reading order, and the eye
+        // going back fades them all at once. Driven from JS: a CSS transition cannot do this, because the rendered <use>
+        // copies are rebuilt on every style change. Reduce Motion: instant, and read live.
+        var __REVEAL = { stagger: \(RevealTiming.stagger), duration: \(RevealTiming.duration), maxStep: \(RevealTiming.maxStep), blur: \(RevealTiming.blur), out: \(RevealTiming.outDuration) };
+        var __items = {}, __raf = 0, __manualNow = 0, __lineOrder = null;
+        var __motion = matchMedia('(prefers-reduced-motion: reduce)');
+        __still = __motion.matches;
+        __motion.addEventListener('change', function(e) {
+            __still = e.matches;
+            if (__still) Object.keys(__items).forEach(function(id) { var to = __items[id].to; delete __items[id]; __applyWord(id, to); });
+        });
+        function __now() { return window.__fadeManual ? __manualNow : performance.now(); }
+        function __revealDelay(i, n) { return n <= 1 ? 0 : i * Math.min(__REVEAL.stagger / (n - 1), __REVEAL.maxStep); }
+        // Rows top to bottom, right to left within a row (the page is always right to left).
+        function __readingOrder(list) {
+            if (!__lineOrder) {
+                __lineOrder = {};
+                document.querySelectorAll('.source [id^="md-line-"]').forEach(function(l, i) { __lineOrder[l.id] = i; });
+            }
+            list.forEach(function(it) {
+                var el = document.getElementById(it.id), b = el.getBBox();
+                it.row = __lineOrder[el.parentNode.id] || 0;
+                it.x = b.x + b.width;
             });
-            if (p >= 1) { __fades.forEach(function(f) { __applyWord(f.id, f.to); }); __fades = []; }
+            list.sort(function(a, b) { return a.row - b.row || b.x - a.x; });
         }
-        function __fadeRun(t0) {
-            __fadeSeek(performance.now() - t0);
-            if (__fades.length) __raf = requestAnimationFrame(function() { __fadeRun(t0); });
-        }
-        function setWordStates(next) {
+        function __step() {
+            var now = __now(), live = false;
+            Object.keys(__items).forEach(function(id) {
+                var it = __items[id], el = document.getElementById(id);
+                if (!el) { delete __items[id]; return; }
+                var p = Math.min(1, Math.max(0, (now - it.start - it.delay) / it.dur));
+                if (p >= 1) { delete __items[id]; __applyWord(id, it.to); return; }
+                live = true;
+                var e = 1 - Math.pow(1 - p, 3);
+                el.style.opacity = it.out ? 1 - e : e;
+                el.style.filter = it.out ? '' : 'blur(' + (__REVEAL.blur * (1 - e)) + 'px)';
+            });
             cancelAnimationFrame(__raf);
-            __fadeSeek(300);
-            Object.keys(__wordStates).forEach(function(id) {
-                if (!(id in next)) __applyWord(id, 0);
-            });
-            Object.keys(next).forEach(function(id) {
-                var was = __wordStates[id];
-                if (was === next[id]) return;
-                var swap = (was === 1 && next[id] === 6) || (was === 6 && next[id] === 1);
-                if (swap && !__still) __fades.push({ id: id, to: next[id] });
-                else __applyWord(id, next[id]);
+            if (live && !window.__fadeManual) __raf = requestAnimationFrame(__step);
+        }
+        function __revealSeek(ms) { __manualNow = ms; __step(); }
+        var __FILL = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: __AHEAD };
+        function setWordStates(next) {
+            var fades = [], ids = {};
+            Object.keys(__wordStates).forEach(function(id) { ids[id] = 1; });
+            Object.keys(next).forEach(function(id) { ids[id] = 1; });
+            Object.keys(ids).forEach(function(id) {
+                var was = __wordStates[id] || 0, to = next[id] || 0;
+                if (was === to) return;
+                delete __items[id];
+                if (!__still && was === 1 && (to === 0 || to === 2 || to === 4 || to === 5 || to === 6)) fades.push({ id: id, to: to, out: false });
+                else if (!__still && was === 6 && to === 1) fades.push({ id: id, to: to, out: true });
+                else __applyWord(id, to);
             });
             __wordStates = next;
-            if (__fades.length) { __fadeSeek(0); if (!window.__fadeManual) __fadeRun(performance.now()); }
+            if (!fades.length) return;
+            if (window.__fadeManual) __manualNow = 0;
+            var start = __now(), ins = fades.filter(function(f) { return !f.out; });
+            __readingOrder(ins);
+            ins.forEach(function(f, i) { f.delay = __revealDelay(i, ins.length) * 1000; f.dur = __REVEAL.duration * 1000; });
+            fades.forEach(function(f) {
+                if (f.out) { f.delay = 0; f.dur = __REVEAL.out * 1000; }
+                f.start = start;
+                var el = document.getElementById(f.id);
+                if (!el) return;
+                el.style.fill = f.out ? __AHEAD : (__FILL[f.to] || '');
+                el.style.opacity = f.out ? 1 : 0;
+                __items[f.id] = f;
+            });
+            __step();
         }
         setWordStates(\(Self.json(wordStates)));
         </script>

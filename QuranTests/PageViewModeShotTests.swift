@@ -73,7 +73,7 @@ final class PageViewModeShotTests: XCTestCase {
         }
     }
 
-    /// The eye's fade, frozen at steps of its 0.3 s: frames written when QURAN_SHOT_DIR is set.
+    /// The eye's reveal, frozen at steps: frames written when QURAN_SHOT_DIR is set. In: 8 frames over the full 0.52 s; out: 4 over 0.15 s.
     func testWriteTransitionFrames() async throws {
         guard let dir = ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] else { throw XCTSkip("set QURAN_SHOT_DIR to write pictures") }
         let db = Q.database
@@ -93,18 +93,52 @@ final class PageViewModeShotTests: XCTestCase {
         let web = try XCTUnwrap(Self.webView(in: host))
         for _ in 0..<100 where web.isLoading || web.url == nil { try await Task.sleep(for: .milliseconds(100)) }
         try await Task.sleep(for: .seconds(1.5))
-        for (name, target) in [("fade-in", on), ("fade-out", off)] {
+        for (name, target, times) in [("fade-in", on, [0, 75, 150, 225, 300, 375, 450, 525]), ("fade-out", off, [0, 50, 100, 150])] {
             let json = String(decoding: try JSONEncoder().encode(target), as: UTF8.self)
             _ = try await web.evaluateJavaScript("window.__fadeManual = true; setWordStates(\(json)); 0")
-            for (n, ms) in [0, 50, 100, 150, 200, 250, 300].enumerated() {
-                _ = try await web.evaluateJavaScript("__fadeSeek(\(ms)); 0")
+            for (n, ms) in times.enumerated() {
+                _ = try await web.evaluateJavaScript("__revealSeek(\(ms)); 0")
                 try await Task.sleep(for: .milliseconds(150))
+                let began = ContinuousClock.now
                 let image = try await web.takeSnapshot(configuration: WKSnapshotConfiguration())
+                print("\(name) \(ms) ms: snapshot took \(ContinuousClock.now - began)")
                 let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
                 try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "\(dir)/\(name)-\(n).png"))
             }
-            _ = try await web.evaluateJavaScript("__fadeSeek(300); 0")
+            _ = try await web.evaluateJavaScript("__revealSeek(1000); 0")
         }
+    }
+
+    /// The page's delay maths is the Swift one, and a step of the animation on the busiest page is cheap.
+    func testRevealDelayMatchesAndIsCheap() async throws {
+        let db = Q.database
+        let page = try XCTUnwrap(db.flatIndicesByPage.max { $0.value.count < $1.value.count }?.key)
+        var locating = TrackerSnapshot()
+        locating.phase = .locating
+        let url = try XCTUnwrap(QuranPageStore().svgURL(for: page))
+        let host = NSHostingView(rootView: MushafPageView(svgURL: url, wordStates: wordRenderStates(page: page, snapshot: locating, database: db)).frame(width: 520, height: 760))
+        host.frame = NSRect(x: 0, y: 0, width: 520, height: 760)
+        host.layoutSubtreeIfNeeded()
+        let web = try XCTUnwrap(Self.webView(in: host))
+        for _ in 0..<100 where web.isLoading || web.url == nil { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(1))
+        for (i, n) in [(0, 1), (3, 4), (5, 150), (149, 150), (2, 600), (599, 600)] {
+            let js = try await web.evaluateJavaScript("__revealDelay(\(i), \(n))") as? Double
+            XCTAssertEqual(try XCTUnwrap(js), RevealTiming.delay(index: i, count: n), accuracy: 1e-9)
+        }
+        XCTAssertEqual(RevealTiming.total(count: 600), 0.52, accuracy: 1e-9, "a full page takes about half a second")
+        XCTAssertEqual(RevealTiming.total(count: 150), 0.52, accuracy: 1e-9)
+        XCTAssertEqual(RevealTiming.total(count: 1), RevealTiming.duration)
+        XCTAssertLessThan(RevealTiming.total(count: 3), 0.3, "a few recited words do not wait out the whole stagger")
+        let shown = wordRenderStates(page: page, snapshot: locating, database: db, showAll: true)
+        let json = String(decoding: try JSONEncoder().encode(shown), as: UTF8.self)
+        // Mid-animation steps cost: time 40 style passes with every word live.
+        let ms = try await web.evaluateJavaScript("""
+        window.__fadeManual = true; setWordStates(\(json));
+        var t = performance.now(); for (var k = 0; k < 40; k++) __revealSeek(120 + k); (performance.now() - t) / 40
+        """) as? Double
+        print("busiest page \(page): \(db.flatIndicesByPage[page]!.count) words, \(ms ?? -1) ms per animation step")
+        XCTAssertLessThan(try XCTUnwrap(ms), 12, "one step of the animation stays well inside a frame")
     }
 
     private static func webViews(in view: NSView) -> [WKWebView] {
