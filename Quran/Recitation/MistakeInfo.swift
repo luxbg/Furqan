@@ -4,15 +4,20 @@ import Foundation
 nonisolated struct MistakeInfo: Equatable {
     enum Reason: Equatable {
         case wrongWord, skipped, vowelMarks
-        var title: LocalizedStringResource {
+        /// String-catalog key of the title.
+        var key: String {
             switch self {
             case .wrongWord: "Wrong word"
             case .skipped: "Skipped"
             case .vowelMarks: "Vowel marks"
             }
         }
+        /// For VoiceOver, which reads plain strings: in the app's language, not the system's.
+        func title(in language: AppLanguage) -> String {
+            String(localized: String.LocalizationValue(key), bundle: language.bundle, locale: language.locale)
+        }
     }
-    var flat: Int
+        var flat: Int
     var expected: String
     /// Empty when nothing was heard for the word (skipped, or revealed with the button).
     var heard: String
@@ -25,11 +30,11 @@ nonisolated struct MistakeInfo: Equatable {
         let word = database.flatWords[flat]
         self.flat = flat
         expected = word.rawWord
-        let attempt = (snapshot.liveAttempts + snapshot.committed.attempts).last { $0.flat == flat }
+        // The newest attempt wins; on a tie the live one (listed first) does.
+        let attempt = (snapshot.liveAttempts + snapshot.committed.attempts).filter { $0.flat == flat }.max { $0.start < $1.start }
         heard = attempt?.heard ?? ""
-        // No attempt: the word was passed over. An attempt with no text: something was said, nothing readable.
-        if attempt == nil { reason = .skipped }
-        else if heard.isEmpty { reason = .wrongWord }
+        // The tracker never turns a word with no Arabic letters red, so a mistake with nothing heard was passed over.
+        if heard.isEmpty { reason = .skipped }
         else if ArabicMatch.sameLetters(heard, word.rawWord) || ArabicMatch.sameLetters(heard, word.rawWordAlt) { reason = .vowelMarks }
         else { reason = .wrongWord }
     }

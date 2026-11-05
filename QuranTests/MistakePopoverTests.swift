@@ -32,15 +32,46 @@ struct MistakePopoverTests {
         #expect(MistakeInfo(flat: flat, snapshot: TrackerSnapshot(), database: db) == nil, "not a mistake: no popover")
     }
 
-    /// An attempt with no readable text is a wrong word heard as "Unclear", not a skipped one.
-    @Test func unclearWhenAttemptedButNothingHeard() throws {
+    /// Nothing heard means the word was passed over: Skipped, "Not recited". (The tracker never turns a letterless word red.)
+    @Test func emptyHeardIsSkipped() throws {
         let flat = Q.flat(1, 2, 1)
         let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: ""), database: db))
-        #expect(info.reason == .wrongWord && info.heard.isEmpty)
-        let card = MistakeCard(info: info)
-        #expect(card.heardText != nil)
-        let skipped = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: nil), database: db))
-        #expect(skipped.reason == .skipped)
+        #expect(info.reason == .skipped && info.heard.isEmpty)
+        #expect(MistakeCard(info: info).heardText != nil)
+    }
+
+    /// The newest attempt for a word wins, committed or live; on a tie the live one.
+    @Test func newestAttemptWins() throws {
+        let flat = Q.flat(1, 2, 1)
+        var s = snapshot(flat: flat, heard: "كتاب")  // committed, start 0
+        s.liveAttempts = [Attempt(flat: flat, heard: "الحِمد", start: 5, end: 6)]
+        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "الحِمد")
+        s.liveAttempts = [Attempt(flat: flat, heard: "الحِمد", start: 0, end: 1)]
+        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "الحِمد", "tie: live")
+        s.committed.attempts = [Attempt(flat: flat, heard: "كتاب", start: 9, end: 10)]
+        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "كتاب", "newer committed beats older live")
+    }
+
+    /// VoiceOver reads plain strings: they follow the app language.
+    @Test func titlesFollowTheAppLanguage() {
+        #expect(MistakeInfo.Reason.wrongWord.title(in: .arabic) == "كلمة خاطئة")
+        #expect(MistakeInfo.Reason.skipped.title(in: .arabic) == "كلمة متروكة")
+        #expect(MistakeInfo.Reason.vowelMarks.title(in: .arabic) == "التشكيل")
+        #expect(MistakeInfo.Reason.vowelMarks.title(in: .english) == "Vowel marks")
+    }
+
+    /// The popover goes with its window, however the window closes.
+    @Test func closesWithItsWindow() throws {
+        let flat = Q.flat(1, 2, 1)
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "كتاب"), database: db))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let anchor = NSView(frame: window.contentView!.bounds)
+        window.contentView!.addSubview(anchor)
+        MistakePopover.show(info, relativeTo: CGRect(x: 10, y: 10, width: 40, height: 20), of: anchor)
+        #expect(MistakePopover.isShown)
+        window.close()
+        #expect(!MistakePopover.isShown)
     }
 
     /// Any word drawn red or underlined opens a popover, whatever the eye: committed, live (no committed attempt yet),
@@ -103,7 +134,7 @@ struct MistakePopoverTests {
     @Test func localisedAndDrawn() throws {
         let flat = Q.flat(1, 2, 1)
         for l in AppLanguage.allCases {
-            for key: String.LocalizationValue in ["Wrong word", "Skipped", "Vowel marks", "You said", "Not recited", "Unclear"] {
+            for key: String.LocalizationValue in ["Wrong word", "Skipped", "Vowel marks", "You said", "Not recited"] {
                 let en = String(localized: key, bundle: AppLanguage.english.bundle, locale: AppLanguage.english.locale)
                 let t = String(localized: key, bundle: l.bundle, locale: l.locale)
                 #expect(l == .english || t != en, "\(key) untranslated in \(l)")
@@ -169,5 +200,63 @@ final class MistakeTapHitTests: XCTestCase {
             let hit = try await hitsAnywhere()
             XCTAssertFalse(hit, "\(state) must not be tappable")
         }
+    }
+
+    private func container(page: Int, states: [String: Int], speech: ((String) -> (title: String, word: String)?)?, onTap: @escaping (String, CGRect, NSView) -> Bool = { _, _, _ in true }) async throws -> (PageContainer, NSView) {
+        let url = try XCTUnwrap(QuranPageStore().svgURL(for: page))
+        let size = CGSize(width: 520, height: 760)
+        let host = NSHostingView(rootView: MushafPageView(svgURL: url, wordStates: states, onMistakeTap: onTap, mistakeSpeech: speech).frame(width: size.width, height: size.height))
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        func find(_ v: NSView) -> PageContainer? { (v as? PageContainer) ?? v.subviews.lazy.compactMap(find).first }
+        let c = try XCTUnwrap(find(host))
+        for _ in 0..<500 {
+            let ready = try? await c.web.evaluateJavaScript("document.readyState === 'complete' && typeof setWordStates === 'function' && document.getElementById('crop-content').style.visibility === 'visible'") as? Bool
+            if ready == true { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // The elements arrive after a JS round trip.
+        for _ in 0..<100 where c.access.elements.isEmpty && speech != nil { try await Task.sleep(for: .milliseconds(20)) }
+        return (c, host)
+    }
+
+    /// Each mistake word gets a VoiceOver button over its drawn rect; pressing it taps the word; the layer never takes a click.
+    func testVoiceOverElementsOverMistakeWords() async throws {
+        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
+        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
+        var tapped: (String, CGRect)?
+        let (c, host) = try await container(page: 3, states: [id: WordRenderState.underlined.rawValue],
+                                            speech: { $0 == id ? ("Wrong word", "الْحَمْدُ") : nil },
+                                            onTap: { id, rect, _ in tapped = (id, rect); return true })
+        defer { _ = host }
+        let el = try XCTUnwrap(c.access.elements.first)
+        XCTAssertEqual(c.access.elements.count, 1)
+        XCTAssertTrue(el.accessibilityRole() == NSAccessibility.Role.button)
+        XCTAssertEqual(el.accessibilityLabel(), "Wrong word")
+        XCTAssertEqual(el.accessibilityValue() as? String, "الْحَمْدُ")
+        let frame = el.accessibilityFrameInParentSpace()
+        XCTAssertTrue(c.access.bounds.contains(frame) || c.access.bounds.intersects(frame))
+        XCTAssertGreaterThan(frame.width, 4)
+        XCTAssertGreaterThan(frame.height, 4)
+        // Same rect as the page's own hit test reports for that word.
+        let hit = try await c.web.evaluateJavaScript("__redRects()") as? [[String: Any]]
+        let r = try XCTUnwrap(hit?.first)
+        XCTAssertEqual(r["id"] as? String, id)
+        XCTAssertEqual(frame.minX, (r["x"] as? Double) ?? -1, accuracy: 0.5)
+        XCTAssertEqual(frame.minY, c.access.bounds.height - ((r["y"] as? Double) ?? 0) - ((r["h"] as? Double) ?? 0), accuracy: 0.5)
+        XCTAssertTrue(el.accessibilityPerformPress())
+        XCTAssertEqual(tapped?.0, id)
+        XCTAssertNil(c.access.hitTest(NSPoint(x: frame.midX, y: frame.midY)), "click-through")
+        XCTAssertFalse(c.access.isAccessibilityElement())
+    }
+
+    /// Not tappable (no session, overlay open, page off screen): no elements at all, same as the mouse.
+    func testNoElementsWhenNotTappable() async throws {
+        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
+        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
+        let (c, host) = try await container(page: 3, states: [id: WordRenderState.red.rawValue], speech: nil)
+        defer { _ = host }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(c.access.elements.isEmpty)
     }
 }

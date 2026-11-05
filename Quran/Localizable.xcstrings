@@ -890,23 +890,6 @@
           }
         }
       }
-    },
-    "Unclear": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unclear"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "غير واضح"
-          }
-        }
-      }
     }
   },
   "version": "1.0"

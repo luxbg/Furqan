@@ -134,7 +134,7 @@ struct ContentView: View {
                     .simultaneousGesture(
                         TapGesture().onEnded {
                             // This layer takes every click, so a click on a red word is forwarded to its page.
-                            guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }
+                            guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
                             MushafPageView.hitTestMistake { if !$0 { toggleBar() } }
                         }
                     )
@@ -280,23 +280,9 @@ struct ContentView: View {
         return true
     }
 
-    /// Red words are not separate elements in the page's web view, so VoiceOver and keyboard users get one button per
-    /// mistake on the page (reason, then the word), which opens the same popover.
-    @ViewBuilder
-    private func mistakeButtons(page: Int, url: URL) -> some View {
-        if recitationBar.isRecording, let snapshot = recitationBar.tracking {
-            VStack(spacing: 0) {
-                ForEach((Self.database.flatIndicesByPage[page] ?? []).filter { MistakeInfo.isRed($0, snapshot) }, id: \.self) { flat in
-                    if let id = Self.database.slot(atFlatIndex: flat).svgElementIds.first,
-                       let info = MistakeInfo(flat: flat, snapshot: snapshot, database: Self.database) {
-                        Button { MushafPageView.openMistake(id: id, svgURL: url) } label: { Color.clear.frame(width: 1, height: 1) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(Text(info.reason.title))
-                            .accessibilityValue(Text(info.expected))
-                    }
-                }
-            }
-        }
+    /// Mistakes can be tapped (by mouse or VoiceOver) while a session records, with no overlay, on a page that is on screen.
+    private func mistakesTappable(page: Int) -> Bool {
+        recitationBar.isRecording && !overlayRouter.isOpen && (page == rightPage || (!singlePage && page == rightPage + 1))
     }
 
     /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
@@ -402,10 +388,14 @@ struct ContentView: View {
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
                 wordStates: recitationBar.wordStates(page: page),
                 accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
-                onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) }
+                onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) },
+                mistakeSpeech: mistakesTappable(page: page) ? { id in
+                    guard let snapshot = recitationBar.tracking,
+                          let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return nil }
+                    return (info.reason.title(in: AppLanguage.current), info.expected)
+                } : nil
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .topLeading) { mistakeButtons(page: page, url: url) }
         } else {
             pageBackground
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

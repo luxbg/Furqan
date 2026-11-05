@@ -12,6 +12,7 @@ enum MistakePopover {
         }
     }
     private static let delegate = Delegate()
+    private static var windowClose: Any?
     static var isShown: Bool { current != nil }
 
     /// KFGQPC Hafs Uthmanic script, bundled in Resources; registered for this process on first use.
@@ -31,12 +32,17 @@ enum MistakePopover {
         popover.delegate = delegate
         popover.contentViewController = NSHostingController(rootView: MistakeCard(info: info, close: { [weak popover] in popover?.close() }).appLanguage())
         current = popover
+        windowClose = view.window.map { w in
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in MistakePopover.close() }
+        }
         popover.show(relativeTo: rect, of: view, preferredEdge: .maxY)
         return popover
     }
 
     /// Page turn, resize, overlay, eye, language, end of session: the anchor word is no longer where it was.
     static func close() {
+        windowClose.map(NotificationCenter.default.removeObserver)
+        windowClose = nil
         current?.close()
         current = nil
     }
@@ -46,12 +52,12 @@ struct MistakeCard: View {
     let info: MistakeInfo
     var close: () -> Void = {}
 
-    var heardText: LocalizedStringKey? { info.heard.isEmpty ? (info.reason == .skipped ? "Not recited" : "Unclear") : nil }
+    var heardText: LocalizedStringKey? { info.heard.isEmpty ? "Not recited" : nil }
 
     var body: some View {
         VStack(spacing: 4) {
             VStack(spacing: 6) {
-                Text(info.reason.title)
+                Text(LocalizedStringKey(info.reason.key))
                     .textCase(.uppercase)
                     .font(.caption.weight(.semibold))
                     .tracking(0.6)
