@@ -74,12 +74,12 @@ struct LocalisationTests {
         return n > 20 ? Double(sum) / Double(n) / Double(img.pixelsWide) : nil
     }
 
-    /// The real recording bar: its first item (the green dot) sits left in English and right in Arabic.
+    /// The real recording bar: its first item (the green score ring) sits left in English and right in Arabic.
     @Test func realBarMirrorsInArabic() throws {
         func dot(_ l: AppLanguage) throws -> Double {
             let state = RecitationBarState()
             state.isRecording = true
-            let img = try hostImage(inLanguage(RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {}, onHistory: {}, onSettings: {}), l)
+            let img = try hostImage(inLanguage(RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {}), l)
                 .background(Color.black), size: CGSize(width: 400, height: 220))
             return try #require(greenCentre(img))
         }
@@ -105,7 +105,7 @@ struct LocalisationTests {
             state.isRecording = true
             let pages = HStack(spacing: 0) { Color.red; Color.blue }
             let stage = pages.mushafStage(background: .black, overlay: { EmptyView() }) {
-                RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {}, onHistory: {}, onSettings: {})
+                RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {})
             }
             let img = try hostImage(inLanguage(stage, l), size: CGSize(width: 400, height: 400))
             var redX = 0, n = 0

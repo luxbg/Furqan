@@ -57,7 +57,7 @@ struct IdleBarTests {
     @Test func idleRowSitsAtBoardAOffset() throws {
         let size = CGSize(width: 400, height: 300)
         let state = RecitationBarState()
-        let bar = RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onRevealNext: {}, onHistory: {}, onSettings: {})
+        let bar = RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {})
         let img = try image(lang(bar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom), .english), size: size)
         let mic = try gold(img, points: size)
         #expect(abs(mic.width - 68) <= 2 && abs(mic.height - 68) <= 2)

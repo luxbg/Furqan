@@ -39,7 +39,7 @@ struct RoundIconButton<Glyph: View>: View {
                     .foregroundStyle(style == .primary ? Theme.background : Theme.icon)
             }
         }
-        .buttonStyle(RoundButtonStyle(kind: style, isBusy: isBusy, showsFocusRing: showsFocusRing))
+        .buttonStyle(RoundButtonStyle(kind: style, isOn: isOn == true, isBusy: isBusy, showsFocusRing: showsFocusRing))
         .focusEffectDisabled()  // the face draws the gold ring itself
         .disabled(isBusy)
         .help(Text(help ?? label))
@@ -59,17 +59,19 @@ extension RoundIconButton where Glyph == Image {
 
 private struct RoundButtonStyle: ButtonStyle {
     let kind: RoundIconKind
+    let isOn: Bool
     let isBusy: Bool
     let showsFocusRing: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        Face(configuration: configuration, kind: kind, isBusy: isBusy, showsFocusRing: showsFocusRing)
+        Face(configuration: configuration, kind: kind, isOn: isOn, isBusy: isBusy, showsFocusRing: showsFocusRing)
     }
 
     /// A view of its own so it can read the environment (enabled, focused, Reduce Motion).
     private struct Face: View {
         let configuration: ButtonStyle.Configuration
         let kind: RoundIconKind
+        let isOn: Bool
         let isBusy: Bool
         let showsFocusRing: Bool
 
@@ -78,15 +80,9 @@ private struct RoundButtonStyle: ButtonStyle {
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovering = false
 
-        #if DEBUG
-        /// QURAN_FORCE_STATE=hover|pressed|focus: draw every round button in that state, for review screenshots that cannot hold the pointer.
-        private static let forced = ProcessInfo.processInfo.environment["QURAN_FORCE_STATE"]
-        #else
-        private static let forced: String? = nil
-        #endif
-        private var pressed: Bool { configuration.isPressed || Self.forced == "pressed" }
-        private var isHovering: Bool { hovering || Self.forced == "hover" }
-        private var ringShown: Bool { isFocused || showsFocusRing || Self.forced == "focus" }
+        private var pressed: Bool { configuration.isPressed || KitForcedState.value == "pressed" }
+        private var isHovering: Bool { hovering || KitForcedState.value == "hover" }
+        private var ringShown: Bool { isFocused || showsFocusRing || KitForcedState.value == "focus" }
 
         var body: some View {
             configuration.label
@@ -107,7 +103,8 @@ private struct RoundButtonStyle: ButtonStyle {
             switch kind {
             case .primary: Circle().fill(Theme.gold).brightness(pressed ? -0.1 : (isHovering ? 0.06 : 0))
             case .secondary: Circle().fill(pressed ? Theme.background : (isHovering ? Theme.raised : Theme.surface.opacity(0.96)))
-            case .plain: Circle().fill(Theme.raised.opacity(pressed ? 1 : (isHovering ? 0.6 : 0)))
+            // An on toggle (the eye) keeps a fill, so its state is not carried by the icon shape alone.
+            case .plain: Circle().fill(pressed ? (isOn ? Theme.background : Theme.raised) : (isOn ? Theme.raised : Theme.raised.opacity(isHovering ? 0.6 : 0)))
             }
         }
     }
