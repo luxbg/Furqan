@@ -7,6 +7,8 @@ enum Theme {
     static let raised = Color(hex: "3b3a38")
     static let line = Color(hex: "4a4845")
     static let gold = Color(hex: "c9a24a")
+    static let goldHover = Color(hex: "d6b25c")
+    static let goldPressed = Color(hex: "b08a36")
     static let good = Color(hex: "7fc08a")
     static let bad = Color(hex: "ef7b6f")
     static let link = Color(hex: "6ea8ff")

@@ -47,7 +47,7 @@ struct GoldPillButton: View {
                     .foregroundStyle(Theme.background)
                     .padding(.horizontal, 20)
                     .frame(minWidth: 44, minHeight: 44)
-                    .background(Capsule().fill(pressed ? Color(hex: "b08a36") : (isHovering ? Color(hex: "d6b25c") : Theme.gold)))
+                    .background(Capsule().fill(pressed ? Theme.goldPressed : (isHovering ? Theme.goldHover : Theme.gold)))
                     .overlay { if ringShown { Capsule().inset(by: -4).strokeBorder(Theme.gold, lineWidth: 2) } }
                     .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
                     .contentShape(Capsule())

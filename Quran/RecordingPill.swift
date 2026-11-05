@@ -11,7 +11,8 @@ extension DigitStyle {
 /// The score as a full circle whose colour moves from green to red as the score drops. Colour is never the only cue:
 /// the percent is written inside and the mistake count sits beside it.
 struct ScoreCircle: View {
-    var percent: Int
+    /// nil before anything was recited: an empty neutral circle, not a perfect score.
+    var percent: Int?
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -37,8 +38,8 @@ struct ScoreCircle: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Self.color(percent: percent), lineWidth: 4)
-            Text((Double(percent) / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale)))
+            Circle().stroke(percent.map(Self.color(percent:)) ?? Theme.raised, lineWidth: 4)
+            Text(percent.map { (Double($0) / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale)) } ?? "\u{2013}")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.text)
                 .minimumScaleFactor(0.8)
@@ -52,17 +53,21 @@ struct ScoreCircle: View {
 /// The bar while a session records (variant C of #24): the score circle, the mistake count, the eye and Done.
 /// No elapsed time is ever drawn. The eye only shows or hides the page; the score does not depend on it.
 struct RecordingPill: View {
-    var percent: Int
+    var percent: Int?
     var mistakes: Int
     var showsWholePage: Bool
     var onToggleEye: () -> Void
     var onDone: () -> Void
+    /// The pill's height; with the bar's bottom padding it is the room the page keeps clear (`PageFit.barHeight`).
+    static let height: CGFloat = 76
+
     /// Read here so a change in Settings reaches the pill; tests pass their own.
     var digitStyle: DigitStyle = AppSettings.shared.digitStyle
 
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var flash = false
+    @State private var flashTask: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -74,15 +79,17 @@ struct RecordingPill: View {
             GoldPillButton(label: "Done", action: onDone)
         }
         .padding(.horizontal, 12)
-        .frame(height: 76)
+        .frame(height: Self.height)
         .background(Capsule().fill(Theme.surface.opacity(0.96)).shadow(color: Theme.floatingShadow, radius: 15, y: 10))
         .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
         .environment(\.locale, digitStyle.locale(from: locale))
         .onChange(of: mistakes) { old, new in
             guard new > old else { return }
             flash = true
-            Task {
+            flashTask?.cancel()  // a second mistake restarts the flash instead of the first one clearing it early
+            flashTask = Task {
                 try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) { flash = false }
             }
         }
@@ -99,7 +106,7 @@ struct RecordingPill: View {
                     .padding(.horizontal, 4)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bad.opacity(flash ? 0.22 : 0)))
                 Text("Mistakes label \(mistakes)")
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 4)
             }
@@ -108,7 +115,7 @@ struct RecordingPill: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Score"))
-        .accessibilityValue(Text("\(percent) percent, \(mistakes) mistakes"))
+        .accessibilityValue(percent.map { Text("\($0) percent, \(mistakes) mistakes") } ?? Text("No score yet"))
         .accessibilityAddTraits(.updatesFrequently)
     }
 }
