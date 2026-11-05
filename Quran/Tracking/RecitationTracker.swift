@@ -91,6 +91,10 @@ nonisolated struct CommittedState: Equatable {
     var mistakeWords: Set<Int> = []
     var attempts: [Attempt] = []
     var endSample: Sample = 0
+    /// Flat index -> sample (16 kHz, session start) at which the word was first committed: the start of the ASR word that
+    /// resolved it, or the clock at the Reveal press. Skipped words share the resolving word's time. Write-only for
+    /// scoring: nothing reads it back.
+    var offsets: [Int: Sample] = [:]
 }
 
 nonisolated struct TrackerSnapshot: Equatable {
@@ -160,6 +164,7 @@ nonisolated struct RecitationTracker {
     private var committed = State()
     private var live = State()
     private var endSample: Sample = 0
+    private var offsets: [Int: Sample] = [:]
     private var lastCommitted: ASRWord?
     private var lastCommittedWindow = 0
     private var tail: [Item] = []
@@ -238,6 +243,7 @@ nonisolated struct RecitationTracker {
         stuck.insert(flat)
         committed.revealed.insert(flat)
         committed.mistakeWords.insert(flat)
+        offsets[flat] = offsets[flat] ?? now
         lastHinted = flat
         muteUntil = max(now, tail.last?.word.end ?? 0) + 2 * Self.decodeBlock
         replay()
@@ -260,7 +266,7 @@ nonisolated struct RecitationTracker {
         guard phase != .locating else { return out }
         out.bound = bound
         out.committed = CommittedState(bound: bound, cursor: committed.cursor, revealed: committed.revealed,
-                                       mistakeWords: committed.mistakeWords, attempts: committed.attempts, endSample: endSample)
+                                       mistakeWords: committed.mistakeWords, attempts: committed.attempts, endSample: endSample, offsets: offsets)
         var cursor = live.cursor
         while stuck.contains(cursor) { cursor += 1 }
         out.cursor = cursor
@@ -349,6 +355,7 @@ nonisolated struct RecitationTracker {
             var s = committed
             step(&s, words, 0, isLast: false)
             skipHints(&s)
+            stamp(s, over: committed, at: item.word.start)
             committed = s
             stuck.formUnion(s.revealed)
         } else if isKept {
@@ -360,6 +367,13 @@ nonisolated struct RecitationTracker {
             endSample = max(endSample, item.word.end)
             lastCommitted = item.word
             lastCommittedWindow = lastWindowID
+        }
+    }
+
+    /// Words `new` revealed or marked wrong beyond `old` are timed at `sample` (first stamp wins).
+    private mutating func stamp(_ new: State, over old: State, at sample: Sample) {
+        for flat in new.revealed.union(new.mistakeWords).subtracting(old.revealed).subtracting(old.mistakeWords) where offsets[flat] == nil {
+            offsets[flat] = sample
         }
     }
 
@@ -705,6 +719,7 @@ nonisolated struct RecitationTracker {
         for i in all.indices where firstIndex + i < buffered {
             var s = committed
             step(&s, all, i, isLast: false)
+            stamp(s, over: committed, at: all[i].word.start)
             committed = s
             stuck.formUnion(s.revealed)
         }

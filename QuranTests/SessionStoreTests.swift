@@ -71,6 +71,60 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(try reopened.sessions().count, 1)
     }
 
+    func testAudioOffsetsRoundTripAndNilByDefault() throws {
+        let store = try SessionStore(path: ":memory:")
+        var r = sample()
+        r.words[1].audioOffset = 1.5
+        r.words[2].audioOffset = 2.25
+        r.mistakes[0].audioOffset = 2.25
+        let id = try store.save(r)
+        let back = try XCTUnwrap(store.session(id: id))
+        XCTAssertEqual(back.words.map(\.audioOffset), [nil, 1.5, 2.25, nil, nil])
+        XCTAssertEqual(back.mistakes.map(\.audioOffset), [2.25, nil])
+    }
+
+    func testBadOffsetsRejected() throws {
+        let store = try SessionStore(path: ":memory:")
+        for bad in [-1.0, .nan, .infinity] {
+            var r = sample(); r.words[0].audioOffset = bad
+            XCTAssertThrowsError(try store.save(r))
+        }
+        var noAudio = sample(); noAudio.audioPath = nil; noAudio.words[0].audioOffset = 1
+        XCTAssertThrowsError(try store.save(noAudio), "offsets need a recording")
+        XCTAssertEqual(try store.sessions().count, 0)
+    }
+
+    /// A real v1 file (schema as shipped) opens, keeps its rows with nil offsets, and takes new ones.
+    func testMigratesV1() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, """
+        CREATE TABLE sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, date REAL NOT NULL, first_flat INTEGER NOT NULL, last_flat INTEGER NOT NULL,
+            first_page INTEGER NOT NULL, last_page INTEGER NOT NULL, accuracy REAL NOT NULL, duration REAL NOT NULL, audio_path TEXT);
+        CREATE INDEX sessions_date ON sessions(date);
+        CREATE TABLE word_results (session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            flat INTEGER NOT NULL, outcome INTEGER NOT NULL, marked_correct INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (session_id, flat));
+        CREATE TABLE mistakes (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            flat INTEGER NOT NULL, expected TEXT NOT NULL, heard TEXT, type TEXT NOT NULL);
+        CREATE INDEX mistakes_session ON mistakes(session_id);
+        INSERT INTO sessions VALUES (1, 1000, 10, 11, 1, 1, 0.5, 5, 'old.m4a');
+        INSERT INTO word_results VALUES (1, 10, 0, 0), (1, 11, 1, 0);
+        INSERT INTO mistakes VALUES (1, 1, 11, 'x', 'y', 'wrong');
+        PRAGMA user_version = 1;
+        """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(raw)
+        let store = try SessionStore(path: path)
+        XCTAssertEqual(try store.version, SessionStore.schemaVersion)
+        let old = try XCTUnwrap(store.session(id: 1))
+        XCTAssertEqual(old.words.map(\.outcome), [.correct, .mistake])
+        XCTAssertEqual(old.words.map(\.audioOffset), [nil, nil])
+        XCTAssertEqual(old.mistakes.map(\.audioOffset), [nil])
+        var r = sample(); r.words[0].audioOffset = 3
+        XCTAssertEqual(try store.session(id: store.save(r))?.words[0].audioOffset, 3)
+    }
+
     func testMissingRowThrowsAndChangesNothing() throws {
         let store = try SessionStore(path: ":memory:")
         let id = try store.save(sample())
