@@ -19,6 +19,8 @@ struct MushafPageView: NSViewRepresentable {
     var textAlign: TextAlign = .center
     /// Glyph id -> `WordRenderState` raw value, for the words to mask or colour; nil shows the page as it is.
     var wordStates: [String: Int]?
+    /// What VoiceOver calls the page, e.g. "Quran page 415".
+    var accessibilityLabel = ""
 
     enum TextAlign: String {
         case center = "xMidYMid", leading = "xMinYMid", trailing = "xMaxYMid"
@@ -37,6 +39,7 @@ struct MushafPageView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        webView.setAccessibilityLabel(accessibilityLabel)
         guard context.coordinator.loadedURL != svgURL || context.coordinator.loadedAlign != textAlign else {
             context.coordinator.apply(wordStates, to: webView)
             return
@@ -332,23 +335,26 @@ struct MushafPageView: NSViewRepresentable {
 
         // Word masking during recitation. Edits to the hidden source copy reach the rendered <use> copy. An underline is a rect
         // in the word's line group, so it survives the word being masked and moves with the line.
-        var __wordStates = {}, __lineBottoms = {};
+        var __wordStates = {};
         // The dimmed colour of words ahead (eye on).
         var __AHEAD = '#8A857B';
+        var __FILL = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: __AHEAD };
         var __still = false;
-        // One level per line, whatever each glyph's own depth. Measured before the line holds any rect.
+        // The line's bottom edge from its words alone, so a rect we added earlier cannot move it.
         function __lineBottom(line) {
-            if (!(line.id in __lineBottoms)) {
-                var lb = line.getBBox();
-                __lineBottoms[line.id] = lb.y + lb.height;
+            var bottom = -Infinity;
+            for (var c = line.firstElementChild; c; c = c.nextElementSibling) {
+                if (/-underline$/.test(c.id)) continue;
+                var b = c.getBBox();
+                bottom = Math.max(bottom, b.y + b.height);
             }
-            return __lineBottoms[line.id];
+            return bottom;
         }
         function __applyWord(id, state) {
             var el = document.getElementById(id);
             if (!el) return;
             el.style.opacity = (state === 1 || state === 3) ? '0' : '';
-            el.style.fill = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: __AHEAD }[state] || '';
+            el.style.fill = __FILL[state] || '';
             el.style.filter = '';  // none at rest: any filter rasterises the glyphs and softens them
             var old = document.getElementById(id + '-underline');
             if (old) old.remove();
@@ -365,8 +371,10 @@ struct MushafPageView: NSViewRepresentable {
             line.appendChild(r);
         }
         // Words appearing (the eye on, or recited) resolve out of a soft blur one after another in reading order, and the eye
-        // going back fades them all at once. Driven from JS: a CSS transition cannot do this, because the rendered <use>
-        // copies are rebuilt on every style change. Reduce Motion: instant, and read live.
+        // going back fades them all at once. A live mistake (state 3) is a hidden glyph plus a red underline: nothing of the
+        // glyph to fade, so its underline simply appears; with the eye on it fades in as a red word. Driven from JS: a CSS
+        // transition cannot do this, because the rendered <use> copies are rebuilt on every style change. Reduce Motion:
+        // instant, and read live.
         var __REVEAL = { stagger: \(RevealTiming.stagger), duration: \(RevealTiming.duration), maxStep: \(RevealTiming.maxStep), blur: \(RevealTiming.blur), settle: \(RevealTiming.settle), out: \(RevealTiming.outDuration) };
         // WebKit takes a CSS filter on an SVG element only as url(#...): a few blur strengths, used only during the entrance.
         (function() {
@@ -377,14 +385,17 @@ struct MushafPageView: NSViewRepresentable {
             svg.innerHTML = '<defs>' + f + '</defs>';
             document.body.appendChild(svg);
         })();
-        var __items = {}, __raf = 0, __manualNow = 0, __lineOrder = null;
+        // __items: the words animating. __cur: where each stands right now (opacity, blur step), so a change of mind
+        // continues from there instead of jumping.
+        var __items = {}, __cur = {}, __raf = 0, __lineOrder = null;
+        // Tests replace these two to step the clock by hand.
+        var __clock = function() { return performance.now(); }, __autoRun = true;
         var __motion = matchMedia('(prefers-reduced-motion: reduce)');
         __still = __motion.matches;
         __motion.addEventListener('change', function(e) {
             __still = e.matches;
-            if (__still) Object.keys(__items).forEach(function(id) { var to = __items[id].to; delete __items[id]; __applyWord(id, to); });
+            if (__still) Object.keys(__items).forEach(function(id) { var to = __items[id].to; delete __items[id]; delete __cur[id]; __applyWord(id, to); });
         });
-        function __now() { return window.__fadeManual ? __manualNow : performance.now(); }
         function __revealDelay(i, n) { return n <= 1 ? 0 : i * Math.min(__REVEAL.stagger / (n - 1), __REVEAL.maxStep); }
         // Rows top to bottom, right to left within a row (the page is always right to left).
         function __readingOrder(list) {
@@ -393,67 +404,73 @@ struct MushafPageView: NSViewRepresentable {
                 document.querySelectorAll('.source [id^="md-line-"]').forEach(function(l, i) { __lineOrder[l.id] = i; });
             }
             list.forEach(function(it) {
-                var el = document.getElementById(it.id), b = el.getBBox();
+                var el = document.getElementById(it.id);
+                if (!el) { it.row = 0; it.x = 0; return; }
+                var b = el.getBBox();
                 it.row = __lineOrder[el.parentNode.id] || 0;
                 it.x = b.x + b.width;
             });
             list.sort(function(a, b) { return a.row - b.row || b.x - a.x; });
         }
+        // Only the animating words are touched, and a style is written only when its quantised value changed.
         function __step() {
-            var now = __now(), live = false;
+            var now = __clock(), live = false;
             Object.keys(__items).forEach(function(id) {
                 var it = __items[id], el = document.getElementById(id);
-                if (!el) { delete __items[id]; return; }
-                var p = Math.min(1, Math.max(0, (now - it.start - it.delay) / it.dur));
-                if (p >= 1) { delete __items[id]; __applyWord(id, it.to); return; }
+                if (!el) { delete __items[id]; delete __cur[id]; return; }
+                var t = now - it.start - it.delay;
                 live = true;
+                if (t < 0) return;
+                var p = t / it.dur;
+                if (p >= 1) { delete __items[id]; delete __cur[id]; __applyWord(id, it.to); return; }
                 var e = p * p * (3 - 2 * p);
                 if (it.settle) {
-                    el.style.fill = 'rgb(' + [0, 1, 2].map(function(k) { return Math.round([255, 201, 74][k] + (it.base[k] - [255, 201, 74][k]) * e); }).join(',') + ')';
-                    el.style.filter = '';
+                    var fill = 'rgb(' + [0, 1, 2].map(function(k) { return Math.round([255, 201, 74][k] + (255 - [255, 201, 74][k]) * e); }).join(',') + ')';
+                    if (fill !== it.wFill) { el.style.fill = fill; it.wFill = fill; }
                     return;
                 }
-                el.style.opacity = it.out ? 1 - e : e;
-                var k = Math.round(8 * (1 - e));
-                el.style.filter = it.out || k === 0 ? '' : 'url(#rv-b' + k + ')';
+                var o = it.o0 + (it.o1 - it.o0) * e, k = Math.round(it.k0 + (it.k1 - it.k0) * e), oq = Math.round(o * 100) / 100;
+                __cur[id] = { o: o, k: k };
+                if (oq !== it.wo) { el.style.opacity = oq; it.wo = oq; }
+                if (k !== it.wk) { el.style.filter = k ? 'url(#rv-b' + k + ')' : ''; it.wk = k; }
             });
             cancelAnimationFrame(__raf);
-            if (live && !window.__fadeManual) __raf = requestAnimationFrame(__step);
+            if (live && __autoRun) __raf = requestAnimationFrame(__step);
         }
-        function __revealSeek(ms) { __manualNow = ms; __step(); }
-        var __FILL = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: __AHEAD };
         function setWordStates(next) {
             var fades = [], ids = {};
             Object.keys(__wordStates).forEach(function(id) { ids[id] = 1; });
             Object.keys(next).forEach(function(id) { ids[id] = 1; });
             Object.keys(ids).forEach(function(id) {
                 var was = __wordStates[id] || 0, to = next[id] || 0;
-                if (was === to) return;
-                delete __items[id];
+                if (was === to || !document.getElementById(id)) return;
+                var cur = __cur[id];
+                delete __items[id]; delete __cur[id];
+                var hidden = was === 1 || was === 3;
                 if (!__still && was === 5 && to === 0) fades.push({ id: id, to: to, settle: true });
-                else if (!__still && was === 1 && (to === 0 || to === 2 || to === 4 || to === 5 || to === 6)) fades.push({ id: id, to: to, out: false });
-                else if (!__still && was === 6 && to === 1) fades.push({ id: id, to: to, out: true });
+                else if (!__still && hidden && (to === 0 || to === 2 || to === 4 || to === 5 || to === 6)) fades.push({ id: id, to: to, o0: cur ? cur.o : 0, o1: 1, k0: cur ? cur.k : 8, k1: 0 });
+                else if (!__still && was === 6 && to === 1) fades.push({ id: id, to: to, o0: cur ? cur.o : 1, o1: 0, k0: cur ? cur.k : 0, k1: 0, out: true });
                 else __applyWord(id, to);
             });
             __wordStates = next;
             if (!fades.length) return;
-            if (window.__fadeManual) __manualNow = 0;
-            var start = __now(), ins = fades.filter(function(f) { return !f.out && !f.settle; });
+            var start = __clock(), ins = fades.filter(function(f) { return !f.out && !f.settle; });
             __readingOrder(ins);
             ins.forEach(function(f, i) { f.delay = __revealDelay(i, ins.length) * 1000; f.dur = __REVEAL.duration * 1000; });
             fades.forEach(function(f) {
+                f.start = start;
                 if (f.out) { f.delay = 0; f.dur = __REVEAL.out * 1000; }
                 if (f.settle) { f.delay = 0; f.dur = __REVEAL.settle * 1000; }
-                f.start = start;
                 var el = document.getElementById(f.id);
-                if (!el) return;
-                if (f.settle) {
-                    f.base = [255, 255, 255];  // the page's text colour (.crop fill); the glyph's own computed fill is black
-                    __items[f.id] = f;
-                    return;
+                if (!f.settle) {
+                    el.style.fill = f.out ? __AHEAD : (__FILL[f.to] || '');
+                    f.wo = Math.round(f.o0 * 100) / 100; f.wk = Math.round(f.k0);
+                    el.style.opacity = f.wo;
+                    el.style.filter = f.wk ? 'url(#rv-b' + f.wk + ')' : '';
+                    __cur[f.id] = { o: f.o0, k: f.k0 };
                 }
-                el.style.fill = f.out ? __AHEAD : (__FILL[f.to] || '');
-                el.style.opacity = f.out ? 1 : 0;
+                var underline = document.getElementById(f.id + '-underline');
+                if (underline) underline.remove();
                 __items[f.id] = f;
             });
             __step();

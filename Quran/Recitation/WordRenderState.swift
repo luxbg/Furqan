@@ -22,7 +22,7 @@ nonisolated enum WordRenderState: Int {
         switch self {
         case .visible: return 0
         case .current: return 1
-        case .ahead: return 3
+        case .ahead: return 3  // a masked word shown dimmed: ranks as masked. Never merged anyway: `showAll` maps after merging.
         case .red: return 2
         case .masked: return 3
         case .hinted: return 4
@@ -34,7 +34,8 @@ nonisolated enum WordRenderState: Int {
 }
 
 /// Glyph id -> render state for one page's words and their stop marks. Ayah markers, juz stars and sajda marks stay
-/// visible. `showAll` (the eye) draws masked words dimmed instead of hidden; it changes nothing else, and never the tracker.
+/// visible. `showAll` (the eye) draws masked words dimmed instead of hidden, and a live mistake as a red word instead of a hidden one with an
+/// underline; it changes nothing else, and never the tracker.
 nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database: QuranDatabase, showAll: Bool = false) -> [String: Int] {
     var states: [String: WordRenderState] = [:]
     for flat in database.flatIndicesByPage[page] ?? [] {
@@ -48,5 +49,13 @@ nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database
             states[id] = states[id].map { .merged($0, mark) } ?? mark
         }
     }
-    return states.compactMapValues { $0 == .visible ? nil : (showAll && $0 == .masked ? .ahead : $0).rawValue }
+    return states.compactMapValues { state in
+        guard state != .visible else { return nil }
+        guard showAll else { return state.rawValue }
+        switch state {
+        case .masked: return WordRenderState.ahead.rawValue
+        case .underlined: return WordRenderState.red.rawValue
+        default: return state.rawValue
+        }
+    }
 }

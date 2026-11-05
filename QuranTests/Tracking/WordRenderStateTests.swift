@@ -96,8 +96,12 @@ final class WordRenderStateTests: XCTestCase {
         XCTAssertTrue(hidden.values.contains(WordRenderState.masked.rawValue))
         XCTAssertFalse(shown.values.contains(WordRenderState.masked.rawValue))
         for (id, state) in hidden {
-            XCTAssertEqual(shown[id], state == WordRenderState.masked.rawValue ? WordRenderState.ahead.rawValue : state, id)
+            let expected = [WordRenderState.masked.rawValue: WordRenderState.ahead.rawValue,
+                            WordRenderState.underlined.rawValue: WordRenderState.red.rawValue][state] ?? state
+            XCTAssertEqual(shown[id], expected, id)
         }
+        XCTAssertEqual(hidden[db.slot(atFlatIndex: flats[3]).svgElementIds[0]], WordRenderState.underlined.rawValue)
+        XCTAssertEqual(shown[db.slot(atFlatIndex: flats[3]).svgElementIds[0]], WordRenderState.red.rawValue, "a live mistake is not hidden by the eye")
         XCTAssertEqual(shown[db.slot(atFlatIndex: flats[0]).svgElementIds[0]], WordRenderState.red.rawValue)
     }
 
