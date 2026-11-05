@@ -52,10 +52,11 @@ final class RecitationBarState {
     @ObservationIgnored private var renderStates: [Int: [String: Int]] = [:]
 
     func wordStates(page: Int) -> [String: Int]? {
+        let showAll = showsWholePage  // read before the cache lookup, so the page view depends on the eye even on a hit
         guard let tracking else { return nil }
         if let cached = renderStates[page] { return cached }
         let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0,
-                                     showAll: showsWholePage)
+                                     showAll: showAll)
         renderStates[page] = states
         return states
     }

@@ -1,4 +1,5 @@
 import XCTest
+import Observation
 @testable import Quran
 
 final class WordRenderStateTests: XCTestCase {
@@ -109,5 +110,17 @@ final class WordRenderStateTests: XCTestCase {
         XCTAssertEqual(Set(bar.wordStates(page: page)?.values.map { $0 } ?? []), [WordRenderState.masked.rawValue])
         bar.showsWholePage = true
         XCTAssertEqual(Set(bar.wordStates(page: page)?.values.map { $0 } ?? []), [WordRenderState.ahead.rawValue])
+    }
+
+    /// A cached page still depends on the eye, so the view is invalidated when it is tapped.
+    func testCachedPageStatesDependOnTheEye() {
+        let bar = RecitationBarState()
+        bar.tracking = TrackerSnapshot()
+        let page = Q.database.slot(atFlatIndex: Q.flat(32, 4)).page
+        _ = bar.wordStates(page: page)  // fills the cache
+        var invalidated = false
+        withObservationTracking { _ = bar.wordStates(page: page) } onChange: { invalidated = true }
+        bar.showsWholePage = true
+        XCTAssertTrue(invalidated)
     }
 }
