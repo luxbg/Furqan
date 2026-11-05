@@ -31,11 +31,11 @@ nonisolated struct TrackerConfig: Equatable {
     var holdLastRed = false
     var whitelist: [LetterConfusion] = []
 
-    /// Tuned on the E2E fixtures (TrackerE2ETests). Words the model invents on noise score <= 0.24, real ones >= 0.5.
+    /// Tuned on the E2E fixtures (TrackerE2ETests). Words the model invents on noise score <= 0.24; real ones reach 0.35 in live recordings (a cut at 0.35 dropped one, and the next word then read as a skip).
     /// A tail word's next update comes a 300 ms block later, so a shorter tolerance judges words still being decoded.
     static let live: TrackerConfig = {
         var config = TrackerConfig()
-        config.minWordConfidence = 0.35
+        config.minWordConfidence = 0.30
         config.stopTolMs = 450
         config.holdLastRed = true
         return config
@@ -201,6 +201,7 @@ nonisolated struct RecitationTracker {
 
     mutating func asr(_ update: ASRUpdate) {
         guard phase != .finished else { return }
+        TrackLog.log("[asr] now \(TrackLog.seconds(now)) win \(update.windowID)@\(TrackLog.seconds(update.windowStart)) final[\(TrackLog.words(update.final))] tentative[\(TrackLog.words(update.tentative))]")
         if lastWindowSet, update.windowID != lastWindowID {
             promote(handoverBefore: update.windowStart)
         }
@@ -210,7 +211,11 @@ nonisolated struct RecitationTracker {
         let held = tail.filter(\.isFinal)
         var ordinal = committedOrdinal + held.count
         var kept: [Item] = []
-        for (word, isFinal) in update.final.map({ ($0, true) }) + update.tentative.map({ ($0, false) }) where !isOverlap(word, first: kept.isEmpty && held.isEmpty, windowID: update.windowID) {
+        for (word, isFinal) in update.final.map({ ($0, true) }) + update.tentative.map({ ($0, false) }) {
+            if isOverlap(word, first: kept.isEmpty && held.isEmpty, windowID: update.windowID) {
+                TrackLog.log("[track] dropped overlap «\(word.text)» \(TrackLog.seconds(word.start)) (already heard, endSample \(TrackLog.seconds(endSample)))")
+                continue
+            }
             kept.append(Item(word: word, ordinal: ordinal, isFinal: isFinal))
             ordinal += 1
         }
@@ -350,11 +355,15 @@ nonisolated struct RecitationTracker {
     }
 
     private mutating func commit(_ item: Item, isKept: Bool) {
+        if !isKept {
+            TrackLog.log("[track] ignored «\(item.word.text)» \(TrackLog.seconds(item.word.start)) c\(String(format: "%.2f", item.word.confidence)): \(ignoreReason(item))")
+        }
         if isKept, phase == .tracking {
             let words = kept(tail)
             var s = committed
             step(&s, words, 0, isLast: false)
             skipHints(&s)
+            TrackLog.log("[track] commit «\(item.word.text)» \(TrackLog.seconds(item.word.start)): \(describe(committed, s))")
             stamp(s, over: committed, at: item.word.start)
             committed = s
             stuck.formUnion(s.revealed)
@@ -368,6 +377,24 @@ nonisolated struct RecitationTracker {
             lastCommitted = item.word
             lastCommittedWindow = lastWindowID
         }
+    }
+
+    private func ignoreReason(_ item: Item) -> String {
+        if item.ordinal < lockOrdinal { return "before first recited word" }
+        if item.word.confidence < config.minWordConfidence { return "confidence below \(config.minWordConfidence)" }
+        return "no letters"
+    }
+
+    private func describe(_ old: State, _ new: State) -> String {
+        let name = { (f: Int) in reference.words[f].plain }
+        let matched = new.revealed.subtracting(old.revealed).sorted()
+        let red = new.mistakeWords.subtracting(old.mistakeWords).sorted()
+        var parts = ["cursor \(old.cursor)->\(new.cursor)"]
+        if !matched.isEmpty { parts.append("revealed \(matched.map(name))") }
+        if new.cursor > old.cursor + matched.count { parts.append("SKIPPED \((old.cursor..<new.cursor).filter { !matched.contains($0) && !new.revealed.contains($0) }.map(name))") }
+        if !red.isEmpty { parts.append("MISTAKE \(red.map(name))") }
+        if matched.isEmpty && red.isEmpty { parts.append("no effect (repeat/fragment/preamble/pending) expecting «\(new.cursor < reference.words.count ? name(new.cursor) : "-")»") }
+        return parts.joined(separator: ", ")
     }
 
     /// Words `new` revealed or marked wrong beyond `old` are timed at `sample` (first stamp wins).
@@ -388,6 +415,9 @@ nonisolated struct RecitationTracker {
             let provisional = i == words.count - 1 && !stopDecidable(words, i)
             step(&s, words, i, isLast: provisional)
             skipHints(&s)
+        }
+        if TrackLog.enabled, s.cursor != live.cursor || s.pending != live.pending || s.mistakeWords != live.mistakeWords {
+            TrackLog.log("[track] live now \(TrackLog.seconds(now)): \(describe(committed, s)) pending \(s.pending.map { reference.words[$0].plain } ?? "-") tail[\(words.map(\.word.text).joined(separator: " "))]")
         }
         live = s
         committed.sticky = s.sticky
