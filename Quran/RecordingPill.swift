@@ -11,8 +11,7 @@ extension DigitStyle {
 /// The score as a full circle whose colour moves from green to red as the score drops. Colour is never the only cue:
 /// the percent is written inside and the mistake count sits beside it.
 struct ScoreCircle: View {
-    /// nil before anything was recited: an empty neutral circle, not a perfect score.
-    var percent: Int?
+    var percent: Int
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -38,8 +37,8 @@ struct ScoreCircle: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(percent.map(Self.color(percent:)) ?? Theme.raised, lineWidth: 4)
-            Text(percent.map { (Double($0) / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale)) } ?? "\u{2013}")
+            Circle().stroke(Self.color(percent: percent), lineWidth: 4)
+            Text((Double(percent) / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale)))
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.text)
                 .minimumScaleFactor(0.8)
@@ -53,7 +52,7 @@ struct ScoreCircle: View {
 /// The bar while a session records (variant C of #24): the score circle, the mistake count, the eye and Done.
 /// No elapsed time is ever drawn. The eye only shows or hides the page; the score does not depend on it.
 struct RecordingPill: View {
-    var percent: Int?
+    var percent: Int
     var mistakes: Int
     var showsWholePage: Bool
     var onToggleEye: () -> Void
@@ -115,7 +114,7 @@ struct RecordingPill: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Score"))
-        .accessibilityValue(percent.map { Text("\($0) percent, \(mistakes) mistakes") } ?? Text("No score yet"))
+        .accessibilityValue(Text("\(percent) percent, \(mistakes) mistakes"))
         .accessibilityAddTraits(.updatesFrequently)
     }
 }

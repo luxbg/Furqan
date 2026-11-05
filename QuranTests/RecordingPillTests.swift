@@ -19,7 +19,7 @@ struct RecordingPillTests {
         return img
     }
 
-    private func pill(percent: Int? = 96, mistakes: Int = 2, whole: Bool = false, digits: DigitStyle = .western) -> RecordingPill {
+    private func pill(percent: Int = 96, mistakes: Int = 2, whole: Bool = false, digits: DigitStyle = .western) -> RecordingPill {
         RecordingPill(percent: percent, mistakes: mistakes, showsWholePage: whole, onToggleEye: {}, onDone: {}, digitStyle: digits)
     }
 
@@ -126,14 +126,12 @@ struct RecordingPillTests {
         return AppSettings(defaults: defaults)
     }
 
-    /// Before anything was recited the pill shows a neutral circle and "No score yet", never a perfect 100%.
-    @Test func noScoreYetIsNeutral() {
-        for l in AppLanguage.allCases {
-            #expect(size(pill(percent: nil, mistakes: 0), l).height == 76)
-        }
-        #expect(text("No score yet", .english) == "No score yet")
-        #expect(text("No score yet", .arabic) != "No score yet")
-        #expect(RecitationBarState().stats == nil)
+    /// Before anything was recited the pill shows 100% and 0 mistakes: that default is intended.
+    @Test func emptyStateKeepsTheHundredPercentDefault() {
+        let state = RecitationBarState()
+        #expect(state.stats == nil)
+        #expect(state.displayStats.percent == 100)
+        #expect(state.displayStats.mistakes == 0)
     }
 
     /// The session length is read from the clock when asked, frozen when the session ends, and nothing ticks in between.

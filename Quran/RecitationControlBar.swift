@@ -84,6 +84,9 @@ final class RecitationBarState {
         return (Int((tracking.accuracy * 100).rounded()), tracking.mistakeCount)
     }
 
+    /// What the pill draws: before anything was recited the score is 100% with 0 mistakes. That default is intended.
+    var displayStats: (percent: Int, mistakes: Int) { stats ?? (percent: 100, mistakes: 0) }
+
     func startRecording(settings: AppSettings = .shared) {
         isPreparing = false
         isRecording = true
@@ -126,9 +129,8 @@ struct RecitationControlBar: View {
                         .transition(.opacity)
                 }
                 if state.isRecording {
-                    // No score before anything was said: a neutral circle, not a perfect 100%.
-                    let stats = state.stats
-                    RecordingPill(percent: stats?.percent, mistakes: stats?.mistakes ?? 0, showsWholePage: state.showsWholePage,
+                    let stats = state.displayStats
+                    RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
                                   onToggleEye: { state.toggleEye() }, onDone: done)
                         .transition(swap)
                 } else {
