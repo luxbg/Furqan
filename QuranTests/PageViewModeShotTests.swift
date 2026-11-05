@@ -73,7 +73,7 @@ final class PageViewModeShotTests: XCTestCase {
         }
     }
 
-    /// The eye's reveal, frozen at steps: frames written when QURAN_SHOT_DIR is set. In: 8 frames over the full 0.52 s; out: 4 over 0.15 s.
+    /// The eye's reveal, frozen at steps: frames written when QURAN_SHOT_DIR is set. In: 8 frames over the full 0.55 s; out: 4 over 0.15 s.
     func testWriteTransitionFrames() async throws {
         guard let dir = ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] else { throw XCTSkip("set QURAN_SHOT_DIR to write pictures") }
         let db = Q.database
@@ -93,7 +93,12 @@ final class PageViewModeShotTests: XCTestCase {
         let web = try XCTUnwrap(Self.webView(in: host))
         for _ in 0..<100 where web.isLoading || web.url == nil { try await Task.sleep(for: .milliseconds(100)) }
         try await Task.sleep(for: .seconds(1.5))
-        for (name, target, times) in [("fade-in", on, [0, 75, 150, 225, 300, 375, 450, 525]), ("fade-out", off, [0, 50, 100, 150])] {
+        var next = snapshot
+        next.statuses[flats[22]] = .correct
+        next.statuses[flats[23]] = .correct
+        next.currentWord = flats[23]
+        let recited = wordRenderStates(page: page, snapshot: next, database: db)
+        for (name, target, times) in [("fade-in", on, [0, 75, 150, 225, 300, 375, 450, 550]), ("fade-out", off, [0, 50, 100, 150]), ("recite", recited, [0, 40, 80, 120, 160, 200, 240])] {
             let json = String(decoding: try JSONEncoder().encode(target), as: UTF8.self)
             _ = try await web.evaluateJavaScript("window.__fadeManual = true; setWordStates(\(json)); 0")
             for (n, ms) in times.enumerated() {
@@ -126,10 +131,10 @@ final class PageViewModeShotTests: XCTestCase {
             let js = try await web.evaluateJavaScript("__revealDelay(\(i), \(n))") as? Double
             XCTAssertEqual(try XCTUnwrap(js), RevealTiming.delay(index: i, count: n), accuracy: 1e-9)
         }
-        XCTAssertEqual(RevealTiming.total(count: 600), 0.52, accuracy: 1e-9, "a full page takes about half a second")
-        XCTAssertEqual(RevealTiming.total(count: 150), 0.52, accuracy: 1e-9)
+        XCTAssertEqual(RevealTiming.total(count: 600), 0.55, accuracy: 1e-9, "a full page takes about half a second")
+        XCTAssertEqual(RevealTiming.total(count: 150), 0.55, accuracy: 1e-9)
         XCTAssertEqual(RevealTiming.total(count: 1), RevealTiming.duration)
-        XCTAssertLessThan(RevealTiming.total(count: 3), 0.3, "a few recited words do not wait out the whole stagger")
+        XCTAssertLessThan(RevealTiming.total(count: 3), 0.35, "a few recited words do not wait out the whole stagger")
         let shown = wordRenderStates(page: page, snapshot: locating, database: db, showAll: true)
         let json = String(decoding: try JSONEncoder().encode(shown), as: UTF8.self)
         // Mid-animation steps cost: time 40 style passes with every word live.

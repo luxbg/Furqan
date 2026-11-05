@@ -6,11 +6,13 @@ nonisolated enum RevealTiming {
     /// Time from the first word starting to the last word starting.
     static let stagger = 0.35
     /// One word's own blur-in and fade.
-    static let duration = 0.17
+    static let duration = 0.2
     /// A few words recited together do not wait for the whole stagger: no more than this between neighbours.
     static let maxStep = 0.06
-    /// Starting blur radius in points.
-    static let blur = 3.0
+    /// Starting blur, as a standard deviation in the page's own units (a line of text is about 14 units tall).
+    static let blur = 2.4
+    /// The word just recited going from gold to the normal text colour once the next word arrives.
+    static let settle = 0.2
     /// The eye going back to hidden: everything at once.
     static let outDuration = 0.15
 
