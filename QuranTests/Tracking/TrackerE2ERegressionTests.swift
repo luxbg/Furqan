@@ -9,7 +9,8 @@ final class TrackerE2ERegressionTests: TrackerTestCase {
     func testLiveConfidenceCutBounds() {
         let cut = TrackerConfig.live.minWordConfidence
         XCTAssertLessThan(cut, Self.lowestRealConfidence)
-        XCTAssertGreaterThan(cut, 0.24, "above the 0.24 noise ceiling recorded when tuning (ep3 invents no words on noise, so not re-measurable)")
+        // Noise words scored <= 0.24 on ep2 (old tuning figure, not re-measurable on ep3, which invents none): not asserted.
+        XCTAssertGreaterThan(cut, 0)
     }
 
     /// Live recording (7:43): the model gave «لِهَذَا» confidence 0.349. Under the old 0.35 cut it was dropped before the

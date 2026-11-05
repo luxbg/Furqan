@@ -8,7 +8,7 @@ final class ReplayTests: XCTestCase {
     func testReplayFile() throws {
         let path = ProcessInfo.processInfo.environment["QURAN_REPLAY_FILE"] ?? ""
         try XCTSkipIf(path.isEmpty, "set QURAN_REPLAY_FILE")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: path), "QURAN_REPLAY_FILE does not exist: \(path)")
+        guard FileManager.default.fileExists(atPath: path) else { return XCTFail("QURAN_REPLAY_FILE does not exist: \(path)") }
         let samples = try WAVLoader.load(url: URL(fileURLWithPath: path)) + [Float](repeating: 0, count: 16_000)
         let database = QuranDatabase()
         let reference = TrackerReference(database: database)
