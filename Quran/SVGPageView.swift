@@ -363,8 +363,9 @@ struct MushafPageView: NSViewRepresentable {
             r.setAttribute('fill', '#E5534B');
             line.appendChild(r);
         }
-        // Hidden words show as one blank line per text row, across the gaps between them: neutral, thinner than the red
-        // mistake underline and always behind it.
+        // Hidden words show as a blank line along each text row, across the gaps between them, in the text's own ink. It
+        // breaks at every ayah-end marker and carries on after it. Apart from the red mistake underline by weight (0.7
+        // against 1.2) and extent (a row, against one word), and always drawn behind it.
         function __drawBlanks(states) {
             document.querySelectorAll('.blank-line').forEach(function(r) { r.remove(); });
             var rows = new Map();
@@ -378,15 +379,27 @@ struct MushafPageView: NSViewRepresentable {
                 rows.set(el.parentNode, row);
             });
             rows.forEach(function(row, line) {
-                var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                r.setAttribute('class', 'blank-line');
-                r.setAttribute('x', row.x0);
-                r.setAttribute('y', __lineBottom(line));
-                r.setAttribute('width', row.x1 - row.x0);
-                r.setAttribute('height', 0.7);
-                r.setAttribute('fill', getComputedStyle(row.el).fill);
-                r.setAttribute('opacity', 0.4);
-                line.insertBefore(r, line.firstChild);
+                var cuts = Array.prototype.map.call(line.querySelectorAll('[id^="md-aya-mark-"]'), function(m) {
+                    var mb = m.getBBox();
+                    return [mb.x, mb.x + mb.width];
+                }).filter(function(c) { return c[1] > row.x0 && c[0] < row.x1; }).sort(function(a, b) { return a[0] - b[0]; });
+                var pieces = [], x = row.x0;
+                cuts.forEach(function(c) {
+                    if (c[0] > x) pieces.push([x, c[0]]);
+                    x = Math.max(x, c[1]);
+                });
+                if (row.x1 > x) pieces.push([x, row.x1]);
+                var ink = getComputedStyle(row.el).fill;
+                pieces.forEach(function(p) {
+                    var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                    r.setAttribute('class', 'blank-line');
+                    r.setAttribute('x', p[0]);
+                    r.setAttribute('y', __lineBottom(line));
+                    r.setAttribute('width', p[1] - p[0]);
+                    r.setAttribute('height', 0.7);
+                    r.setAttribute('fill', ink);
+                    line.insertBefore(r, line.firstChild);
+                });
             });
         }
         function setWordStates(next) {
