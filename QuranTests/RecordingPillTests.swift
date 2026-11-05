@@ -118,11 +118,41 @@ struct RecordingPillTests {
         #expect(fmt(DigitStyle.arabicIndic.locale(from: AppLanguage.english.locale)) == "96")
     }
 
+    /// Settings that touch nothing outside this test.
+    private func isolatedSettings() -> AppSettings {
+        let name = "RecordingPillTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return AppSettings(defaults: defaults)
+    }
+
+    /// Before anything was recited the pill shows 100% and 0 mistakes: that default is intended.
+    @Test func emptyStateKeepsTheHundredPercentDefault() {
+        let state = RecitationBarState()
+        #expect(state.stats == nil)
+        #expect(state.displayStats.percent == 100)
+        #expect(state.displayStats.mistakes == 0)
+    }
+
+    /// The session length is read from the clock when asked, frozen when the session ends, and nothing ticks in between.
+    @Test func elapsedIsKeptWithoutATimer() async throws {
+        let state = RecitationBarState()
+        #expect(state.elapsed == 0)
+        state.startRecording(settings: isolatedSettings())
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(state.elapsed > 0)
+        state.endRecording()
+        let ended = state.elapsed
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(state.elapsed == ended)
+    }
+
     /// The eye is a view setting: toggling it leaves the score alone, and a new session starts from the "hidden ahead" setting.
     @Test func eyeNeverTouchesTheScore() {
+        let settings = isolatedSettings()
         let state = RecitationBarState()
-        state.startRecording()
-        let hiddenAhead = AppSettings.shared.startPageHidden
+        state.startRecording(settings: settings)
+        let hiddenAhead = settings.startPageHidden
         #expect(state.showsWholePage == !hiddenAhead)
         let before = state.stats?.percent
         state.showsWholePage.toggle()
@@ -133,13 +163,14 @@ struct RecordingPillTests {
     /// A tap flips the view and shows the hint; the hint goes by itself, and Done clears it.
     @Test func eyeTapShowsHintThenHidesIt() async throws {
         let state = RecitationBarState()
-        state.startRecording()
+        state.startRecording(settings: isolatedSettings())
         #expect(!state.eyeHintVisible)
         let before = state.showsWholePage
         state.toggleEye(hintFor: .milliseconds(50))
         #expect(state.showsWholePage == !before)
         #expect(state.eyeHintVisible)
-        try await Task.sleep(for: .milliseconds(300))
+        // The hint's own timer ends it; wait on that, not on a guessed delay, so a loaded machine cannot fail this.
+        for _ in 0..<500 where state.eyeHintVisible { try await Task.sleep(for: .milliseconds(20)) }
         #expect(!state.eyeHintVisible)
         state.toggleEye(hintFor: .seconds(60))
         state.endRecording()

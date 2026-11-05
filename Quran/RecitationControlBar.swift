@@ -17,10 +17,15 @@ final class RecitationBarState {
     /// Between tapping start and the pipeline (models + mic) being ready:
     /// the button shows a spinner and the timer hasn't started.
     var isPreparing = false
-    /// Tracked for the session record; never drawn.
-    var elapsed: TimeInterval = 0
+    /// Length of the session so far (or in all, once it ended), for the session record; never drawn. Read from the clock
+    /// when asked, so nothing ticks every second.
+    var elapsed: TimeInterval { startedAt.map { (endedAt ?? Date()).timeIntervalSince($0) } ?? 0 }
+    @ObservationIgnored private var startedAt: Date?
+    @ObservationIgnored private var endedAt: Date?
     /// The eye: true shows the whole page, false hides what is ahead. It never touches the score; the page reads it (#25, #26).
-    var showsWholePage = false
+    var showsWholePage = false {
+        didSet { renderStates = [:] }
+    }
     /// True for a moment after the eye is tapped: the bar shows a one-line hint about the new state.
     private(set) var eyeHintVisible = false
     @ObservationIgnored private var eyeHintTask: Task<Void, Never>?
@@ -50,9 +55,11 @@ final class RecitationBarState {
     @ObservationIgnored private var renderStates: [Int: [String: Int]] = [:]
 
     func wordStates(page: Int) -> [String: Int]? {
+        let showAll = showsWholePage  // read before the cache lookup, so the page view depends on the eye even on a hit
         guard let tracking else { return nil }
         if let cached = renderStates[page] { return cached }
-        let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0)
+        let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0,
+                                     showAll: showAll)
         renderStates[page] = states
         return states
     }
@@ -61,8 +68,6 @@ final class RecitationBarState {
     /// QURAN_PILL=96,2: a fixed score for review screenshots, which have no microphone.
     var reviewStats: (percent: Int, mistakes: Int)?
     #endif
-
-    private var timer: Timer?
 
     func toggle() { isVisible.toggle() }
 
@@ -79,13 +84,16 @@ final class RecitationBarState {
         return (Int((tracking.accuracy * 100).rounded()), tracking.mistakeCount)
     }
 
-    func startRecording() {
+    /// What the pill draws: before anything was recited the score is 100% with 0 mistakes. That default is intended.
+    var displayStats: (percent: Int, mistakes: Int) { stats ?? (percent: 100, mistakes: 0) }
+
+    func startRecording(settings: AppSettings = .shared) {
         isPreparing = false
         isRecording = true
-        elapsed = 0
+        startedAt = Date()
+        endedAt = nil
         eyeHintVisible = false
-        showsWholePage = !AppSettings.shared.startPageHidden
-        startTimer()
+        showsWholePage = !settings.startPageHidden
     }
 
     func endRecording() {
@@ -93,18 +101,8 @@ final class RecitationBarState {
         isRecording = false
         eyeHintTask?.cancel()
         eyeHintVisible = false
-        timer?.invalidate()
-        timer = nil
+        if startedAt != nil, endedAt == nil { endedAt = Date() }
     }
-
-    private func startTimer() {
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            self?.elapsed += 1
-        }
-    }
-
-    deinit { timer?.invalidate() }
 }
 
 /// Bottom-docked control for live recitation.
@@ -131,7 +129,7 @@ struct RecitationControlBar: View {
                         .transition(.opacity)
                 }
                 if state.isRecording {
-                    let stats = state.stats ?? (percent: 100, mistakes: 0)
+                    let stats = state.displayStats
                     RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
                                   onToggleEye: { state.toggleEye() }, onDone: done)
                         .transition(swap)
@@ -142,9 +140,12 @@ struct RecitationControlBar: View {
             }
             .animation(.easeOut(duration: 0.2), value: state.isRecording)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.eyeHintVisible)
-            .padding(.bottom, 28)
+            .padding(.bottom, Self.bottomPadding)
         }
     }
+
+    /// Space under the bar; with the pill's height it is what the page keeps clear (`PageFit.barHeight`).
+    static let bottomPadding: CGFloat = 28
 
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
@@ -185,7 +186,8 @@ struct EyeHint: View {
     }
 
     private func announce() {
-        var note = showsWholePage ? AttributedString(localized: "Whole page shown") : AttributedString(localized: "Page hidden ahead")
+        // The new state in other words than the eye button's label (Show whole page / Hide what is ahead).
+        var note = showsWholePage ? AttributedString(localized: "Every word is visible") : AttributedString(localized: "Words ahead are hidden")
         note.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(note).post()
     }

@@ -58,12 +58,19 @@ struct ContentView: View {
     init() {
         let store = QuranPageStore()
         let saved = UserDefaults.standard.object(forKey: Self.lastReadPageKey) as? Int
-        let restored: Int
+        let savedPage: Int
         if let saved, store.svgURL(for: saved) != nil {
-            restored = saved % 2 == 0 ? saved - 1 : saved
+            savedPage = saved % 2 == 0 ? saved - 1 : saved
         } else {
-            restored = 1
+            savedPage = 1
         }
+        #if DEBUG
+        // QURAN_TRACK=page,n: open on that page (review screenshots; see `onAppear`).
+        let tracked = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").first.flatMap { Int($0) }
+        let restored = tracked.map { $0 % 2 == 0 ? $0 - 1 : $0 } ?? savedPage
+        #else
+        let restored = savedPage
+        #endif
         _rightPage = State(initialValue: restored)
         _mountedRightPages = State(initialValue: [restored])
     }
@@ -109,7 +116,7 @@ struct ContentView: View {
                 // next spread sliding in from the left, as when turning
                 // a right-to-left book.
                 ForEach(visibleRightPages, id: \.self) { right in
-                    spreadView(for: right)
+                    spreadView(for: right, windowHeight: geo.size.height)
                         .offset(
                             x: xOffset(
                                 for: right,
@@ -203,6 +210,16 @@ struct ContentView: View {
             #if DEBUG
             // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
             if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
+            // QURAN_TRACK=page,n: a page recited up to its n-th word, two red, the rest ahead; no microphone.
+            if let n = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").compactMap({ Int($0) }), n.count == 2,
+               let flats = RecitationResources.load().0.flatIndicesByPage[n[0]], n[1] < flats.count {
+                var snapshot = TrackerSnapshot()
+                snapshot.phase = .tracking
+                snapshot.bound = flats[0]
+                snapshot.currentWord = flats[n[1]]
+                for (i, flat) in flats[..<n[1]].enumerated() { snapshot.statuses[flat] = [3, 11].contains(i) ? .correctAfterMistake : .correct }
+                recitationBar.tracking = snapshot
+            }
             // QURAN_PILL=96,2: show the recording pill with that score and mistake count, no microphone (review screenshots).
             if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
                 let n = spec.split(separator: ",").compactMap { Int($0) }
@@ -319,18 +336,19 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func spreadView(for right: Int) -> some View {
+    private func spreadView(for right: Int, windowHeight: CGFloat) -> some View {
         Group {
             if singlePage {
                 pageView(for: right)
             } else {
-                HStack(spacing: min(106, max(24, containerWidth * 0.07))) {
+                HStack(spacing: PageFit.spreadSpacing(width: containerWidth)) {
                     pageView(for: right + 1)
                     pageView(for: right)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, PageFit.bottomInset(windowHeight: windowHeight))
     }
 
     @ViewBuilder
@@ -340,7 +358,8 @@ struct ContentView: View {
                 svgURL: url,
                 isOpenerPage: page <= 2,
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
-                wordStates: recitationBar.wordStates(page: page)
+                wordStates: recitationBar.wordStates(page: page),
+                accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

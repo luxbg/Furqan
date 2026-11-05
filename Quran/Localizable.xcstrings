@@ -755,36 +755,53 @@
         }
       }
     },
-    "Whole page shown": {
+    "Every word is visible": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Whole page shown"
+            "value": "Every word is visible"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "الصفحة كاملة ظاهرة"
+            "value": "كل الكلمات ظاهرة"
           }
         }
       }
     },
-    "Page hidden ahead": {
+    "Words ahead are hidden": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Page hidden ahead"
+            "value": "Words ahead are hidden"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ما أمامك مخفي"
+            "value": "الكلمات التالية مخفية"
+          }
+        }
+      }
+    },
+    "Quran page %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quran page %lld"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صفحة القرآن %lld"
           }
         }
       }
