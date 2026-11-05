@@ -216,10 +216,10 @@ final class MistakeTapHitTests: XCTestCase {
         }
     }
 
-    private func container(page: Int, states: [String: Int], speech: ((String) -> (title: String, word: String)?)?, onTap: @escaping (String, CGRect, NSView) -> Bool = { _, _, _ in true }) async throws -> (PageContainer, NSView) {
+    private func container(page: Int, states: [String: Int], speech: ((String) -> (title: String, word: String)?)?, onTap: @escaping (String, CGRect, NSView) -> Bool = { _, _, _ in true }) async throws -> (PageContainer, NSHostingView<AnyView>) {
         let url = try XCTUnwrap(QuranPageStore().svgURL(for: page))
         let size = CGSize(width: 520, height: 760)
-        let host = NSHostingView(rootView: MushafPageView(svgURL: url, wordStates: states, onMistakeTap: onTap, mistakeSpeech: speech).frame(width: size.width, height: size.height))
+        let host = NSHostingView(rootView: AnyView(MushafPageView(svgURL: url, wordStates: states, onMistakeTap: onTap, mistakeSpeech: speech).frame(width: size.width, height: size.height)))
         host.frame = NSRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         func find(_ v: NSView) -> PageContainer? { (v as? PageContainer) ?? v.subviews.lazy.compactMap(find).first }
@@ -280,18 +280,97 @@ final class MistakeTapHitTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === key, "focus kept")
     }
 
-    /// A new page clears the old page's controls, and a lookup in flight from the old page is ignored.
+    /// A new page, through the real update path, clears the old page's controls and ignores a lookup in flight.
     func testPageChangeClearsControls() async throws {
         let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
         let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
         let (c, host) = try await container(page: 3, states: [id: WordRenderState.red.rawValue], speech: { _ in ("t", "w") })
-        defer { _ = host }
         XCTAssertEqual(c.access.words.count, 1)
-        c.coordinator?.refreshAccessibility()          // lookup in flight...
-        c.coordinator?.generation += 1   // ...the page changes
-        c.access.show([])
-        try await Task.sleep(for: .milliseconds(400))
+        c.coordinator?.refreshAccessibility()  // a lookup in flight...
+        let next = try XCTUnwrap(QuranPageStore().svgURL(for: 4))
+        let size = host.frame.size
+        host.rootView = AnyView(MushafPageView(svgURL: next, wordStates: [:], mistakeSpeech: { _ in ("t", "w") }).frame(width: size.width, height: size.height))
+        host.layoutSubtreeIfNeeded()  // ...the page changes through updateNSView
+        XCTAssertTrue(c.access.words.isEmpty, "cleared at once")
+        try await Task.sleep(for: .milliseconds(500))
         XCTAssertTrue(c.access.words.isEmpty, "stale result ignored")
+    }
+
+    /// Existing controls announce the current speech (language change), not the one they were made with.
+    func testSpeechFollowsTheCurrentClosure() async throws {
+        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
+        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
+        let (c, host) = try await container(page: 3, states: [id: WordRenderState.red.rawValue], speech: { _ in ("Wrong word", "A") })
+        defer { _ = host }
+        let key = try XCTUnwrap(c.access.words.first)
+        XCTAssertEqual(key.accessibilityLabel(), "Wrong word")
+        c.coordinator?.setMistakeSpeech { _ in ("كلمة خاطئة", "B") }
+        XCTAssertEqual(key.accessibilityLabel(), "كلمة خاطئة")
+        XCTAssertEqual(key.accessibilityValue() as? String, "B")
+    }
+
+    // MARK: Keys on their own layer
+
+    private func layer(_ words: [(String, CGRect)], taps: @escaping (String, CGRect) -> Void = { _, _ in }) -> (MistakeAccessLayer, NSWindow, NSView) {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let web = NSView(frame: window.contentView!.bounds)
+        let layer = MistakeAccessLayer(frame: window.contentView!.bounds)
+        layer.fallbackFocus = web
+        window.contentView!.addSubview(web)
+        window.contentView!.addSubview(layer)
+        show(layer, words, taps)
+        return (layer, window, web)
+    }
+
+    private func show(_ layer: MistakeAccessLayer, _ words: [(String, CGRect)], _ taps: @escaping (String, CGRect) -> Void = { _, _ in }) {
+        layer.show(words.map { (id: $0.0, rect: $0.1) }) { id, _ in MistakeKey(id: id, speech: { nil }, press: { taps(id, $0); return true }) }
+    }
+
+    private func key(_ ch: String, _ code: UInt16, repeat rep: Bool = false, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: rep, keyCode: code)!
+    }
+
+    /// Space, Return and VoiceOver press anchor at the word's frame now, after a reflow moved it.
+    func testPressUsesTheCurrentFrame() {
+        var last: CGRect?
+        let (l, _, _) = layer([("a", CGRect(x: 10, y: 10, width: 40, height: 20))]) { _, r in last = r }
+        let moved = CGRect(x: 100, y: 200, width: 50, height: 25)
+        show(l, [("a", moved)]) { _, r in last = r }
+        let k = l.words[0]
+        k.keyDown(with: key(" ", 49)); XCTAssertEqual(last, moved)
+        last = nil; k.keyDown(with: key("\r", 36)); XCTAssertEqual(last, moved)
+        last = nil; _ = k.accessibilityPerformPress(); XCTAssertEqual(last, moved)
+    }
+
+    /// A held key and a modified key do not open it.
+    func testRepeatsAndModifiersAreIgnored() {
+        var n = 0
+        let (l, _, _) = layer([("a", CGRect(x: 10, y: 10, width: 40, height: 20))]) { _, _ in n += 1 }
+        let k = l.words[0]
+        k.keyDown(with: key("\r", 36, repeat: true)); XCTAssertEqual(n, 0)
+        k.keyDown(with: key("\r", 36, .command)); XCTAssertEqual(n, 0)
+        k.keyDown(with: key(" ", 49, .shift)); XCTAssertEqual(n, 0)
+        k.keyDown(with: key("\r", 36)); XCTAssertEqual(n, 1)
+    }
+
+    /// Tab order is reading order: rows top to bottom, right to left within a row, whatever order words arrive in.
+    func testKeysAreInReadingOrder() {
+        func r(_ x: CGFloat, _ y: CGFloat) -> CGRect { CGRect(x: x, y: y, width: 40, height: 20) }
+        let arrival: [(String, CGRect)] = [("c", r(100, 52)), ("a2", r(300, 11)), ("d", r(300, 90)), ("a1", r(400, 10)), ("b", r(500, 50))]
+        let (l, _, _) = layer(arrival)
+        XCTAssertEqual(l.words.map(\.wordID), ["a1", "a2", "b", "c", "d"])
+        show(l, arrival + [("e", r(50, 12))])  // a later word joins the first row
+        XCTAssertEqual(l.words.map(\.wordID), ["a1", "a2", "e", "b", "c", "d"])
+    }
+
+    /// A key that has focus and goes away hands focus to another key, or back to the page.
+    func testFocusIsHandedOver() {
+        let (l, window, web) = layer([("a", CGRect(x: 400, y: 10, width: 40, height: 20)), ("b", CGRect(x: 100, y: 10, width: 40, height: 20))])
+        XCTAssertTrue(window.makeFirstResponder(l.words[0]))
+        show(l, [("b", CGRect(x: 100, y: 10, width: 40, height: 20))])
+        XCTAssertTrue(window.firstResponder === l.words.first, "next key")
+        show(l, [])
+        XCTAssertTrue(window.firstResponder === web, "back to the page")
     }
 
     /// Not tappable (no session, overlay open, page off screen): no elements at all, same as the mouse.

@@ -47,6 +47,7 @@ struct MushafPageView: NSViewRepresentable {
         context.coordinator.webView = webView
         context.coordinator.access = container.access
         container.coordinator = context.coordinator
+        container.access.fallbackFocus = webView
         container.access.onLayout = { [weak c = context.coordinator] in c?.refreshAccessibility() }
         Self.liveWebViews.add(context.coordinator)
         return container
@@ -628,7 +629,7 @@ struct MushafPageView: NSViewRepresentable {
             guard isLoaded, mistakeSpeech != nil else { layer.show([]); return }
             let token = generation
             web.callAsyncJavaScript("return __redRects()", arguments: [:], in: nil, in: .page) { [weak self, weak layer] result in
-                guard let self, let layer, token == self.generation, let speech = self.mistakeSpeech,
+                guard let self, let layer, token == self.generation, self.mistakeSpeech != nil,
                       case .success(let value) = result, let list = value as? [[String: Any]] else { return }
                 let words: [(id: String, rect: CGRect)] = list.compactMap { d in
                     guard let id = d["id"] as? String, let x = (d["x"] as? NSNumber)?.doubleValue, let y = (d["y"] as? NSNumber)?.doubleValue,
@@ -637,7 +638,8 @@ struct MushafPageView: NSViewRepresentable {
                     return layer.bounds.intersects(rect) ? (id, rect) : nil  // never one off screen
                 }
                 layer.show(words) { id, rect in
-                    MistakeKey(id: id, speech: { speech(id) }, press: { [weak self] in
+                    // Both read the current state when asked: the language, the rect after a reflow.
+                    MistakeKey(id: id, speech: { [weak self] in self?.mistakeSpeech?(id) }, press: { [weak self] rect in
                         guard let self, let web = self.webView else { return false }
                         return self.onMistakeTap(id, rect, web)
                     })
@@ -674,17 +676,30 @@ final class PageContainer: NSView {
 /// Transparent and click-through (never takes a mouse event); holds one `MistakeKey` per mistake word on screen.
 final class MistakeAccessLayer: NSView {
     var onLayout: (() -> Void)?
+    /// Where keyboard focus goes when the key that had it goes away and no other key is left.
+    weak var fallbackFocus: NSView?
     private var keys: [String: MistakeKey] = [:]
     override var isFlipped: Bool { true }  // the page's client coordinates
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
     override func layout() { super.layout(); onLayout?() }
 
+    /// In Tab order, which is reading order.
     var words: [MistakeKey] { subviews.compactMap { $0 as? MistakeKey } }
+
+    /// Reading order: rows top to bottom, within a row right to left (the page is always right to left).
+    static func readingOrder(_ a: [(id: String, rect: CGRect)]) -> [(id: String, rect: CGRect)] {
+        var rows: [[(id: String, rect: CGRect)]] = []
+        for w in a.sorted(by: { $0.rect.midY < $1.rect.midY }) {
+            if let first = rows.last?.first, w.rect.midY - first.rect.midY < first.rect.height / 2 { rows[rows.count - 1].append(w) } else { rows.append([w]) }
+        }
+        return rows.flatMap { $0.sorted { $0.rect.midX > $1.rect.midX } }
+    }
 
     /// Brings the keys to `words`: existing ones keep their view (and focus), only gone or new words change the set.
     func show(_ words: [(id: String, rect: CGRect)], make: ((String, CGRect) -> MistakeKey)? = nil) {
         var changed = false
+        let hadFocus = keys.values.contains { $0 === window?.firstResponder }
         for id in keys.keys where !words.contains(where: { $0.id == id }) {
             keys[id]?.removeFromSuperview(); keys[id] = nil; changed = true
         }
@@ -699,6 +714,11 @@ final class MistakeAccessLayer: NSView {
                 changed = true
             }
         }
+        let ordered = Self.readingOrder(words).compactMap { keys[$0.id] }
+        if ordered.map(ObjectIdentifier.init) != self.words.map(ObjectIdentifier.init) { subviews = ordered }
+        if hadFocus, !keys.values.contains(where: { $0 === window?.firstResponder }) {
+            window?.makeFirstResponder(ordered.first ?? fallbackFocus)  // focus is never dropped silently
+        }
         if changed { NSAccessibility.post(element: self, notification: .layoutChanged) }
     }
 }
@@ -707,8 +727,9 @@ final class MistakeAccessLayer: NSView {
 final class MistakeKey: NSView {
     let wordID: String
     private let speech: () -> (title: String, word: String)?
-    private let press: () -> Bool
-    init(id: String, speech: @escaping () -> (title: String, word: String)?, press: @escaping () -> Bool) {
+    /// Gets the key's current frame, so the popover anchors where the word is now.
+    private let press: (CGRect) -> Bool
+    init(id: String, speech: @escaping () -> (title: String, word: String)?, press: @escaping (CGRect) -> Bool) {
         wordID = id
         self.speech = speech
         self.press = press
@@ -722,12 +743,13 @@ final class MistakeKey: NSView {
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds.insetBy(dx: -2, dy: -2), xRadius: 4, yRadius: 4).fill() }
     override func keyDown(with event: NSEvent) {
-        if [" ", "\r"].contains(event.charactersIgnoringModifiers) { _ = press() } else { super.keyDown(with: event) }
+        let plain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+        if plain, !event.isARepeat, [" ", "\r"].contains(event.charactersIgnoringModifiers) { _ = press(frame) } else { super.keyDown(with: event) }
     }
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
     override func accessibilityLabel() -> String? { speech()?.title }
     override func accessibilityValue() -> Any? { speech()?.word }
-    override func accessibilityPerformPress() -> Bool { press() }
+    override func accessibilityPerformPress() -> Bool { press(frame) }
 }
