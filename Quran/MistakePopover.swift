@@ -46,11 +46,11 @@ struct MistakeCard: View {
     var heardText: LocalizedStringKey? { info.heard.isEmpty ? (info.reason == .skipped ? "Not recited" : "Unclear") : nil }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 4) {
             VStack(spacing: 6) {
                 Text(reasonTitle)
                     .textCase(.uppercase)
-                    .font(.caption2.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .tracking(0.6)
                     .foregroundStyle(Theme.bad)
                 Text(info.expected)
