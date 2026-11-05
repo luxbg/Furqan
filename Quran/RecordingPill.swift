@@ -4,14 +4,14 @@ extension DigitStyle {
     /// `base` with the digits the user chose. Only Arabic has a choice; the other languages keep theirs.
     func locale(from base: Locale) -> Locale {
         guard self == .arabicIndic, base.language.languageCode?.identifier == "ar" else { return base }
-        return Locale(identifier: "ar-u-nu-arab")
+        return Locale(identifier: "ar@numbers=arab")
     }
 }
 
-/// The ring of the score: a quarter-turn from the top, in the reading direction (so it sweeps the other way in Arabic).
+/// The ring of the score: from the top, in the reading direction. SwiftUI mirrors the shape in right-to-left, so it sweeps the other way in Arabic.
 struct ScoreRing: View {
     var percent: Int
-    @Environment(\.layoutDirection) private var direction
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -21,9 +21,8 @@ struct ScoreRing: View {
                 .trim(from: 0, to: CGFloat(min(100, max(0, percent))) / 100)
                 .stroke(Theme.good, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: percent)
-            Text((Double(percent) / 100).formatted(.percent.precision(.fractionLength(0))))
+            Text((Double(percent) / 100).formatted(.percent.precision(.fractionLength(0)).locale(locale)))
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.text)
                 .minimumScaleFactor(0.8)
