@@ -142,6 +142,9 @@ final class PageViewModeShotTests: XCTestCase {
         window.__fadeManual = true; setWordStates(\(json));
         var t = performance.now(); for (var k = 0; k < 40; k++) __revealSeek(120 + k); (performance.now() - t) / 40
         """) as? Double
+        // At rest nothing keeps a filter: any filter rasterises the glyphs and softens them.
+        let left = try await web.evaluateJavaScript("__revealSeek(2000); document.querySelectorAll('.source [style*=\"filter\"]').length") as? Int
+        XCTAssertEqual(left, 0)
         print("busiest page \(page): \(db.flatIndicesByPage[page]!.count) words, \(ms ?? -1) ms per animation step")
         XCTAssertLessThan(try XCTUnwrap(ms), 12, "one step of the animation stays well inside a frame")
     }

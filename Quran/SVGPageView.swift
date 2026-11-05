@@ -349,7 +349,7 @@ struct MushafPageView: NSViewRepresentable {
             if (!el) return;
             el.style.opacity = (state === 1 || state === 3) ? '0' : '';
             el.style.fill = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: __AHEAD }[state] || '';
-            el.style.filter = state === 5 ? 'url(#rv-glow)' : '';
+            el.style.filter = '';  // none at rest: any filter rasterises the glyphs and softens them
             var old = document.getElementById(id + '-underline');
             if (old) old.remove();
             if (state !== 3) return;
@@ -368,13 +368,12 @@ struct MushafPageView: NSViewRepresentable {
         // going back fades them all at once. Driven from JS: a CSS transition cannot do this, because the rendered <use>
         // copies are rebuilt on every style change. Reduce Motion: instant, and read live.
         var __REVEAL = { stagger: \(RevealTiming.stagger), duration: \(RevealTiming.duration), maxStep: \(RevealTiming.maxStep), blur: \(RevealTiming.blur), settle: \(RevealTiming.settle), out: \(RevealTiming.outDuration) };
-        // WebKit takes a CSS filter on an SVG element only as url(#...): a few blur strengths, and the gold glow.
+        // WebKit takes a CSS filter on an SVG element only as url(#...): a few blur strengths, used only during the entrance.
         (function() {
             var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.setAttribute('width', 0); svg.setAttribute('height', 0); svg.style.position = 'absolute';
             var f = '';
             for (var k = 1; k <= 8; k++) f += '<filter id="rv-b' + k + '" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="' + (__REVEAL.blur * k / 8) + '"/></filter>';
-            f += '<filter id="rv-glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="0.5" result="b"/><feFlood flood-color="#FFC94A" flood-opacity=".8"/><feComposite in2="b" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
             svg.innerHTML = '<defs>' + f + '</defs>';
             document.body.appendChild(svg);
         })();
