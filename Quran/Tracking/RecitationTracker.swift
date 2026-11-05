@@ -31,7 +31,8 @@ nonisolated struct TrackerConfig: Equatable {
     var holdLastRed = false
     var whitelist: [LetterConfusion] = []
 
-    /// Tuned on the E2E fixtures (TrackerE2ETests). Words the model invents on noise score <= 0.24; real ones reach 0.35 in live recordings (a cut at 0.35 dropped one, and the next word then read as a skip).
+    /// Tuned on the E2E fixtures (TrackerE2ETests). Bounds pinned in `testLiveConfidenceCutBounds`: the cut must sit below the
+    /// lowest real word seen live (0.349, ep2; ep3 min 0.40 on the user's recordings) and above any noise word (none on ep3).
     /// A tail word's next update comes a 300 ms block later, so a shorter tolerance judges words still being decoded.
     static let live: TrackerConfig = {
         var config = TrackerConfig()
@@ -381,7 +382,7 @@ nonisolated struct RecitationTracker {
 
     private func ignoreReason(_ item: Item) -> String {
         if item.ordinal < lockOrdinal { return "before first recited word" }
-        if item.word.confidence < config.minWordConfidence { return "confidence below \(config.minWordConfidence)" }
+        if item.word.confidence < config.minWordConfidence { return "confidence below \(String(format: "%.2f", config.minWordConfidence))" }
         return "no letters"
     }
 

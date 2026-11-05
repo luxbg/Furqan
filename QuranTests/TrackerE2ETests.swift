@@ -103,7 +103,7 @@ final class TrackerE2ETests: XCTestCase {
             return final + tentative
         }
         var noise: [String: [Float]] = ["zero": [Float](repeating: 0, count: 12 * 16_000)]
-        for db: Float in [-70, -50, -35] {
+        for db: Float in [-70, -50, -35, -20, -10] {
             let rms = pow(10, db / 20)
             noise["\(db) dB"] = (0..<12 * 16_000).map { _ in Float.random(in: -1...1) * rms * 1.73 }
         }
