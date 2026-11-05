@@ -333,6 +333,8 @@ struct MushafPageView: NSViewRepresentable {
         // Word masking during recitation. Edits to the hidden source copy reach the rendered <use> copy. Underlines and the
         // blank line are rects in the word's line group, so they survive the word being masked and move with the line.
         var __wordStates = {}, __lineBottoms = {};
+        // The dimmed colour of words ahead (eye on) and of the blank line (eye off): one value, so they always match.
+        var __AHEAD = '#8A857B';
         var __still = matchMedia('(prefers-reduced-motion: reduce)').matches;
         // One level per line, whatever each glyph's own depth. Measured before the line holds any rect.
         function __lineBottom(line) {
@@ -347,7 +349,7 @@ struct MushafPageView: NSViewRepresentable {
             if (!el) return;
             el.style.transition = __still ? '' : 'opacity .3s, fill .3s, filter .3s';
             el.style.opacity = (state === 1 || state === 3) ? '0' : '';
-            el.style.fill = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: '#8A857B' }[state] || '';
+            el.style.fill = { 2: '#E5534B', 4: '#6FB3F2', 5: '#FFC94A', 6: __AHEAD }[state] || '';
             el.style.filter = state === 5 ? 'drop-shadow(0 0 3px rgba(255,201,74,.8))' : '';
             var old = document.getElementById(id + '-underline');
             if (old) old.remove();
@@ -363,7 +365,7 @@ struct MushafPageView: NSViewRepresentable {
             r.setAttribute('fill', '#E5534B');
             line.appendChild(r);
         }
-        // Hidden words show as a blank line along each text row, across the gaps between them, in the text's own ink. It
+        // Hidden words show as a blank line along each text row, across the gaps between them, in the colour of dimmed ahead words. It
         // breaks at every ayah-end marker and carries on after it. Apart from the red mistake underline by weight (0.7
         // against 1.2) and extent (a row, against one word), and always drawn behind it.
         function __drawBlanks(states) {
@@ -389,7 +391,6 @@ struct MushafPageView: NSViewRepresentable {
                     x = Math.max(x, c[1]);
                 });
                 if (row.x1 > x) pieces.push([x, row.x1]);
-                var ink = getComputedStyle(row.el).fill;
                 pieces.forEach(function(p) {
                     var r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
                     r.setAttribute('class', 'blank-line');
@@ -397,7 +398,7 @@ struct MushafPageView: NSViewRepresentable {
                     r.setAttribute('y', __lineBottom(line));
                     r.setAttribute('width', p[1] - p[0]);
                     r.setAttribute('height', 0.7);
-                    r.setAttribute('fill', ink);
+                    r.setAttribute('fill', __AHEAD);
                     line.insertBefore(r, line.firstChild);
                 });
             });
