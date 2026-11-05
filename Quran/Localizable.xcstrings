@@ -720,6 +720,74 @@
           }
         }
       }
+    },
+    "Whole page shown. Tap the eye again to hide what is ahead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole page shown. Tap the eye again to hide what is ahead"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصفحة كاملة ظاهرة. اضغط العين لإخفاء ما أمامك"
+          }
+        }
+      }
+    },
+    "Tap the eye to show the whole page": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the eye to show the whole page"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط العين لإظهار الصفحة كاملة"
+          }
+        }
+      }
+    },
+    "Whole page shown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole page shown"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصفحة كاملة ظاهرة"
+          }
+        }
+      }
+    },
+    "Page hidden ahead": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page hidden ahead"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما أمامك مخفي"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
