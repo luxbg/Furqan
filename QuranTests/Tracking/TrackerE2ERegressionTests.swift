@@ -3,6 +3,22 @@ import XCTest
 
 /// Bugs real audio found (TrackerE2ETests), pinned without the model.
 final class TrackerE2ERegressionTests: TrackerTestCase {
+    /// Live recording (7:43): the model gave «لِهَذَا» confidence 0.349, under the 0.35 cut. Dropped before the tracker,
+    /// the next word read as a skip: red on «لِهَذَا», and the cursor stayed there for the rest of the recitation.
+    func testBarelyUnderConfidenceWordIsNotASkip() {
+        let start = Q.flat(7, 43)
+        let weak = (start..<Q.flat(7, 44)).first { Q.text($0) == "لِهَٰذَا" }!
+        let count = weak - start + 4
+        var tracker = RecitationTracker(reference: Q.reference, config: .live)
+        for i in 0..<count {
+            tracker.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [r(start + i, 1 + i, p: start + i == weak ? 0.349 : 0.9)], tentative: []))
+        }
+        tracker.end()
+        let s = tracker.snapshot
+        XCTAssertEqual(s.committed.revealed, Set(start..<(start + count)))
+        XCTAssertEqual(s.committed.mistakeWords, [])
+    }
+
     /// Dagger alef: the model leaves it out, and may spell it out.
     func testDaggerAlefIsOptional() {
         let ref = "إِلَٰهَكُمْ"
