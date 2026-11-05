@@ -696,6 +696,40 @@ final class MistakeAccessLayer: NSView {
         return rows.flatMap { $0.sorted { $0.rect.midX > $1.rect.midX } }
     }
 
+    private weak var linkedAfter: NSView?
+
+    /// The first key-view candidate after this layer in view-hierarchy order (what AppKit's default loop would reach next).
+    private func nextFocusableInHierarchy() -> NSView? {
+        func first(in v: NSView) -> NSView? {
+            if v.isHidden || v is MistakeKey { return nil }
+            if v.canBecomeKeyView { return v }
+            return v.subviews.lazy.compactMap(first).first
+        }
+        var node: NSView = self
+        while let parent = node.superview {
+            if let i = parent.subviews.firstIndex(of: node), let found = parent.subviews[(i + 1)...].lazy.compactMap(first).first { return found }
+            node = parent
+        }
+        return nil
+    }
+
+    /// Tab follows the window's key-view loop, not subview order: chain the keys in reading order and splice the chain
+    /// between the page (which Tab enters it from) and the view that followed the page, both ways.
+    private func linkKeyLoop(_ ordered: [MistakeKey]) {
+        guard let page = fallbackFocus else { return }
+        var after = linkedAfter
+        if after == nil {
+            after = nextFocusableInHierarchy()
+        }
+        guard let first = ordered.first else {
+            if linkedAfter != nil { page.nextKeyView = linkedAfter; linkedAfter = nil }
+            return
+        }
+        linkedAfter = after
+        page.nextKeyView = first
+        for (i, key) in ordered.enumerated() { key.nextKeyView = i + 1 < ordered.count ? ordered[i + 1] : after }
+    }
+
     /// Brings the keys to `words`: existing ones keep their view (and focus), only gone or new words change the set.
     func show(_ words: [(id: String, rect: CGRect)], make: ((String, CGRect) -> MistakeKey)? = nil) {
         var changed = false
@@ -717,9 +751,7 @@ final class MistakeAccessLayer: NSView {
         }
         let ordered = Self.readingOrder(words).compactMap { keys[$0.id] }
         if ordered.map(ObjectIdentifier.init) != self.words.map(ObjectIdentifier.init) { subviews = ordered }
-        // Tab follows the key-view loop, not subview order: chain the keys explicitly in reading order. The last one
-        // keeps the default, so Tab goes on to the rest of the window.
-        for (i, key) in ordered.enumerated() { key.nextKeyView = i + 1 < ordered.count ? ordered[i + 1] : nil }
+        linkKeyLoop(ordered)
         if let focused, !ordered.contains(where: { $0 === window?.firstResponder }) {
             // Focus goes to the nearest key that is left in reading order: the next one, else the previous one, else the page.
             let alive = { (k: MistakeKey) in ordered.contains { $0 === k } }

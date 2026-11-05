@@ -379,6 +379,34 @@ final class MistakeTapHitTests: XCTestCase {
         XCTAssertEqual(back, ids.reversed())
     }
 
+    private final class Stop: NSView {
+        override var acceptsFirstResponder: Bool { true }
+        override var canBecomeKeyView: Bool { true }
+    }
+
+    /// Tab leaves the red words forwards into the next view and Shift-Tab backwards into the previous one, and Tab from the
+    /// page enters them: no focus trap.
+    func testTabEntersAndLeavesTheChain() {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let bounds = window.contentView!.bounds
+        let before = Stop(frame: CGRect(x: 0, y: 0, width: 50, height: 20)), page = Stop(frame: bounds)
+        let l = MistakeAccessLayer(frame: bounds), after = Stop(frame: CGRect(x: 0, y: 580, width: 50, height: 20))
+        l.fallbackFocus = page
+        for v in [before, page, l, after] { window.contentView!.addSubview(v) }
+        show(l, [("a", CGRect(x: 400, y: 10, width: 40, height: 20)), ("b", CGRect(x: 100, y: 10, width: 40, height: 20))])
+        let (a, b) = (l.words[0], l.words[1])
+        func tab(from v: NSView, _ forward: Bool = true) -> NSResponder? {
+            XCTAssertTrue(window.makeFirstResponder(v))
+            forward ? window.selectNextKeyView(nil) : window.selectPreviousKeyView(nil)
+            return window.firstResponder
+        }
+        XCTAssertTrue(tab(from: page) === a, "Tab from the page enters the red words")
+        XCTAssertTrue(tab(from: b) === after, "Tab from the last red word reaches the next view")
+        XCTAssertTrue(tab(from: a, false) === page, "Shift-Tab from the first red word reaches the previous view")
+        XCTAssertTrue(tab(from: after, false) === b, "Shift-Tab from the next view comes back to the last red word")
+        XCTAssertTrue(tab(from: a) === b)
+    }
+
     /// A key that has focus and goes away hands focus to another key, or back to the page.
     func testFocusIsHandedOver() {
         let (l, window, web) = layer([("a", CGRect(x: 400, y: 10, width: 40, height: 20)), ("b", CGRect(x: 100, y: 10, width: 40, height: 20))])
@@ -397,8 +425,9 @@ final class MistakeTapHitTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(l.words[1]))  // b
         show(l, all.filter { $0.0 != "b" })
         XCTAssertEqual((window.firstResponder as? MistakeKey)?.wordID, "c", "next in reading order, not the first key")
-        show(l, all.filter { $0.0 == "a" || $0.0 == "c" }.filter { $0.0 != "d" })  // d was never focused; focus is on c
-        show(l, [all[0]])  // c goes: the only one left is a, the previous one
+        show(l, [all[0], all[2], all[3]])  // c has focus; a, c, d stay
+        XCTAssertEqual((window.firstResponder as? MistakeKey)?.wordID, "c", "focus stays while its key stays")
+        show(l, [all[0]])  // c goes with d: the only one left is a, the previous one
         XCTAssertEqual((window.firstResponder as? MistakeKey)?.wordID, "a")
     }
 
