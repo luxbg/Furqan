@@ -5,6 +5,14 @@ import SwiftUI
 /// written, and what the recognizer heard. Read only: it never changes the score or the tracker.
 enum MistakePopover {
     private static var current: NSPopover?
+    /// Clears `current` whichever way the popover closes (click outside, Esc, `close()`), so none is held stale.
+    private final class Delegate: NSObject, NSPopoverDelegate {
+        func popoverDidClose(_ notification: Notification) {
+            if current === notification.object as? NSPopover { current = nil }
+        }
+    }
+    private static let delegate = Delegate()
+    static var isShown: Bool { current != nil }
 
     /// KFGQPC Hafs Uthmanic script, bundled in Resources; registered for this process on first use.
     static let uthmaniFontName: String = {
@@ -14,17 +22,20 @@ enum MistakePopover {
         return "KFGQPC HAFS Uthmanic Script"
     }()
 
-    static func show(_ info: MistakeInfo, relativeTo rect: CGRect, of view: NSView) {
+    @discardableResult
+    static func show(_ info: MistakeInfo, relativeTo rect: CGRect, of view: NSView) -> NSPopover {
         close()
         let popover = NSPopover()
         popover.behavior = .transient
         popover.appearance = NSAppearance(named: .darkAqua)  // the app is dark whatever the system is
-        popover.contentViewController = NSHostingController(rootView: MistakeCard(info: info, close: { popover.close() }).appLanguage())
+        popover.delegate = delegate
+        popover.contentViewController = NSHostingController(rootView: MistakeCard(info: info, close: { [weak popover] in popover?.close() }).appLanguage())
         current = popover
         popover.show(relativeTo: rect, of: view, preferredEdge: .maxY)
+        return popover
     }
 
-    /// Page turn, resize, end of session: the anchor word is no longer where it was.
+    /// Page turn, resize, overlay, eye, language, end of session: the anchor word is no longer where it was.
     static func close() {
         current?.close()
         current = nil
@@ -35,20 +46,12 @@ struct MistakeCard: View {
     let info: MistakeInfo
     var close: () -> Void = {}
 
-    var reasonTitle: LocalizedStringKey {
-        switch info.reason {
-        case .wrongWord: "Wrong word"
-        case .skipped: "Skipped"
-        case .vowelMarks: "Vowel marks"
-        }
-    }
-
     var heardText: LocalizedStringKey? { info.heard.isEmpty ? (info.reason == .skipped ? "Not recited" : "Unclear") : nil }
 
     var body: some View {
         VStack(spacing: 4) {
             VStack(spacing: 6) {
-                Text(reasonTitle)
+                Text(info.reason.title)
                     .textCase(.uppercase)
                     .font(.caption.weight(.semibold))
                     .tracking(0.6)

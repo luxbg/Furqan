@@ -40,6 +40,7 @@ struct ContentView: View {
     @State private var previousFirstResponder: NSResponder?
     @FocusState private var overlayFocused: Bool
     @State private var barHeight: CGFloat = 0
+    @AppStorage(AppLanguage.key) private var language = AppLanguage.systemRawValue
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
     /// speculatively warm, in whichever direction the user just paged -
@@ -231,11 +232,13 @@ struct ContentView: View {
             #endif
         }
         .onDisappear {
+            MistakePopover.close()
             eventMonitors.forEach(NSEvent.removeMonitor)
             eventMonitors = []
         }
         .background(WindowReader { hostWindow = $0 })
         .onChange(of: overlayRouter.isOpen) { _, open in
+            MistakePopover.close()
             // Keyboard focus moves into the overlay on open and returns to where it was on close.
             if open {
                 previousFirstResponder = hostWindow?.firstResponder  // saved before focus moves, same step
@@ -255,6 +258,9 @@ struct ContentView: View {
             MistakePopover.close()
             UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
         }
+        .onChange(of: recitationBar.isRecording) { MistakePopover.close() }
+        .onChange(of: recitationBar.showsWholePage) { MistakePopover.close() }
+        .onChange(of: language) { MistakePopover.close() }
         .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
             followCursor(cursor)
         }
@@ -264,10 +270,33 @@ struct ContentView: View {
         withAnimation(.easeOut(duration: 0.2)) { recitationBar.toggle() }
     }
 
-    private func showMistake(id: String, page: Int, rect: CGRect, in view: NSView) {
+    private static let database = RecitationResources.load().0
+
+    /// True when a popover opened; a click on anything else falls through to the bar toggle.
+    private func showMistake(id: String, page: Int, rect: CGRect, in view: NSView) -> Bool {
         guard let snapshot = recitationBar.tracking,
-              let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: RecitationResources.load().0) else { return }
+              let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
         MistakePopover.show(info, relativeTo: rect, of: view)
+        return true
+    }
+
+    /// Red words are not separate elements in the page's web view, so VoiceOver and keyboard users get one button per
+    /// mistake on the page (reason, then the word), which opens the same popover.
+    @ViewBuilder
+    private func mistakeButtons(page: Int, url: URL) -> some View {
+        if recitationBar.isRecording, let snapshot = recitationBar.tracking {
+            VStack(spacing: 0) {
+                ForEach((Self.database.flatIndicesByPage[page] ?? []).filter { MistakeInfo.isRed($0, snapshot) }, id: \.self) { flat in
+                    if let id = Self.database.slot(atFlatIndex: flat).svgElementIds.first,
+                       let info = MistakeInfo(flat: flat, snapshot: snapshot, database: Self.database) {
+                        Button { MushafPageView.openMistake(id: id, svgURL: url) } label: { Color.clear.frame(width: 1, height: 1) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(info.reason.title))
+                            .accessibilityValue(Text(info.expected))
+                    }
+                }
+            }
+        }
     }
 
     /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
@@ -376,6 +405,7 @@ struct ContentView: View {
                 onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topLeading) { mistakeButtons(page: page, url: url) }
         } else {
             pageBackground
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

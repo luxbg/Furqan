@@ -21,8 +21,8 @@ struct MushafPageView: NSViewRepresentable {
     var wordStates: [String: Int]?
     /// What VoiceOver calls the page, e.g. "Quran page 415".
     var accessibilityLabel = ""
-    /// A red word was tapped: its glyph id and its rect in this web view's coordinates.
-    var onMistakeTap: (String, CGRect, NSView) -> Void = { _, _, _ in }
+    /// A red word was tapped: its glyph id and its rect in this web view's coordinates. Returns whether it was handled (a popover opened).
+    var onMistakeTap: (String, CGRect, NSView) -> Bool = { _, _, _ in false }
 
     enum TextAlign: String {
         case center = "xMidYMid", leading = "xMinYMid", trailing = "xMaxYMid"
@@ -480,10 +480,24 @@ struct MushafPageView: NSViewRepresentable {
             });
             __step();
         }
-        // Hit test for a click on a red word (called from native: the SwiftUI layer above the web views takes the click
+        // Hit test for a click on a red or underlined word, i.e. a mistake whether the eye is on or off (called from native: the SwiftUI layer above the web views takes the click
         // itself). The words live in the hidden .source copy and are drawn through <use>, so it works by geometry:
-        // client point -> the crop's viewBox space -> each red word's own space, against its bbox. Returns the id
+        // client point -> the crop's viewBox space -> each such word's own space, against its bbox. Returns the id
         // and client rect of the red word nearest the point, or null.
+        function __clientRect(id, cropToClient, wordToInner, b) {
+            var toClient = cropToClient.multiply(wordToInner), xs = [], ys = [];
+            [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].forEach(function(c) {
+                var q = new DOMPoint(c[0], c[1]).matrixTransform(toClient);
+                xs.push(q.x); ys.push(q.y);
+            });
+            var x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys);
+            return { x: x0, y: y0, w: Math.max.apply(null, xs) - x0, h: Math.max.apply(null, ys) - y0 };
+        }
+        function __rectOfWord(id) {
+            var crop = document.getElementById('crop-content'), inner = document.getElementById('md-page-inner'), el = document.getElementById(id);
+            if (!crop || !inner || !el || !crop.getScreenCTM() || !el.getCTM()) return null;
+            return __clientRect(id, crop.getScreenCTM(), inner.getCTM().inverse().multiply(el.getCTM()), el.getBBox());
+        }
         function __hitMistake(cx, cy) {
             var crop = document.getElementById('crop-content');
             var inner = document.getElementById('md-page-inner');
@@ -493,7 +507,7 @@ struct MushafPageView: NSViewRepresentable {
             var innerToRoot = inner.getCTM();
             var best = null;
             for (var id in __wordStates) {
-                if (__wordStates[id] !== 2) continue;
+                if (__wordStates[id] !== \(WordRenderState.red.rawValue) && __wordStates[id] !== \(WordRenderState.underlined.rawValue)) continue;
                 var el = document.getElementById(id);
                 if (!el || !el.getCTM()) continue;
                 var wordToInner = innerToRoot.inverse().multiply(el.getCTM());
@@ -503,13 +517,8 @@ struct MushafPageView: NSViewRepresentable {
                 if (local.x < b.x - pad || local.x > b.x + b.width + pad || local.y < b.y - pad || local.y > b.y + b.height + pad) continue;
                 var d = Math.hypot(local.x - (b.x + b.width / 2), local.y - (b.y + b.height / 2));
                 if (best && best.d <= d) continue;
-                var toClient = cropToClient.multiply(wordToInner), xs = [], ys = [];
-                [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].forEach(function(c) {
-                    var q = new DOMPoint(c[0], c[1]).matrixTransform(toClient);
-                    xs.push(q.x); ys.push(q.y);
-                });
-                var x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys);
-                best = { id: id, d: d, x: x0, y: y0, w: Math.max.apply(null, xs) - x0, h: Math.max.apply(null, ys) - y0 };
+                var r = __clientRect(id, cropToClient, wordToInner, b);
+                best = { id: id, d: d, x: r.x, y: r.y, w: r.w, h: r.h };
             }
             return best;
         }
@@ -532,16 +541,27 @@ struct MushafPageView: NSViewRepresentable {
         }
         func next(_ rest: ArraySlice<(Coordinator, WKWebView, CGPoint)>) {
             guard let (coordinator, view, p) = rest.first else { return completion(false) }
-            view.evaluateJavaScript("__hitMistake(\(p.x), \(p.y))") { result, _ in
-                guard let hit = result as? [String: Any], let id = hit["id"] as? String,
+            view.callAsyncJavaScript("return __hitMistake(x, y)", arguments: ["x": p.x, "y": p.y], in: nil, in: .page) { result in
+                guard case .success(let value) = result, let hit = value as? [String: Any], let id = hit["id"] as? String,
                       let x = (hit["x"] as? NSNumber)?.doubleValue, let y = (hit["y"] as? NSNumber)?.doubleValue,
-                      let w = (hit["w"] as? NSNumber)?.doubleValue, let h = (hit["h"] as? NSNumber)?.doubleValue
+                      let w = (hit["w"] as? NSNumber)?.doubleValue, let h = (hit["h"] as? NSNumber)?.doubleValue,
+                      coordinator.onMistakeTap(id, CGRect(x: x, y: y, width: w, height: h), view)
                 else { return next(rest.dropFirst()) }
-                coordinator.onMistakeTap(id, CGRect(x: x, y: y, width: w, height: h), view)
                 completion(true)
             }
         }
         next(candidates[...])
+    }
+
+    /// Opens a word's popover without a click (VoiceOver, keyboard): looks the word up on the page showing `svgURL`.
+    static func openMistake(id: String, svgURL: URL) {
+        guard let c = liveWebViews.allObjects.first(where: { $0.loadedURL == svgURL && $0.webView?.window != nil }), let view = c.webView else { return }
+        view.callAsyncJavaScript("return __rectOfWord(id)", arguments: ["id": id], in: nil, in: .page) { result in
+            guard case .success(let value) = result, let r = value as? [String: Any],
+                  let x = (r["x"] as? NSNumber)?.doubleValue, let y = (r["y"] as? NSNumber)?.doubleValue,
+                  let w = (r["w"] as? NSNumber)?.doubleValue, let h = (r["h"] as? NSNumber)?.doubleValue else { return }
+            _ = c.onMistakeTap(id, CGRect(x: x, y: y, width: w, height: h), view)
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -563,7 +583,7 @@ struct MushafPageView: NSViewRepresentable {
     /// gap during which the page sat fully hidden.
     final class Coordinator: NSObject, WKNavigationDelegate {
         weak var webView: WKWebView?
-        var onMistakeTap: (String, CGRect, NSView) -> Void = { _, _, _ in }
+        var onMistakeTap: (String, CGRect, NSView) -> Bool = { _, _, _ in false }
         var loadedURL: URL?
         var loadedAlign: TextAlign?
         var isLoaded = false

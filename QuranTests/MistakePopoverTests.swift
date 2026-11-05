@@ -12,6 +12,8 @@ struct MistakePopoverTests {
     private func snapshot(flat: Int, heard: String?) -> TrackerSnapshot {
         var s = TrackerSnapshot()
         s.phase = .tracking
+        s.bound = 0
+        s.statuses = [flat: .mistakeCommitted]
         s.committed.mistakeWords = [flat]
         if let heard { s.committed.attempts = [Attempt(flat: flat, heard: heard, start: 0, end: 1)] }
         return s
@@ -28,6 +30,55 @@ struct MistakePopoverTests {
         let skipped = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: nil), database: db))
         #expect(skipped.reason == .skipped && skipped.heard.isEmpty)
         #expect(MistakeInfo(flat: flat, snapshot: TrackerSnapshot(), database: db) == nil, "not a mistake: no popover")
+    }
+
+    /// An attempt with no readable text is a wrong word heard as "Unclear", not a skipped one.
+    @Test func unclearWhenAttemptedButNothingHeard() throws {
+        let flat = Q.flat(1, 2, 1)
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: ""), database: db))
+        #expect(info.reason == .wrongWord && info.heard.isEmpty)
+        let card = MistakeCard(info: info)
+        #expect(card.heardText != nil)
+        let skipped = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: nil), database: db))
+        #expect(skipped.reason == .skipped)
+    }
+
+    /// Any word drawn red or underlined opens a popover, whatever the eye: committed, live (no committed attempt yet),
+    /// or recited-after-mistake. Words that are fine, hidden or gold do not.
+    @Test func redRuleCoversCommittedLiveAndRecited() throws {
+        let flat = Q.flat(1, 2, 1)
+        func make(_ status: WordStatus, live: Bool = false, committed: Bool = false) -> MistakeInfo? {
+            var s = TrackerSnapshot()
+            s.phase = .tracking
+            s.bound = 0
+            s.statuses = [flat: status]
+            if live { s.liveAttempts = [Attempt(flat: flat, heard: "كتاب", start: 0, end: 1)] }
+            if committed { s.committed.mistakeWords = [flat]; s.committed.attempts = [Attempt(flat: flat, heard: "كتاب", start: 0, end: 1)] }
+            return MistakeInfo(flat: flat, snapshot: s, database: db)
+        }
+        #expect(make(.mistakeLive, live: true)?.heard == "كتاب")
+        #expect(make(.mistakeCommitted, committed: true)?.heard == "كتاب")
+        #expect(make(.correctAfterMistake, committed: true)?.reason == .wrongWord)
+        #expect(make(.correct) == nil && make(.hidden) == nil && make(.pending) == nil && make(.shown) == nil)
+    }
+
+    /// One popover at a time, closed by `close()`, nothing held afterwards, and no retain cycle.
+    @Test func lifecycle() throws {
+        let flat = Q.flat(1, 2, 1)
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "كتاب"), database: db))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        let anchor = NSView(frame: window.contentView!.bounds)
+        window.contentView!.addSubview(anchor)
+        weak var first: NSPopover?
+        autoreleasepool {
+            first = MistakePopover.show(info, relativeTo: CGRect(x: 10, y: 10, width: 40, height: 20), of: anchor)
+            #expect(MistakePopover.isShown)
+            _ = MistakePopover.show(info, relativeTo: CGRect(x: 10, y: 10, width: 40, height: 20), of: anchor)
+            #expect(first?.isShown != true, "showing a new one closes the old one")
+            MistakePopover.close()
+        }
+        #expect(!MistakePopover.isShown)
+        #expect(first == nil, "popover leaked")
     }
 
     /// A glyph id on its page finds the red word; the same id on a page where no such word is red finds nothing.
@@ -100,7 +151,7 @@ final class MistakeTapHitTests: XCTestCase {
         }
     }
 
-    /// Only red words answer: the same spot is dead once the word is gold, masked or underlined.
+    /// Red and underlined words answer (a mistake with the eye on or off); gold, masked, hinted and plain words do not.
     func testOnlyRedWordsAreHit() async throws {
         let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
         let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
@@ -110,7 +161,10 @@ final class MistakeTapHitTests: XCTestCase {
         }
         let red = try await hitsAnywhere()
         XCTAssertTrue(red)
-        for state in [WordRenderState.current, .masked, .underlined] {
+        _ = try await web.evaluateJavaScript("setWordStates({'\(id)': \(WordRenderState.underlined.rawValue)})")
+        let underlined = try await hitsAnywhere()
+        XCTAssertTrue(underlined, "an underlined mistake (eye off) is tappable")
+        for state in [WordRenderState.current, .masked, .hinted, .ahead] {
             _ = try await web.evaluateJavaScript("setWordStates({'\(id)': \(state.rawValue)})")
             let hit = try await hitsAnywhere()
             XCTAssertFalse(hit, "\(state) must not be tappable")
