@@ -340,13 +340,14 @@ struct ContentView: View {
             if singlePage {
                 pageView(for: right)
             } else {
-                HStack(spacing: min(106, max(24, containerWidth * 0.07))) {
+                HStack(spacing: PageFit.spreadSpacing(width: containerWidth)) {
                     pageView(for: right + 1)
                     pageView(for: right)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, PageFit.bottomInset)
     }
 
     @ViewBuilder

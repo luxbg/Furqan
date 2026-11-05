@@ -96,14 +96,14 @@ struct MushafPageView: NSViewRepresentable {
         <style>
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
         .source { position: absolute; visibility: hidden; width: 0; height: 0; }
-        .page { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; gap: 2px; }
-        .header-row { flex: 0 0 30px; display: flex; align-items: center; justify-content: center; gap: min(360px, 30%); padding: 6px 10px 0; box-sizing: border-box; }
-        .header-row svg { width: min(160px, 40%); height: 30px; }
+        .page { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; gap: 0; }
+        .header-row { flex: 0 0 20px; display: flex; align-items: center; justify-content: center; gap: min(360px, 30%); padding: 2px 10px 0; box-sizing: border-box; }
+        .header-row svg { width: min(160px, 40%); height: 20px; }
         .content-row { flex: 1 1 auto; min-height: 0; position: relative; }
         #crop-content { display: block; width: 100%; height: 100%; }
         #crop-hizbMarker { position: absolute; width: 70px; height: 70px; }
-        .footer-row { flex: 0 0 14px; display: flex; align-items: center; justify-content: center; padding-bottom: 6px; box-sizing: border-box; }
-        .footer-row svg { width: 22px; height: 14px; }
+        .footer-row { flex: 0 0 12px; display: flex; align-items: center; justify-content: center; padding-bottom: 2px; box-sizing: border-box; }
+        .footer-row svg { width: 22px; height: 12px; }
         .crop { fill: #FFFFFF; visibility: hidden; }
         .opener-text { font: 17px 'Geeza Pro', 'Al Nile', serif; color: #C7C2B8; white-space: nowrap; }
         .header-row:has(.opener-text) { justify-content: space-between; }
