@@ -40,15 +40,25 @@ struct MistakePopoverTests {
         #expect(MistakeCard(info: info).heardText != nil)
     }
 
-    /// Words recited after the wrong one log attempts on it too: the earliest is what was heard for the word. On a tie the live one.
+    /// Words recited after the wrong one log attempts on it too: the first is what was heard for the word.
     @Test func firstAttemptWinsAndOnlyThisWord() throws {
         let flat = Q.flat(1, 2, 1)
-        var s = snapshot(flat: flat, heard: "كتاب")  // committed, start 0
-        s.committed.attempts += [Attempt(flat: flat, heard: "بيت", start: 9, end: 10)]
+        var s = snapshot(flat: flat, heard: "كتاب")
+        s.committed.attempts.append(Attempt(flat: flat, heard: "بيت", start: 9, end: 10))  // wrong A, then wrong B
         s.liveAttempts = [Attempt(flat: flat + 1, heard: "نور", start: 1, end: 2)]
         #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "كتاب")
+        s.statuses = [flat: .correctAfterMistake]  // retried correctly: still the wrong one
+        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "كتاب")
         s.liveAttempts = [Attempt(flat: flat, heard: "الحِمد", start: 0, end: 1), Attempt(flat: flat, heard: "بيت", start: 9, end: 10)]
-        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "الحِمد", "tie: live")
+        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "الحِمد", "live first")
+    }
+
+    /// The first attempt on a word is the next word: this one was skipped.
+    @Test func hearingTheNextWordMeansSkipped() throws {
+        let flat = Q.flat(1, 2, 1)
+        let next = db.flatWords[flat + 1].rawWord
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: next), database: db))
+        #expect(info.reason == .skipped && info.heard.isEmpty)
     }
 
     /// VoiceOver reads plain strings: they follow the app language.

@@ -166,14 +166,33 @@ final class TrackerTests: TrackerTestCase {
         let (t, c) = atKhalaqa()
         let b = t.block
         let wrong = word(junk, b)
-        let later = (1...3).map { r(c + $0, b + $0) }
-        t.apply(.asr(tentative: [wrong] + later))
-        t.apply(.asr(final: [wrong] + later))
+        t.apply(.asr(final: [wrong] + (1...3).map { r(c + $0, b + $0) }))
         t.apply(.end)
         XCTAssertEqual(t.snap.cursor, c, "strict: cursor waits")
-        XCTAssertEqual((t.snap.liveAttempts + t.snap.committed.attempts).filter { $0.flat == c }.map(\.heard).first, wrong.text)
+        XCTAssertEqual(t.snap.committed.attempts.filter { $0.flat == c }.count, 4, "the wrong word and the 3 after it")
+        XCTAssertEqual(try XCTUnwrap(MistakeInfo(flat: c, snapshot: t.snap, database: Q.database)).heard, wrong.text)
+    }
+
+    /// Wrong A, then wrong B, then the right word: still A.
+    func testRetryAfterWrongKeepsTheFirstAttempt() throws {
+        let (t, c) = atKhalaqa()
+        let b = t.block
+        let wrong = word(junk, b)
+        t.apply(.asr(final: [wrong, word(junk2, b + 1), r(c, b + 2)]))
+        t.apply(.end)
+        XCTAssertEqual(t.snap.status(of: c), .correctAfterMistake)
+        XCTAssertEqual(try XCTUnwrap(MistakeInfo(flat: c, snapshot: t.snap, database: Q.database)).heard, wrong.text)
+    }
+
+    /// Word skipped, the next three recited: the popover says skipped, not «wrong word».
+    func testSkippedWordIsShownAsSkippedWhileRecitingContinues() throws {
+        let (t, c) = atKhalaqa()
+        let b = t.block
+        t.apply(.asr(final: (1...3).map { r(c + $0, b + $0) }))
+        t.apply(.end)
         let info = try XCTUnwrap(MistakeInfo(flat: c, snapshot: t.snap, database: Q.database))
-        XCTAssertEqual(info.heard, wrong.text)
+        XCTAssertEqual(info.reason, .skipped)
+        XCTAssertEqual(info.heard, "")
     }
 
     func testSticky_RevisedToWrongAndPromotedStaysRevealedNothingRecorded() {
