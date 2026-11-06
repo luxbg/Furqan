@@ -61,6 +61,13 @@ struct MistakePopoverTests {
         #expect(info.reason == .skipped && info.heard.isEmpty)
     }
 
+    /// A bad mis-hearing of the word itself (similar letters, not the next word) is still shown as heard.
+    @Test func nearMissIsStillWrongWord() throws {
+        let flat = Q.flat(1, 2, 1)  // الْحَمْدُ, next word لِلَّهِ
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "الحَمْرُ"), database: db))
+        #expect(info.reason == .wrongWord && info.heard == "الحَمْرُ")
+    }
+
     /// VoiceOver reads plain strings: they follow the app language.
     @Test func titlesFollowTheAppLanguage() {
         #expect(MistakeInfo.Reason.wrongWord.title(in: .arabic) == "كلمة خاطئة")
