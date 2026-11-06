@@ -30,8 +30,9 @@ nonisolated struct MistakeInfo: Equatable {
         let word = database.flatWords[flat]
         self.flat = flat
         expected = word.rawWord
-        // The newest attempt wins; on a tie the live one (listed first) does.
-        let attempt = (snapshot.liveAttempts + snapshot.committed.attempts).filter { $0.flat == flat }.max { $0.start < $1.start }
+        // The word stays the expected one while later words are judged against it, each logging an attempt on it: the
+        // first is what was heard for this word. On a tie the live one (listed first), the newer revision, wins.
+        let attempt = (snapshot.liveAttempts + snapshot.committed.attempts).filter { $0.flat == flat }.min { $0.start < $1.start }
         heard = attempt?.heard ?? ""
         // The tracker never turns a word with no Arabic letters red, so a mistake with nothing heard was passed over.
         if heard.isEmpty { reason = .skipped }

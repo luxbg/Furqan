@@ -161,6 +161,21 @@ final class TrackerTests: TrackerTestCase {
              status: [c: .correctAfterMistake], committedCursor: c)
     }
 
+    /// Words recited after a wrong one are judged against the stuck word, but the attempt kept for it is the wrong word itself.
+    func testWrongWordKeepsItsOwnAttemptWhileRecitingContinues() throws {
+        let (t, c) = atKhalaqa()
+        let b = t.block
+        let wrong = word(junk, b)
+        let later = (1...3).map { r(c + $0, b + $0) }
+        t.apply(.asr(tentative: [wrong] + later))
+        t.apply(.asr(final: [wrong] + later))
+        t.apply(.end)
+        XCTAssertEqual(t.snap.cursor, c, "strict: cursor waits")
+        XCTAssertEqual((t.snap.liveAttempts + t.snap.committed.attempts).filter { $0.flat == c }.map(\.heard).first, wrong.text)
+        let info = try XCTUnwrap(MistakeInfo(flat: c, snapshot: t.snap, database: Q.database))
+        XCTAssertEqual(info.heard, wrong.text)
+    }
+
     func testSticky_RevisedToWrongAndPromotedStaysRevealedNothingRecorded() {
         let (t, c) = atKhalaqa()
         let b = t.block
