@@ -30,12 +30,18 @@ nonisolated struct MistakeInfo: Equatable {
         let word = database.flatWords[flat]
         self.flat = flat
         expected = word.rawWord
-        // The newest attempt wins; on a tie the live one (listed first) does.
-        let attempt = (snapshot.liveAttempts + snapshot.committed.attempts).filter { $0.flat == flat }.max { $0.start < $1.start }
-        heard = attempt?.heard ?? ""
-        // The tracker never turns a word with no Arabic letters red, so a mistake with nothing heard was passed over.
+        // The word stays the expected one while later words are judged against it, each logging an attempt on it, so the
+        // first attempt is what was heard for it. Attempts are in the order they were logged, and the live list already
+        // holds the committed ones, so the first match is the earliest.
+        let attempt = (snapshot.liveAttempts + snapshot.committed.attempts).first { $0.flat == flat }
+        // Heard the next word instead: this one was skipped, not misread. Not when it also reads as this word (a repeated
+        // word such as دَكًّا دَكًّا): that is a vowel mistake.
+        // shortcut: only a skip of exactly one word is recognised; two skipped words show the third word's text as heard. Upgrade if it matters.
+        func reads(_ w: FlatWord) -> Bool? { attempt.map { ArabicMatch.sameLetters($0.heard, w.rawWord) || ArabicMatch.sameLetters($0.heard, w.rawWordAlt) } }
+        let skippedOver = database.flatWords.indices.contains(flat + 1) && reads(database.flatWords[flat + 1]) == true && reads(word) == false
+        heard = skippedOver ? "" : attempt?.heard ?? ""
         if heard.isEmpty { reason = .skipped }
-        else if ArabicMatch.sameLetters(heard, word.rawWord) || ArabicMatch.sameLetters(heard, word.rawWordAlt) { reason = .vowelMarks }
+        else if reads(word) == true { reason = .vowelMarks }
         else { reason = .wrongWord }
     }
 

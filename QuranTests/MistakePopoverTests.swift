@@ -40,16 +40,40 @@ struct MistakePopoverTests {
         #expect(MistakeCard(info: info).heardText != nil)
     }
 
-    /// The newest attempt for a word wins, committed or live; on a tie the live one.
-    @Test func newestAttemptWins() throws {
+    /// Words recited after the wrong one log attempts on it too: the first is what was heard for the word.
+    @Test func firstAttemptWinsAndOnlyThisWord() throws {
         let flat = Q.flat(1, 2, 1)
-        var s = snapshot(flat: flat, heard: "كتاب")  // committed, start 0
-        s.liveAttempts = [Attempt(flat: flat, heard: "الحِمد", start: 5, end: 6)]
-        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "الحِمد")
-        s.liveAttempts = [Attempt(flat: flat, heard: "الحِمد", start: 0, end: 1)]
-        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "الحِمد", "tie: live")
-        s.committed.attempts = [Attempt(flat: flat, heard: "كتاب", start: 9, end: 10)]
-        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "كتاب", "newer committed beats older live")
+        var s = snapshot(flat: flat, heard: "كتاب")
+        s.committed.attempts.append(Attempt(flat: flat, heard: "بيت", start: 9, end: 10))  // wrong A, then wrong B
+        s.liveAttempts = [Attempt(flat: flat + 1, heard: "نور", start: 1, end: 2)]
+        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "كتاب")
+        s.statuses = [flat: .correctAfterMistake]  // retried correctly: still the wrong one
+        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "كتاب")
+        s.liveAttempts = [Attempt(flat: flat, heard: "الحِمد", start: 0, end: 1), Attempt(flat: flat, heard: "بيت", start: 9, end: 10)]
+        #expect(try #require(MistakeInfo(flat: flat, snapshot: s, database: db)).heard == "الحِمد", "live first")
+    }
+
+    /// The first attempt on a word is the next word: this one was skipped.
+    @Test func hearingTheNextWordMeansSkipped() throws {
+        let flat = Q.flat(1, 2, 1)
+        let next = db.flatWords[flat + 1].rawWord
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: next), database: db))
+        #expect(info.reason == .skipped && info.heard.isEmpty)
+    }
+
+    /// A repeated word (دَكًّا دَكًّا, 89:21) heard with wrong marks is a vowel mistake, not a skip.
+    @Test func repeatedWordWithWrongMarksIsVowelMarks() throws {
+        let flat = Q.flat(89, 21, 5)
+        #expect(db.flatWords[flat].rawWord == db.flatWords[flat + 1].rawWord)
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "دَكَّا"), database: db))
+        #expect(info.reason == .vowelMarks && info.heard == "دَكَّا")
+    }
+
+    /// A bad mis-hearing of the word itself (similar letters, not the next word) is still shown as heard.
+    @Test func nearMissIsStillWrongWord() throws {
+        let flat = Q.flat(1, 2, 1)  // الْحَمْدُ, next word لِلَّهِ
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "الحَمْرُ"), database: db))
+        #expect(info.reason == .wrongWord && info.heard == "الحَمْرُ")
     }
 
     /// VoiceOver reads plain strings: they follow the app language.
