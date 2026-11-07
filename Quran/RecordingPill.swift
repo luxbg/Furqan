@@ -59,8 +59,8 @@ struct RecordingPill: View {
     var onDone: () -> Void
     /// The pill's height; with the bar's bottom padding it is the room the page keeps clear (`PageFit.barHeight`).
     static let height: CGFloat = 76
-    /// Width of the upright pill (side bar): Done's face (20 pt padding each side around "Done") plus the pill's own 12 pt padding.
-    static let uprightWidth: CGFloat = 100
+    /// Width of the upright pill (side bar): Done's face (about 76 pt in the widest language) plus the pill's own 12 pt padding each side plus slack.
+    static let uprightWidth: CGFloat = 108
     /// Bottom bar: contents in a row. Side bar: the same contents stacked, the pill turned upright.
     var axis: Axis = .horizontal
 
@@ -79,6 +79,7 @@ struct RecordingPill: View {
                 systemImage: showsWholePage ? "eye" : "eye.slash",
                 label: showsWholePage ? "Hide what is ahead" : "Show whole page",
                 style: .plain, isOn: showsWholePage, action: onToggleEye)
+                .alignmentGuide(.eyeCentre) { $0[VerticalAlignment.center] }
             GoldPillButton(label: "Done", action: onDone)
         }
         .padding(.horizontal, 12)
@@ -126,4 +127,12 @@ struct RecordingPill: View {
         .accessibilityValue(Text("\(percent) percent, \(mistakes) mistakes"))
         .accessibilityAddTraits(.updatesFrequently)
     }
+}
+
+extension VerticalAlignment {
+    private struct EyeCentre: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
+    }
+    /// The vertical centre of the eye button; views without an eye centre on themselves.
+    static let eyeCentre = VerticalAlignment(EyeCentre.self)
 }

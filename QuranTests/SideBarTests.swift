@@ -4,44 +4,68 @@ import Testing
 import XCTest
 @testable import Quran
 
-/// The side bar: the window-size switch, the strip's room, and the same controls laid out upright.
+/// The side bar: the window-size switch, the room it needs, and the same controls laid out upright.
 @MainActor
 struct SideBarTests {
-    private func sizes(_ s: [(CGFloat, CGFloat)]) -> [(CGFloat, CGFloat)] { s }
     private func fit<V: View>(_ v: V) -> CGSize { NSHostingView(rootView: v).fittingSize }
 
     private func pill(_ axis: Axis, mistakes: Int = 2) -> RecordingPill {
         RecordingPill(percent: 96, mistakes: mistakes, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: axis)
     }
 
-    @Test func switchesAtOnePointThreeTimesTheHeight() {
-        #expect(PageFit.usesSideBar(width: 1186, height: 912))
-        #expect(!PageFit.usesSideBar(width: 1185, height: 912))
-        #expect(PageFit.usesSideBar(width: 988, height: 760))
-        #expect(!PageFit.usesSideBar(width: 987, height: 760))
-        #expect(PageFit.usesSideBar(width: 1512, height: 912))
+    /// Smallest width at `height` that gets the side bar.
+    static func switchWidth(height: CGFloat) -> CGFloat {
+        var w = PageFit.singlePageMaxWidth
+        while !PageFit.usesSideBar(width: w, height: height) { w += 1 }
+        return w
+    }
+
+    @Test func sideBarNeedsTheMarginBesideTheSpread() {
+        for h in [CGFloat(600), 760, 912, 1100] {
+            let w = Self.switchWidth(height: h)
+            #expect(PageFit.sideMargin(width: w, height: h) >= PageFit.sideBarNeed)
+            #expect(PageFit.sideMargin(width: w - 1, height: h) < PageFit.sideBarNeed, "one point narrower is the bottom bar at \(h)")
+            #expect(PageFit.usesSideBar(width: w + 400, height: h), "wider keeps it")
+        }
+        #expect(PageFit.usesSideBar(width: 1600, height: 912))
+        #expect(!PageFit.usesSideBar(width: 1100, height: 760))
         #expect(!PageFit.usesSideBar(width: 900, height: 760))
-        #expect(!PageFit.usesSideBar(width: 420, height: 760))
+        #expect(!PageFit.usesSideBar(width: 420, height: 760), "one page")
+    }
+
+    @Test func tinyAndNegativeSizesKeepTheBottomBar() {
+        for (w, h) in [(CGFloat(0), CGFloat(0)), (100, 50), (-5, -5), (2000, 0), (2000, -10), (0, 900), (899, 100), (1e6, 1)] {
+            #expect(!PageFit.usesSideBar(width: w, height: h) || h > 0, "\(w)x\(h)")
+            #expect(PageFit.bottomInset(windowWidth: w, windowHeight: h) >= 0)
+            #expect(PageFit.sideMargin(width: w, height: h).isFinite)
+        }
+        #expect(!PageFit.usesSideBar(width: 100, height: 50))
+        #expect(!PageFit.usesSideBar(width: 2000, height: 0))
         #expect(!PageFit.usesSideBar(width: 0, height: 0), "before the first layout")
     }
 
-    @Test func sideBarFreesTheBottomAndTakesTheStripFromTheWidth() {
-        for (w, h) in sizes([(1512, 912), (1100, 760), (1186, 912)]) {
-            #expect(PageFit.bottomInset(windowWidth: w, windowHeight: h) == 0, "\(w)x\(h)")
-            #expect(PageFit.pageAreaWidth(windowWidth: w, windowHeight: h) == w - PageFit.sideStrip)
-        }
-        for (w, h) in sizes([(900, 760), (420, 760), (1185, 912)]) {
-            #expect(PageFit.bottomInset(windowWidth: w, windowHeight: h) == PageFit.bottomBarInset(windowHeight: h), "\(w)x\(h)")
-            #expect(PageFit.pageAreaWidth(windowWidth: w, windowHeight: h) == w)
+    @Test func sideBarKeepsAFewPointsUnderThePageBottomBarKeepsItsInset() {
+        #expect(PageFit.bottomInset(windowWidth: 1600, windowHeight: 912) == PageFit.sideBottomInset)
+        #expect(PageFit.bottomInset(windowWidth: 900, windowHeight: 760) == PageFit.bottomBarInset(windowHeight: 760))
+        #expect(PageFit.sideBottomInset < PageFit.bottomBarInset(windowHeight: 912))
+    }
+
+    /// The choice reads the window only: one bar state walked through idle, recording, hidden and back changes nothing.
+    @Test func sameWindowSameLayoutInEveryBarState() {
+        let state = RecitationBarState()
+        for size in [CGSize(width: 1600, height: 912), CGSize(width: 1100, height: 760)] {
+            func layout() -> (Bool, CGFloat) { (PageFit.usesSideBar(width: size.width, height: size.height), PageFit.bottomInset(windowWidth: size.width, windowHeight: size.height)) }
+            let idle = layout()
+            state.startRecording()
+            #expect(layout() == idle, "recording")
+            state.toggle()
+            #expect(layout() == idle, "hidden")
+            state.toggle(); state.endRecording()
+            #expect(layout() == idle, "back to idle")
         }
     }
 
-    /// The choice reads the window only: nothing about the bar (hidden, idle, recording) is an input.
-    @Test func choiceNeedsOnlyTheWindowSize() {
-        #expect(PageFit.bottomInset(windowWidth: 1512, windowHeight: 912) == PageFit.bottomInset(windowWidth: 1512, windowHeight: 912))
-    }
-
-    @Test func uprightPillHasTheFixedWidthAndFitsTheStrip() {
+    @Test func uprightPillHasTheFixedWidthAndFitsTheMargin() {
         for l in AppLanguage.allCases {
             let v = pill(.vertical).environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection)
             let big = pill(.vertical, mistakes: 128).environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection)
@@ -49,14 +73,14 @@ struct SideBarTests {
             #expect(fit(v).height > fit(v).width * 2, "\(l): upright")
             #expect(fit(big).width == RecordingPill.uprightWidth, "\(l): long count")
         }
-        #expect(PageFit.sideStrip >= RecordingPill.uprightWidth + RecitationControlBar.sideMargin)
+        #expect(PageFit.sideBarWidth == RecordingPill.uprightWidth + RecitationControlBar.sideMargin + PageFit.barGap)
     }
 
-    /// Done's face is the widest thing in the pill: the content must fit the pill's 12 pt padding inside `uprightWidth`.
+    /// Done's face is the widest thing in the pill: its content must fit inside the pill's 12 pt padding with real slack.
     @Test func doneFitsInsideTheUprightPill() {
         for l in AppLanguage.allCases {
             let done = fit(GoldPillButton(label: "Done", action: {}).environment(\.locale, l.locale))
-            #expect(done.width <= RecordingPill.uprightWidth - 24, "\(l): \(done.width)")
+            #expect(done.width <= RecordingPill.uprightWidth - 24 - 4, "\(l): \(done.width) of \(RecordingPill.uprightWidth - 24)")
         }
     }
 
@@ -68,16 +92,45 @@ struct SideBarTests {
         func bar(_ axis: Axis) -> CGSize { fit(IdleBar(axis: axis, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {})) }
         let row = bar(.horizontal), column = bar(.vertical)
         #expect(row.height == RoundIconKind.primary.size && row.width == 52 + 68 + 52 + 28)
-        #expect(column.width == RoundIconKind.primary.size && column.height == 52 + 68 + 52 + 28)
-        #expect(column.width <= PageFit.sideStrip - RecitationControlBar.sideMargin)
+        #expect(column.height == CGFloat(52 + 68 + 52 + 28), "\(column)")
+    }
+
+    /// Idle and recording share one centre line, so starting a session does not move the bar sideways.
+    @Test func idleAndRecordingShareTheCentreLine() {
+        #expect(fit(IdleBar(axis: .vertical, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {})).width == fit(pill(.vertical)).width)
+    }
+
+    /// The bar overlay lands on the trailing edge of the app language: right in English, left in Arabic.
+    @Test func barStandsOnTheTrailingEdge() throws {
+        for (direction, onLeft) in [(LayoutDirection.leftToRight, false), (.rightToLeft, true)] {
+            let size = CGSize(width: 600, height: 500)
+            let view = Color.clear.frame(width: size.width, height: size.height)
+                .overlay(alignment: .trailing) { pill(.vertical).padding(.trailing, RecitationControlBar.sideMargin) }
+                .background(Theme.background)
+                .environment(\.layoutDirection, direction)
+            let host = NSHostingView(rootView: view)
+            host.frame = CGRect(origin: .zero, size: size)
+            host.layoutSubtreeIfNeeded()
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            var minX = rep.pixelsWide, maxX = 0
+            for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide {
+                let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+                if let c, c.redComponent > 0.7, c.blueComponent < 0.5 { minX = min(minX, x); maxX = max(maxX, x) }  // the gold Done
+            } }
+            let mid = Double(minX + maxX) / 2 / Double(rep.pixelsWide)
+            #expect(onLeft ? mid < 0.5 : mid > 0.5, "\(direction): gold at \(mid)")
+        }
     }
 }
 
-/// Real renders: the page frame height before (bottom bar) and after (side bar) at several window sizes, with the bar drawn over it.
+/// Real renders: the page frame height before (bottom bar) and after (side bar) at several window sizes.
 @MainActor
 final class SideBarRenderTests: XCTestCase {
-    /// Height of the gold frame in a render of page 415, from its first to its last gold row in the middle columns.
-    static func frameHeight(of rep: NSBitmapImageRep, scale: CGFloat) throws -> CGFloat {
+    struct Gold { var top: CGFloat; var bottom: CGFloat; var left: CGFloat; var right: CGFloat }
+
+    /// The gold frame in a render: top and bottom from the middle columns, left and right along a row clear of the hizb marker.
+    static func frame(of rep: NSBitmapImageRep, scale: CGFloat) throws -> Gold {
         let px = try XCTUnwrap(rep.bitmapData)
         let bpp = rep.bitsPerPixel / 8, rowBytes = rep.bytesPerRow
         func gold(_ x: Int, _ y: Int) -> Bool {
@@ -93,33 +146,59 @@ final class SideBarRenderTests: XCTestCase {
             for x in stride(from: rep.pixelsWide / 4, to: 3 * rep.pixelsWide / 4, by: 2) where gold(x, y) { bottom = y; break }
         }
         XCTAssertTrue(top >= 0 && bottom > top, "frame found")
-        return CGFloat(bottom - top + 1) / scale
+        var left = -1, right = -1
+        let row = top + (bottom - top) * 3 / 10
+        for x in 0..<rep.pixelsWide where gold(x, row) { if left < 0 { left = x }; right = x }
+        return Gold(top: CGFloat(top) / scale, bottom: CGFloat(bottom + 1) / scale, left: CGFloat(left) / scale, right: CGFloat(right + 1) / scale)
     }
 
-    /// One page's view size in a window, as ContentView lays it out.
-    static func pageSize(window: CGSize, sideBar: Bool) -> CGSize {
-        let single = window.width < 700
-        let area = sideBar ? window.width - PageFit.sideStrip : window.width
-        let spacing = single ? 0 : PageFit.spreadSpacing(width: area)
-        let inset = sideBar ? 0 : PageFit.bottomBarInset(windowHeight: window.height)
-        return CGSize(width: single ? area : (area - spacing) / 2, height: window.height - inset)
+    /// One page's cell in a window, as ContentView lays it out.
+    static func cell(window: CGSize, sideBar: Bool) -> CGSize {
+        let single = window.width < PageFit.singlePageMaxWidth
+        let spacing = single ? 0 : PageFit.spreadSpacing(width: window.width)
+        let inset = sideBar ? PageFit.sideBottomInset : PageFit.bottomBarInset(windowHeight: window.height)
+        return CGSize(width: single ? window.width : (window.width - spacing) / 2, height: window.height - inset)
+    }
+
+    /// The outer frame edge of the spread, from the window edge, measured on a real render of the right page (odd, pinned left).
+    func testMarginModelMatchesRealRenders() async throws {
+        for size in [CGSize(width: 1512, height: 912), CGSize(width: 1700, height: 1000), CGSize(width: 1300, height: 800)] {
+            let cell = Self.cell(window: size, sideBar: true)
+            let web = try await PageWeb.load(page: 415, size: cell, align: .leading)
+            let rep = try await PageWeb.snapshot(web)
+            let g = try Self.frame(of: rep, scale: CGFloat(rep.pixelsHigh) / cell.height)
+            let spacing = PageFit.spreadSpacing(width: size.width)
+            let measured = size.width - (size.width / 2 + spacing / 2 + g.right)
+            let model = PageFit.sideMargin(width: size.width, height: size.height)
+            print("MARGIN \(size): model \(model), measured \(measured)")
+            XCTAssertEqual(measured, model, accuracy: 4, "\(size)")
+        }
+    }
+
+    private func frameHeight(window: CGSize, sideBar: Bool) async throws -> CGFloat {
+        let cell = Self.cell(window: window, sideBar: sideBar)
+        let web = try await PageWeb.load(page: 415, size: cell, align: .leading)
+        let rep = try await PageWeb.snapshot(web)
+        let g = try Self.frame(of: rep, scale: CGFloat(rep.pixelsHigh) / cell.height)
+        return g.bottom - g.top
     }
 
     func testFrameHeightBeforeAndAfter() async throws {
-        var results: [String] = []
-        for size in [CGSize(width: 1512, height: 912), CGSize(width: 1100, height: 760), CGSize(width: 900, height: 760), CGSize(width: 420, height: 760)] {
-            var heights: [Bool: CGFloat] = [:]
-            for sideBar in [false, true] {
-                let view = Self.pageSize(window: size, sideBar: sideBar)
-                let web = try await PageWeb.load(page: 415, size: view)
-                let rep = try await PageWeb.snapshot(web)
-                heights[sideBar] = try Self.frameHeight(of: rep, scale: CGFloat(rep.pixelsHigh) / view.height)
-            }
-            let used = PageFit.usesSideBar(width: size.width, height: size.height)
-            let before = try XCTUnwrap(heights[false]), side = try XCTUnwrap(heights[true])
-            results.append("\(Int(size.width))x\(Int(size.height)): before \(String(format: "%.0f", before)), side bar would give \(String(format: "%.0f", side)), app uses \(used ? "side" : "bottom") bar")
-            if used { XCTAssertGreaterThan(side, before, "side bar must give a taller page at \(size)") }
+        var lines: [String] = []
+        var windows = [CGSize(width: 1512, height: 912), CGSize(width: 1100, height: 760), CGSize(width: 900, height: 760), CGSize(width: 420, height: 760)]
+        for h in [CGFloat(912), 760] {
+            let w = SideBarTests.switchWidth(height: h)
+            windows += [CGSize(width: w - 1, height: h), CGSize(width: w, height: h), CGSize(width: w + 1, height: h), CGSize(width: w + 200, height: h)]
         }
-        print("FRAME HEIGHTS\n" + results.joined(separator: "\n"))
+        for size in windows {
+            let used = PageFit.usesSideBar(width: size.width, height: size.height)
+            let before = try await frameHeight(window: size, sideBar: false)
+            let side = try await frameHeight(window: size, sideBar: true)
+            let after = used ? side : before
+            lines.append("\(Int(size.width))x\(Int(size.height)): before \(String(format: "%.1f", before)), after \(String(format: "%.1f", after)), \(used ? "side" : "bottom") bar")
+            // The side layout is never shorter than the bottom one where the app uses it (a point of slack for pixel rounding).
+            if used { XCTAssertGreaterThanOrEqual(side, before - 1, "side bar not shorter at \(size)") }
+        }
+        print("FRAME HEIGHTS\n" + lines.joined(separator: "\n"))
     }
 }

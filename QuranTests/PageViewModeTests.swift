@@ -8,9 +8,9 @@ struct PageLoadError: Error, CustomStringConvertible { var description: String {
 
 @MainActor
 enum PageWeb {
-    static func load(page: Int, states: [String: Int]? = nil, size: CGSize = CGSize(width: 520, height: 760), label: String = "") async throws -> WKWebView {
+    static func load(page: Int, states: [String: Int]? = nil, size: CGSize = CGSize(width: 520, height: 760), label: String = "", align: MushafPageView.TextAlign = .center) async throws -> WKWebView {
         let url = try XCTUnwrap(QuranPageStore().svgURL(for: page))
-        let host = NSHostingView(rootView: MushafPageView(svgURL: url, wordStates: states, accessibilityLabel: label).frame(width: size.width, height: size.height))
+        let host = NSHostingView(rootView: MushafPageView(svgURL: url, textAlign: align, wordStates: states, accessibilityLabel: label).frame(width: size.width, height: size.height))
         host.frame = NSRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         let web = try XCTUnwrap(webViews(in: host).first)
@@ -261,38 +261,39 @@ final class PagePictureTests: XCTestCase {
     }
 
     /// A spread at window sizes with the real bar drawn over it, before (always the bottom bar) and after (the bar the window gets),
-    /// idle and recording. Files: size-<tag>-<size>-<idle|rec>.png. Arabic: QURAN_SHOT_AR=1 (bar on the left).
+    /// idle and recording; the pages sit as the app lays them out (text pinned to the inner edges, spread centred in the window).
+    /// Files: size-<tag>-<name>-<idle|rec>.png. Arabic: QURAN_SHOT_AR=1 (the bar on the left edge).
     func testWriteSizingPictures() async throws {
         let dir = try dir()
         let arabic = ProcessInfo.processInfo.environment["QURAN_SHOT_AR"] != nil
-        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("mid", CGSize(width: 1100, height: 760)), ("small", CGSize(width: 900, height: 760)), ("narrow", CGSize(width: 420, height: 760))] {
+        let edge = SideBarTests.switchWidth(height: 912)
+        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("mid", CGSize(width: 1100, height: 760)), ("small", CGSize(width: 900, height: 760)), ("narrow", CGSize(width: 420, height: 760)),
+                             ("below", CGSize(width: edge - 1, height: 912)), ("above", CGSize(width: edge + 1, height: 912))] {
             for tag in ["before", "after"] {
                 for recording in [false, true] {
                     let side = tag == "after" && PageFit.usesSideBar(width: size.width, height: size.height)
-                    let each = SideBarRenderTests.pageSize(window: size, sideBar: side)
-                    let single = size.width < 700
-                    let area = side ? size.width - PageFit.sideStrip : size.width
-                    let spacing = single ? 0 : PageFit.spreadSpacing(width: area)
-                    let pages = single ? [415] : [416, 415]
+                    let each = SideBarRenderTests.cell(window: size, sideBar: side)
+                    let single = size.width < PageFit.singlePageMaxWidth
+                    let spacing = single ? 0 : PageFit.spreadSpacing(width: size.width)
+                    let inset = side ? PageFit.sideBottomInset : PageFit.bottomBarInset(windowHeight: size.height)
                     let canvas = NSImage(size: size)
                     canvas.lockFocus()
                     NSColor(red: 0.141, green: 0.137, blue: 0.133, alpha: 1).setFill()
                     NSRect(origin: .zero, size: size).fill()
-                    let inset = side ? 0 : PageFit.bottomBarInset(windowHeight: size.height)
-                    let left = side && arabic ? PageFit.sideStrip : 0
-                    for (i, page) in pages.enumerated() {
-                        let web = try await PageWeb.load(page: page, size: each)
+                    // Left page is the even one (trailing-aligned), the right page the odd one (leading-aligned).
+                    for (i, page) in (single ? [415] : [416, 415]).enumerated() {
+                        let align: MushafPageView.TextAlign = single ? .center : (page % 2 == 1 ? .leading : .trailing)
+                        let web = try await PageWeb.load(page: page, size: each, align: align)
                         let rep = try await PageWeb.snapshot(web)
                         let image = NSImage(size: each); image.addRepresentation(rep)
-                        image.draw(in: NSRect(x: left + CGFloat(i) * (each.width + spacing), y: inset, width: each.width, height: each.height))
+                        image.draw(in: NSRect(x: CGFloat(i) * (each.width + spacing), y: inset, width: each.width, height: each.height))
                     }
-                    let barView = Self.bar(recording: recording, vertical: side)
-                    let renderer = ImageRenderer(content: barView.environment(\.layoutDirection, .leftToRight))
+                    let renderer = ImageRenderer(content: Self.bar(recording: recording, vertical: side).environment(\.layoutDirection, .leftToRight))
                     renderer.scale = 2
                     if let bar = renderer.nsImage {
-                        let x = side ? (arabic ? RecitationControlBar.sideMargin : size.width - RecitationControlBar.sideMargin - bar.size.width) : (size.width - bar.size.width) / 2
+                        let x = side ? (arabic ? RecitationControlBar.sideMargin : size.width - RecitationControlBar.sideMargin - bar.size.width + 30) : (size.width - bar.size.width) / 2
                         let y = side ? (size.height - bar.size.height) / 2 : RecitationControlBar.bottomPadding
-                        bar.draw(in: NSRect(x: x, y: y, width: bar.size.width, height: bar.size.height))
+                        bar.draw(in: NSRect(x: x - (side && !arabic ? 30 : 0), y: y, width: bar.size.width, height: bar.size.height))
                     }
                     canvas.unlockFocus()
                     try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), "\(dir)/size-\(tag)-\(name)-\(recording ? "rec" : "idle").png")

@@ -124,10 +124,11 @@ struct RecitationControlBar: View {
         if state.isVisible {
             // Only the visible half is in the tree, so the bar is as tall as what it shows (the overlay inset reads that),
             // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
-            ZStack(alignment: axis == .vertical ? .trailing : .bottom) {
+            // Upright, the eye hint lines up with the eye (a guide the pill sets), the pill itself stays centred.
+            ZStack(alignment: axis == .vertical ? Alignment(horizontal: .trailing, vertical: .eyeCentre) : .bottom) {
                 if state.isRecording, state.eyeHintVisible {
                     EyeHint(showsWholePage: state.showsWholePage)
-                        .padding(axis == .vertical ? .trailing : .bottom, axis == .vertical ? PageFit.sideStrip + 8 : 88)
+                        .padding(axis == .vertical ? .trailing : .bottom, axis == .vertical ? RecordingPill.uprightWidth + 8 : 88)
                         .transition(.opacity)
                 }
                 if state.isRecording {

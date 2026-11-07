@@ -40,7 +40,6 @@ struct ContentView: View {
     @State private var previousFirstResponder: NSResponder?
     @FocusState private var overlayFocused: Bool
     @State private var barHeight: CGFloat = 0
-    @State private var windowHeight: CGFloat = 0
     @AppStorage(AppLanguage.key) private var language = AppLanguage.systemRawValue
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
@@ -50,7 +49,7 @@ struct ContentView: View {
     private let store = QuranPageStore()
 
     private let pageBackground = Color(hex: "242322")
-    private static let singlePageMaxWidth: CGFloat = 900
+    private static let singlePageMaxWidth: CGFloat = PageFit.singlePageMaxWidth
     private static let lastReadPageKey = "lastReadPage"
 
     /// Restores `rightPage` to wherever the user last left off, falling
@@ -102,7 +101,12 @@ struct ContentView: View {
         )
     }
 
+    /// The window's size is read once, here, so the bar and the pages are laid out from the same size in the same pass.
     var body: some View {
+        GeometryReader { stage(size: $0.size) }
+    }
+
+    private func stage(size: CGSize) -> some View {
         GeometryReader { geo in
             ZStack {
                 // Keyed by page number rather than a fixed
@@ -143,13 +147,9 @@ struct ContentView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .onAppear {
                 containerWidth = geo.size.width
-                windowHeight = geo.size.height
                 singlePage = geo.size.width < Self.singlePageMaxWidth
             }
-            .onChange(of: geo.size) { _, size in
-                MistakePopover.close()
-                windowHeight = size.height
-            }
+            .onChange(of: geo.size) { MistakePopover.close() }
             .onChange(of: geo.size.width) { _, newWidth in
                 containerWidth = newWidth
                 let narrow = newWidth < Self.singlePageMaxWidth
@@ -164,13 +164,13 @@ struct ContentView: View {
                 preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
             }
         }
-        .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen, barAlignment: usesSideBar ? .trailing : .bottom) {
+        .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen, barAlignment: usesSideBar(size) ? .trailing : .bottom) {
             if let overlay = overlayRouter.current {
-                OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: showsBar && !usesSideBar ? barHeight : 0, sideInset: showsBar && usesSideBar ? PageFit.sideStrip : 0, keyboardFocus: $overlayFocused)
+                OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: showsBar && !usesSideBar(size) ? barHeight : 0, sideInset: showsBar && usesSideBar(size) ? PageFit.sideBarWidth : 0, keyboardFocus: $overlayFocused)
                     .transition(.opacity)
             }
         } bar: {
-            RecitationControlBar(state: recitationBar, axis: usesSideBar ? .vertical : .horizontal) {
+            RecitationControlBar(state: recitationBar, axis: usesSideBar(size) ? .vertical : .horizontal) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
                 // instead of the mic (dev/testing).
                 var audio: AudioSource = MicrophoneCapture()
@@ -290,13 +290,10 @@ struct ContentView: View {
         recitationBar.isRecording && !overlayRouter.isOpen && (page == rightPage || (!singlePage && page == rightPage + 1))
     }
 
+    /// The bar stands upright on the side of the window when the empty margin beside the spread is wide enough; see `PageFit`.
+    private func usesSideBar(_ size: CGSize) -> Bool { PageFit.usesSideBar(width: size.width, height: size.height) }
+
     /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
-    /// The bar stands on the side of the window (the trailing edge) when the window is wide enough; see `PageFit`.
-    private var usesSideBar: Bool { PageFit.usesSideBar(width: containerWidth, height: windowHeight) }
-
-    /// The physical edge the side bar sits on: the trailing edge of the app language (the pages themselves stay left-to-right).
-    private var barOnLeft: Bool { AppLanguage.current.layoutDirection == .rightToLeft }
-
     private var showsBar: Bool {
         overlayRouter.showsBar(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing)
     }
@@ -380,7 +377,7 @@ struct ContentView: View {
             if singlePage {
                 pageView(for: right)
             } else {
-                HStack(spacing: PageFit.spreadSpacing(width: PageFit.pageAreaWidth(windowWidth: windowSize.width, windowHeight: windowSize.height))) {
+                HStack(spacing: PageFit.spreadSpacing(width: windowSize.width)) {
                     pageView(for: right + 1)
                     pageView(for: right)
                 }
@@ -388,7 +385,6 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, PageFit.bottomInset(windowWidth: windowSize.width, windowHeight: windowSize.height))
-        .padding(barOnLeft ? .leading : .trailing, windowSize.width - PageFit.pageAreaWidth(windowWidth: windowSize.width, windowHeight: windowSize.height))
     }
 
     @ViewBuilder

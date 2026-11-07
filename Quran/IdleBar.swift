@@ -20,6 +20,8 @@ struct IdleBar: View {
             RoundIconButton(systemImage: "gearshape", label: "Settings", help: "Open settings (\u{2318},)", action: onSettings)
                 .disabled(isPreparing)
         }
+        // Upright, as wide as the recording pill, so idle and recording share one centre line and nothing jumps sideways.
+        .frame(width: axis == .vertical ? RecordingPill.uprightWidth : nil)
     }
 }
 
