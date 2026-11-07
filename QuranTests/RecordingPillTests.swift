@@ -32,39 +32,41 @@ struct RecordingPillTests {
         String(localized: key, bundle: l.bundle, locale: l.locale)
     }
 
-    /// Variant C: 76 pt tall, and long numbers still fit one row.
-    @Test func heightAndLongNumbers() {
+    /// The pill has one fixed width in every language, and long numbers still fit it.
+    @Test func widthAndLongNumbers() {
         for l in AppLanguage.allCases {
-            #expect(size(pill(), l).height == 76)
+            #expect(size(pill(), l).width == RecordingPill.width)
             let long = size(pill(percent: 100, mistakes: 128), l)
-            #expect(long.height == 76 && long.width < 400, "\(l): \(long)")
+            #expect(long.width == RecordingPill.width && long.height < 400, "\(l): \(long)")
         }
     }
 
-    /// The pill, not the 68 pt mic, is on screen while recording; the Done button is gold and 44 pt tall.
+    /// The pill, not the 68 pt mic, is on screen while recording; Done is a gold circle of 52 pt. Both sit on the bar's one centre line
+    /// (16 pt from the trailing edge plus half the pill width) and are vertically centred in the window.
     @Test func recordingShowsPillInTheBarSlot() throws {
-        let sz = CGSize(width: 460, height: 160)
-        func gold(_ img: NSBitmapImageRep) -> (h: Double, bottomGap: Double)? {
-            var minY = Int.max, maxY = -1
+        let sz = CGSize(width: 300, height: 500)
+        func gold(_ img: NSBitmapImageRep) -> (w: Double, h: Double, midX: Double, midY: Double)? {
+            var minX = Int.max, maxX = -1, minY = Int.max, maxY = -1
             for y in 0..<img.pixelsHigh { for x in 0..<img.pixelsWide {
                 guard let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.redComponent > 0.7, c.greenComponent > 0.5, c.blueComponent < 0.4 else { continue }
-                minY = min(minY, y); maxY = max(maxY, y)
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
             } }
             let k = Double(img.pixelsHigh) / sz.height  // pixels per point
-            return maxY < 0 ? nil : (Double(maxY - minY + 1) / k, Double(img.pixelsHigh - maxY - 1) / k)
+            return maxY < 0 ? nil : (Double(maxX - minX + 1) / k, Double(maxY - minY + 1) / k, Double(minX + maxX + 1) / 2 / k, Double(minY + maxY + 1) / 2 / k)
         }
         let idle = RecitationBarState()
         let rec = RecitationBarState(); rec.isRecording = true
         func bar(_ s: RecitationBarState) -> some View {
             RecitationControlBar(state: s, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {})
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         }
         let mic = try #require(gold(try image(lang(bar(idle), .english), size: sz)))
         let done = try #require(gold(try image(lang(bar(rec), .english), size: sz)))
-        #expect(abs(mic.h - 68) <= 2)
-        #expect(abs(done.h - 44) <= 2)
-        // Done is centred in the 76 pt pill, which sits 28 pt above the window edge: 28 + (76 - 44) / 2 = 44.
-        #expect(abs(done.bottomGap - 44) <= 2, "\(done)")
+        #expect(abs(mic.w - 68) <= 2 && abs(mic.h - 68) <= 2)
+        #expect(abs(done.w - 52) <= 2 && abs(done.h - 52) <= 2, "\(done)")
+        let line = sz.width - Double(RecitationControlBar.sideMargin + RecordingPill.width / 2)
+        #expect(abs(mic.midX - line) <= 2 && abs(done.midX - line) <= 2, "mic \(mic.midX) done \(done.midX) line \(line)")
+        #expect(abs(mic.midY - sz.height / 2) <= 2, "the idle column is centred: \(mic.midY)")
     }
 
     /// The circle is always whole, in both directions and at any score: ink in all four quadrants.

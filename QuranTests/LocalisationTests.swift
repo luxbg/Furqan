@@ -74,17 +74,18 @@ struct LocalisationTests {
         return n > 20 ? Double(sum) / Double(n) / Double(img.pixelsWide) : nil
     }
 
-    /// The real recording bar: its first item (the green score ring) sits left in English and right in Arabic.
+    /// The real recording bar floats at the trailing edge: the green score ring sits right in English and left in Arabic.
     @Test func realBarMirrorsInArabic() throws {
         func dot(_ l: AppLanguage) throws -> Double {
             let state = RecitationBarState()
             state.isRecording = true
-            let img = try hostImage(inLanguage(RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {}), l)
-                .background(Color.black), size: CGSize(width: 400, height: 220))
+            let bar = RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {})
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            let img = try hostImage(inLanguage(bar, l).background(Color.black), size: CGSize(width: 400, height: 400))
             return try #require(greenCentre(img))
         }
-        #expect(try dot(.english) < 0.4)
-        #expect(try dot(.arabic) > 0.6)
+        #expect(try dot(.english) > 0.6)
+        #expect(try dot(.arabic) < 0.4)
     }
 
     /// The mushaf modifier: a spread of two pages keeps its order (first child on the left) under both languages.
@@ -98,7 +99,7 @@ struct LocalisationTests {
         #expect(try firstChildIsLeft(.english))
     }
 
-    /// The real composition ContentView uses: pages stay left-to-right while the bar over them mirrors.
+    /// The real composition ContentView uses: pages stay left-to-right while the bar over them goes to the trailing edge (right in English, left in Arabic).
     @Test func stagePinsPagesAndMirrorsBar() throws {
         func layout(_ l: AppLanguage) throws -> (redOnLeft: Bool, dotOnRight: Bool) {
             let state = RecitationBarState()
@@ -117,7 +118,7 @@ struct LocalisationTests {
         }
         let en = try layout(.english), ar = try layout(.arabic)
         #expect(en.redOnLeft && ar.redOnLeft)
-        #expect(!en.dotOnRight && ar.dotOnRight)
+        #expect(en.dotOnRight && !ar.dotOnRight)
     }
 
     /// The overlay layer of the stage (History, Session) follows the app language; the pages under it stay pinned left-to-right.

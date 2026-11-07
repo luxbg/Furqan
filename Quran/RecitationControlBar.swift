@@ -105,7 +105,8 @@ final class RecitationBarState {
     }
 }
 
-/// Bottom-docked control for live recitation.
+/// The control for live recitation: an upright column floating over the pages at the trailing edge (the left in Arabic), vertically
+/// centred. It never affects the layout of the pages.
 ///
 /// Idle it is `IdleBar` (History, mic, Settings). Recording, `RecordingPill` replaces it in the same slot (never both at once).
 /// Tapping the page content anywhere toggles the whole control's visibility - `state.toggle()` - independent of whether a session is in progress.
@@ -120,19 +121,22 @@ struct RecitationControlBar: View {
 
     var body: some View {
         if state.isVisible {
-            // Only the visible half is in the tree, so the bar is as tall as what it shows (the overlay inset reads that),
-            // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
-            ZStack(alignment: .bottom) {
-                if state.isRecording, state.eyeHintVisible {
-                    EyeHint(showsWholePage: state.showsWholePage)
-                        .padding(.bottom, 88)
-                        .transition(.opacity)
-                }
+            // Only the visible half is in the tree, so VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
+            // The eye hint stands beside the pill, level with the eye (a guide the pill sets). It takes the width the window has left
+            // and wraps in a narrow one; the pill stays where it is whether the hint shows or not.
+            ZStack(alignment: .trailing) {
                 if state.isRecording {
                     let stats = state.displayStats
-                    RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
-                                  onToggleEye: { state.toggleEye() }, onDone: done)
-                        .transition(swap)
+                    HStack(alignment: .eyeCentre, spacing: 8) {
+                        if state.eyeHintVisible {
+                            EyeHint(showsWholePage: state.showsWholePage)
+                                .transition(.opacity)
+                        }
+                        RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
+                                      onToggleEye: { state.toggleEye() }, onDone: done)
+                    }
+                    .padding(.leading, Self.sideMargin)
+                    .transition(swap)
                 } else {
                     IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
                         .transition(swap)
@@ -140,12 +144,12 @@ struct RecitationControlBar: View {
             }
             .animation(.easeOut(duration: 0.2), value: state.isRecording)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.eyeHintVisible)
-            .padding(.bottom, Self.bottomPadding)
+            .padding(.trailing, Self.sideMargin)
         }
     }
 
-    /// Space under the bar; with the pill's height it is what the page keeps clear (`PageFit.barHeight`).
-    static let bottomPadding: CGFloat = 28
+    /// Space between the bar and the window edge (the trailing edge, so the left in Arabic).
+    static let sideMargin: CGFloat = 16
 
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
@@ -168,7 +172,7 @@ struct RecitationControlBar: View {
 func statsText(_ s: (percent: Int, mistakes: Int)) -> Text { Text("\(s.percent)% \u{00B7} \(s.mistakes) mistakes") }
 
 
-/// The line above the pill after the eye is tapped. Not focusable: VoiceOver gets the same words as an announcement.
+/// The line beside the pill after the eye is tapped. Not focusable: VoiceOver gets the same words as an announcement.
 struct EyeHint: View {
     var showsWholePage: Bool
 
@@ -177,9 +181,12 @@ struct EyeHint: View {
             .font(.system(size: 13))
             .foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 14)
-            .frame(height: 32)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 7)
+            .frame(minHeight: 32)
             .background(Capsule().fill(Theme.surface.opacity(0.96)))
             .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
+            .allowsHitTesting(false)  // the page under it keeps its taps (red words, hide the bar) while it shows
             .accessibilityHidden(true)
             .onAppear(perform: announce)
             .onChange(of: showsWholePage) { announce() }
