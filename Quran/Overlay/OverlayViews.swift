@@ -8,6 +8,8 @@ struct OverlayHost: View {
     @AccessibilityFocusState private var titleFocused: Bool
     /// Height of the recitation bar floating over the bottom; content stops above it.
     let bottomInset: CGFloat
+    /// Width of the side bar floating over the trailing edge (the left in Arabic); content stops before it.
+    var sideInset: CGFloat = 0
     /// Driven by ContentView, so the previous focus is saved before it moves.
     let keyboardFocus: FocusState<Bool>.Binding
 
@@ -18,7 +20,7 @@ struct OverlayHost: View {
             case .session: SessionPlaceholder(router: router, titleFocused: $titleFocused)
             }
         }
-        .padding(.top, 40).padding(.horizontal, 48).padding(.bottom, max(24, bottomInset))
+        .padding(.top, 40).padding(.leading, 48).padding(.trailing, max(48, sideInset)).padding(.bottom, max(24, bottomInset))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background)  // opaque: nothing reaches the page below
         .contentShape(Rectangle())  // and no click gets through either

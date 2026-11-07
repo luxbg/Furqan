@@ -54,6 +54,7 @@ extension View {
     func mushafStage<Overlay: View, Bar: View>(
         background: Color,
         pagesHidden: Bool = false,
+        barAlignment: Alignment = .bottom,
         @ViewBuilder overlay: () -> Overlay,
         @ViewBuilder bar: () -> Bar
     ) -> some View {
@@ -63,6 +64,6 @@ extension View {
             .background(background)
             .accessibilityHidden(pagesHidden)
             .overlay(content: overlay)
-            .overlay(alignment: .bottom, content: bar)
+            .overlay(alignment: barAlignment, content: bar)
     }
 }

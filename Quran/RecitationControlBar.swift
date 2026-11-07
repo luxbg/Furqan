@@ -111,6 +111,8 @@ final class RecitationBarState {
 /// Tapping the page content anywhere toggles the whole control's visibility - `state.toggle()` - independent of whether a session is in progress.
 struct RecitationControlBar: View {
     var state: RecitationBarState
+    /// `.vertical`: the bar for the side strip (`PageFit.usesSideBar`), the same controls stacked.
+    var axis: Axis = .horizontal
     var onStartReciting: () -> Void
     var onStopReciting: () -> Void
     var onHistory: () -> Void
@@ -122,30 +124,32 @@ struct RecitationControlBar: View {
         if state.isVisible {
             // Only the visible half is in the tree, so the bar is as tall as what it shows (the overlay inset reads that),
             // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
-            ZStack(alignment: .bottom) {
+            ZStack(alignment: axis == .vertical ? .trailing : .bottom) {
                 if state.isRecording, state.eyeHintVisible {
                     EyeHint(showsWholePage: state.showsWholePage)
-                        .padding(.bottom, 88)
+                        .padding(axis == .vertical ? .trailing : .bottom, axis == .vertical ? PageFit.sideStrip + 8 : 88)
                         .transition(.opacity)
                 }
                 if state.isRecording {
                     let stats = state.displayStats
                     RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
-                                  onToggleEye: { state.toggleEye() }, onDone: done)
+                                  onToggleEye: { state.toggleEye() }, onDone: done, axis: axis)
                         .transition(swap)
                 } else {
-                    IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
+                    IdleBar(axis: axis, isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
                         .transition(swap)
                 }
             }
             .animation(.easeOut(duration: 0.2), value: state.isRecording)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.eyeHintVisible)
-            .padding(.bottom, Self.bottomPadding)
+            .padding(axis == .vertical ? .trailing : .bottom, axis == .vertical ? Self.sideMargin : Self.bottomPadding)
         }
     }
 
     /// Space under the bar; with the pill's height it is what the page keeps clear (`PageFit.barHeight`).
     static let bottomPadding: CGFloat = 28
+    /// Side bar: space between the bar and the window edge (the trailing edge, so the left in Arabic).
+    static let sideMargin: CGFloat = 16
 
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))

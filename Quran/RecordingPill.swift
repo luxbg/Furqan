@@ -59,6 +59,10 @@ struct RecordingPill: View {
     var onDone: () -> Void
     /// The pill's height; with the bar's bottom padding it is the room the page keeps clear (`PageFit.barHeight`).
     static let height: CGFloat = 76
+    /// Width of the upright pill (side bar): Done's face (20 pt padding each side around "Done") plus the pill's own 12 pt padding.
+    static let uprightWidth: CGFloat = 100
+    /// Bottom bar: contents in a row. Side bar: the same contents stacked, the pill turned upright.
+    var axis: Axis = .horizontal
 
     /// Read here so a change in Settings reaches the pill; tests pass their own.
     var digitStyle: DigitStyle = AppSettings.shared.digitStyle
@@ -69,7 +73,7 @@ struct RecordingPill: View {
     @State private var flashTask: Task<Void, Never>?
 
     var body: some View {
-        HStack(spacing: 12) {
+        layout {
             score
             RoundIconButton(
                 systemImage: showsWholePage ? "eye" : "eye.slash",
@@ -78,7 +82,8 @@ struct RecordingPill: View {
             GoldPillButton(label: "Done", action: onDone)
         }
         .padding(.horizontal, 12)
-        .frame(height: Self.height)
+        .padding(.vertical, axis == .vertical ? 12 : 0)
+        .frame(width: axis == .vertical ? Self.uprightWidth : nil, height: axis == .vertical ? nil : Self.height)
         .background(Capsule().fill(Theme.surface.opacity(0.96)).shadow(color: Theme.floatingShadow, radius: 15, y: 10))
         .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
         .environment(\.locale, digitStyle.locale(from: locale))
@@ -95,11 +100,14 @@ struct RecordingPill: View {
         }
     }
 
+    private var layout: AnyLayout { axis == .vertical ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12)) }
+
     /// One VoiceOver element: "Score, 96 percent, 2 mistakes". It updates often, so VoiceOver does not announce each change.
     private var score: some View {
-        HStack(spacing: 12) {
+        let stacked: AnyLayout = axis == .vertical ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
+        return stacked {
             ScoreCircle(percent: percent)
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: axis == .vertical ? .center : .leading, spacing: 0) {
                 Text("\(mistakes)")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(mistakes > 0 ? Theme.bad : Theme.textSecondary)
@@ -111,7 +119,7 @@ struct RecordingPill: View {
                     .padding(.horizontal, 4)
             }
             .fixedSize()
-            .frame(minWidth: 52, alignment: .leading)
+            .frame(minWidth: axis == .vertical ? 0 : 52, alignment: axis == .vertical ? .center : .leading)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Score"))

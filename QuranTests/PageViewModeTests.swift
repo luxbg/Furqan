@@ -183,7 +183,7 @@ final class PageRevealTests: XCTestCase {
 final class PageFitRenderTests: XCTestCase {
     func testBarClearsTextAtSeveralWindowSizes() async throws {
         for size in [CGSize(width: 1512, height: 912), CGSize(width: 1100, height: 760), CGSize(width: 1300, height: 1000), CGSize(width: 1800, height: 1100), CGSize(width: 900, height: 700)] {
-            let inset = PageFit.bottomInset(windowHeight: size.height)
+            let inset = PageFit.bottomBarInset(windowHeight: size.height)
             let viewSize = CGSize(width: (size.width - PageFit.spreadSpacing(width: size.width)) / 2, height: size.height - inset)
             let web = try await PageWeb.load(page: 415, size: viewSize)
             let rep = try await PageWeb.snapshot(web)
@@ -214,8 +214,8 @@ final class PageFitRenderTests: XCTestCase {
 
     func testInsetIsDerivedFromTheBarAndShrinksWithTallerWindows() {
         XCTAssertEqual(PageFit.barHeight, RecordingPill.height + RecitationControlBar.bottomPadding)
-        XCTAssertGreaterThan(PageFit.bottomInset(windowHeight: 700), PageFit.bottomInset(windowHeight: 1100))
-        XCTAssertGreaterThanOrEqual(PageFit.bottomInset(windowHeight: 3000), 0)
+        XCTAssertGreaterThan(PageFit.bottomBarInset(windowHeight: 700), PageFit.bottomBarInset(windowHeight: 1100))
+        XCTAssertGreaterThanOrEqual(PageFit.bottomBarInset(windowHeight: 3000), 0)
         XCTAssertEqual(PageFit.spreadSpacing(width: 420), 16)
         XCTAssertEqual(PageFit.spreadSpacing(width: 900), 22.5, accuracy: 0.01)
         XCTAssertEqual(PageFit.spreadSpacing(width: 3000), 40)
@@ -260,30 +260,53 @@ final class PagePictureTests: XCTestCase {
         }
     }
 
-    /// A spread at window sizes, with the bar's footprint drawn: how much of the window the pages use.
+    /// A spread at window sizes with the real bar drawn over it, before (always the bottom bar) and after (the bar the window gets),
+    /// idle and recording. Files: size-<tag>-<size>-<idle|rec>.png. Arabic: QURAN_SHOT_AR=1 (bar on the left).
     func testWriteSizingPictures() async throws {
         let dir = try dir()
-        let tag = ProcessInfo.processInfo.environment["QURAN_SHOT_TAG"] ?? "after"
-        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("small", CGSize(width: 900, height: 760)), ("narrow", CGSize(width: 420, height: 760))] {
-            let single = size.width < 700
-            let pages = single ? [415] : [416, 415]
-            let spacing = single ? 0 : (tag == "before" ? min(106, max(24, size.width * 0.07)) : PageFit.spreadSpacing(width: size.width))
-            let inset = tag == "before" ? 0 : PageFit.bottomInset(windowHeight: size.height)
-            let each = CGSize(width: (size.width - spacing * CGFloat(pages.count - 1)) / CGFloat(pages.count), height: size.height - inset)
-            let canvas = NSImage(size: size)
-            canvas.lockFocus()
-            NSColor(red: 0.141, green: 0.137, blue: 0.133, alpha: 1).setFill()
-            NSRect(origin: .zero, size: size).fill()
-            for (i, page) in pages.enumerated() {
-                let web = try await PageWeb.load(page: page, size: each)
-                let rep = try await PageWeb.snapshot(web)
-                let image = NSImage(size: each); image.addRepresentation(rep)
-                image.draw(in: NSRect(x: CGFloat(i) * (each.width + spacing), y: inset, width: each.width, height: each.height))
+        let arabic = ProcessInfo.processInfo.environment["QURAN_SHOT_AR"] != nil
+        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("mid", CGSize(width: 1100, height: 760)), ("small", CGSize(width: 900, height: 760)), ("narrow", CGSize(width: 420, height: 760))] {
+            for tag in ["before", "after"] {
+                for recording in [false, true] {
+                    let side = tag == "after" && PageFit.usesSideBar(width: size.width, height: size.height)
+                    let each = SideBarRenderTests.pageSize(window: size, sideBar: side)
+                    let single = size.width < 700
+                    let area = side ? size.width - PageFit.sideStrip : size.width
+                    let spacing = single ? 0 : PageFit.spreadSpacing(width: area)
+                    let pages = single ? [415] : [416, 415]
+                    let canvas = NSImage(size: size)
+                    canvas.lockFocus()
+                    NSColor(red: 0.141, green: 0.137, blue: 0.133, alpha: 1).setFill()
+                    NSRect(origin: .zero, size: size).fill()
+                    let inset = side ? 0 : PageFit.bottomBarInset(windowHeight: size.height)
+                    let left = side && arabic ? PageFit.sideStrip : 0
+                    for (i, page) in pages.enumerated() {
+                        let web = try await PageWeb.load(page: page, size: each)
+                        let rep = try await PageWeb.snapshot(web)
+                        let image = NSImage(size: each); image.addRepresentation(rep)
+                        image.draw(in: NSRect(x: left + CGFloat(i) * (each.width + spacing), y: inset, width: each.width, height: each.height))
+                    }
+                    let barView = Self.bar(recording: recording, vertical: side)
+                    let renderer = ImageRenderer(content: barView.environment(\.layoutDirection, .leftToRight))
+                    renderer.scale = 2
+                    if let bar = renderer.nsImage {
+                        let x = side ? (arabic ? RecitationControlBar.sideMargin : size.width - RecitationControlBar.sideMargin - bar.size.width) : (size.width - bar.size.width) / 2
+                        let y = side ? (size.height - bar.size.height) / 2 : RecitationControlBar.bottomPadding
+                        bar.draw(in: NSRect(x: x, y: y, width: bar.size.width, height: bar.size.height))
+                    }
+                    canvas.unlockFocus()
+                    try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), "\(dir)/size-\(tag)-\(name)-\(recording ? "rec" : "idle").png")
+                }
             }
-            NSColor(red: 0.17, green: 0.17, blue: 0.16, alpha: 0.96).setFill()
-            NSBezierPath(roundedRect: NSRect(x: size.width / 2 - 150, y: RecitationControlBar.bottomPadding, width: 300, height: RecordingPill.height), xRadius: 38, yRadius: 38).fill()
-            canvas.unlockFocus()
-            try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), "\(dir)/size-\(tag)-\(name).png")
         }
+    }
+
+    private static func bar(recording: Bool, vertical: Bool) -> some View {
+        let axis: Axis = vertical ? .vertical : .horizontal
+        return Group {
+            if recording { RecordingPill(percent: 92, mistakes: 3, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: axis) }
+            else { IdleBar(axis: axis, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {}) }
+        }
+        .padding(30)  // room for the pill's shadow
     }
 }

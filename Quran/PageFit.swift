@@ -15,10 +15,29 @@ enum PageFit {
     static let textAboveFrameFixed: CGFloat = 3
     static let textAboveFrame: CGFloat = 0.053
 
-    /// Extra space under the page so the text ends above the bar. Solves `inset + footer + fixed + share * pageHeight >= bar + clearance`
+    /// The bar goes to the side of the window (upright, on the trailing edge) once the window is at least this many times wider than tall.
+    /// Narrower than that the strip costs more width than the freed height gives back, so the bottom bar stays.
+    static let sideBarMinRatio: CGFloat = 1.3
+    /// Width of the side strip: the upright pill (`RecordingPill.uprightWidth`) plus the bar's margin to the window edge and a little air.
+    static let sideStrip: CGFloat = RecordingPill.uprightWidth + RecitationControlBar.sideMargin + 6
+
+    /// Which bar the window gets. Depends on the window size only, so tapping the page or starting a session never moves the page.
+    static func usesSideBar(width: CGFloat, height: CGFloat) -> Bool { height > 0 && width >= sideBarMinRatio * height }
+
+    /// Width left for the pages: the window minus the side strip when the bar is on the side.
+    static func pageAreaWidth(windowWidth: CGFloat, windowHeight: CGFloat) -> CGFloat {
+        usesSideBar(width: windowWidth, height: windowHeight) ? windowWidth - sideStrip : windowWidth
+    }
+
+    /// Space under the pages: none with the side bar (the page uses the whole height), else `bottomBarInset`.
+    static func bottomInset(windowWidth: CGFloat, windowHeight: CGFloat) -> CGFloat {
+        usesSideBar(width: windowWidth, height: windowHeight) ? 0 : bottomBarInset(windowHeight: windowHeight)
+    }
+
+    /// Extra space under the page so the text ends above the bottom bar. Solves `inset + footer + fixed + share * pageHeight >= bar + clearance`
     /// with `pageHeight = windowHeight - header - footer - inset`. Depends on the window only, never on whether the bar is
     /// showing, so tapping the page to hide the bar never resizes it.
-    static func bottomInset(windowHeight: CGFloat) -> CGFloat {
+    static func bottomBarInset(windowHeight: CGFloat) -> CGFloat {
         let pageHeight = max(0, windowHeight - headerRow - footerRow)
         return max(0, (barHeight + clearance - footerRow - textAboveFrameFixed - textAboveFrame * pageHeight) / (1 - textAboveFrame))
     }
