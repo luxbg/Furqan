@@ -76,12 +76,42 @@ struct SideBarTests {
         #expect(PageFit.sideBarWidth == RecordingPill.uprightWidth + RecitationControlBar.sideMargin + PageFit.barGap)
     }
 
-    /// Done's face is the widest thing in the pill: its content must fit inside the pill's 12 pt padding with real slack.
-    @Test func doneFitsInsideTheUprightPill() {
+    /// Every part fits inside the pill's 12 pt padding with a few points to spare, in every language and with long numbers.
+    @Test func partsFitTheUprightPillWidth() {
+        let inner = RecordingPill.uprightWidth - 24
         for l in AppLanguage.allCases {
-            let done = fit(GoldPillButton(label: "Done", action: {}).environment(\.locale, l.locale))
-            #expect(done.width <= RecordingPill.uprightWidth - 24 - 4, "\(l): \(done.width) of \(RecordingPill.uprightWidth - 24)")
+            for n in [0, 3, 128, 1000] {
+                let count = fit(MistakeCount(mistakes: n, centred: true).environment(\.locale, l.locale))
+                #expect(count.width <= inner - 2, "\(l) \(n): \(count.width) of \(inner)")
+            }
+            let done = fit(DoneCircleButton(action: {}).environment(\.locale, l.locale))
+            #expect(done.width <= inner - 2, "\(l) Done: \(done.width) of \(inner)")
+            #expect(done.height >= 44 && DoneCircleButton.diameter >= 44, "44 pt hit target")
         }
+    }
+
+    /// One gap between every pair of neighbouring parts and the same padding above the first and below the last: the pill's height is
+    /// exactly its four parts plus `uprightGap` five times (three gaps, two paddings), in every language and with long numbers.
+    @Test func uprightGapsAreEqual() {
+        let g = RecordingPill.uprightGap
+        for l in AppLanguage.allCases {
+            for n in [0, 3, 128] {
+                let circle = fit(ScoreCircle(percent: 92).environment(\.locale, l.locale))
+                let count = fit(MistakeCount(mistakes: n, centred: true).environment(\.locale, l.locale))
+                let eye = fit(RoundIconButton(systemImage: "eye", label: "Show whole page", style: .plain, action: {}))
+                let done = fit(DoneCircleButton(action: {}).environment(\.locale, l.locale))
+                let pillSize = fit(RecordingPill(percent: 92, mistakes: n, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: .vertical)
+                    .environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection))
+                let expected = 2 * g + circle.height + count.height + eye.height + done.height + 3 * g
+                #expect(pillSize.height == expected, "\(l) \(n): \(pillSize.height) vs \(expected)")
+            }
+        }
+    }
+
+    /// The pill fits the window at the smallest size that gets the side bar, with room above and below.
+    @Test func uprightPillFitsTheSmallestSideBarWindow() {
+        let pill = fit(RecordingPill(percent: 92, mistakes: 128, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: .vertical))
+        #expect(pill.height + 2 * 40 < 600, "\(pill.height)")
     }
 
     @Test func horizontalPillIsUnchanged() {

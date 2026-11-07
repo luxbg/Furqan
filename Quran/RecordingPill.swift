@@ -59,8 +59,12 @@ struct RecordingPill: View {
     var onDone: () -> Void
     /// The pill's height; with the bar's bottom padding it is the room the page keeps clear (`PageFit.barHeight`).
     static let height: CGFloat = 76
-    /// Width of the upright pill (side bar): Done's face (about 76 pt in the widest language) plus the pill's own 12 pt padding each side plus slack.
-    static let uprightWidth: CGFloat = 108
+    /// Width of the upright pill (side bar): the widest part (the mistakes label, about 64 pt with its padding) plus the pill's own
+    /// 12 pt padding each side plus a little slack (`SideBarTests` measures every language).
+    static let uprightWidth: CGFloat = 92
+    /// Upright: the one gap between every pair of neighbouring parts (score circle, mistake count, eye, Done), and the padding
+    /// above the first and below the last.
+    static let uprightGap: CGFloat = 12
     /// Bottom bar: contents in a row. Side bar: the same contents stacked, the pill turned upright.
     var axis: Axis = .horizontal
 
@@ -80,10 +84,10 @@ struct RecordingPill: View {
                 label: showsWholePage ? "Hide what is ahead" : "Show whole page",
                 style: .plain, isOn: showsWholePage, action: onToggleEye)
                 .alignmentGuide(.eyeCentre) { $0[VerticalAlignment.center] }
-            GoldPillButton(label: "Done", action: onDone)
+            if axis == .vertical { DoneCircleButton(action: onDone) } else { GoldPillButton(label: "Done", action: onDone) }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, axis == .vertical ? 12 : 0)
+        .padding(.vertical, axis == .vertical ? Self.uprightGap : 0)
         .frame(width: axis == .vertical ? Self.uprightWidth : nil, height: axis == .vertical ? nil : Self.height)
         .background(Capsule().fill(Theme.surface.opacity(0.96)).shadow(color: Theme.floatingShadow, radius: 15, y: 10))
         .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
@@ -101,26 +105,15 @@ struct RecordingPill: View {
         }
     }
 
-    private var layout: AnyLayout { axis == .vertical ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12)) }
+    private var layout: AnyLayout { axis == .vertical ? AnyLayout(VStackLayout(spacing: Self.uprightGap)) : AnyLayout(HStackLayout(spacing: 12)) }
 
     /// One VoiceOver element: "Score, 96 percent, 2 mistakes". It updates often, so VoiceOver does not announce each change.
     private var score: some View {
-        let stacked: AnyLayout = axis == .vertical ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
+        let stacked: AnyLayout = axis == .vertical ? AnyLayout(VStackLayout(spacing: Self.uprightGap)) : AnyLayout(HStackLayout(spacing: 12))
         return stacked {
             ScoreCircle(percent: percent)
-            VStack(alignment: axis == .vertical ? .center : .leading, spacing: 0) {
-                Text("\(mistakes)")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(mistakes > 0 ? Theme.bad : Theme.textSecondary)
-                    .padding(.horizontal, 4)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bad.opacity(flash ? 0.22 : 0)))
-                Text("Mistakes label \(mistakes)")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 4)
-            }
-            .fixedSize()
-            .frame(minWidth: axis == .vertical ? 0 : 52, alignment: axis == .vertical ? .center : .leading)
+            MistakeCount(mistakes: mistakes, flash: flash, centred: axis == .vertical)
+                .frame(minWidth: axis == .vertical ? 0 : 52, alignment: axis == .vertical ? .center : .leading)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Score"))
@@ -135,4 +128,75 @@ extension VerticalAlignment {
     }
     /// The vertical centre of the eye button; views without an eye centre on themselves.
     static let eyeCentre = VerticalAlignment(EyeCentre.self)
+}
+
+/// The mistake count with its label under it, one part of the pill.
+struct MistakeCount: View {
+    var mistakes: Int
+    var flash = false
+    var centred = false
+
+    var body: some View {
+        VStack(alignment: centred ? .center : .leading, spacing: 0) {
+            Text("\(mistakes)")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(mistakes > 0 ? Theme.bad : Theme.textSecondary)
+                .padding(.horizontal, 4)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bad.opacity(flash ? 0.22 : 0)))
+            Text("Mistakes label \(mistakes)")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 4)
+        }
+        .fixedSize()
+    }
+}
+
+/// Done in the upright pill: a gold circle with a check mark, the same size family as the round kit buttons, and the word under it.
+/// VoiceOver reads "Done" once (the visible word is hidden from it).
+struct DoneCircleButton: View {
+    var showsFocusRing = false
+    let action: () -> Void
+    static let diameter: CGFloat = 52
+
+    var body: some View {
+        Button(action: action) { EmptyView() }
+            .buttonStyle(Style(showsFocusRing: showsFocusRing))
+            .focusEffectDisabled()  // the face draws the gold ring itself
+            .accessibilityLabel(Text("Done"))
+            .help(Text("Done"))
+    }
+
+    private struct Style: ButtonStyle {
+        let showsFocusRing: Bool
+        func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, showsFocusRing: showsFocusRing) }
+
+        private struct Face: View {
+            let configuration: ButtonStyle.Configuration
+            let showsFocusRing: Bool
+            @Environment(\.isFocused) private var isFocused
+            @Environment(\.accessibilityReduceMotion) private var reduceMotion
+            @State private var hovering = false
+
+            private var pressed: Bool { configuration.isPressed || KitForcedState.value == "pressed" }
+            private var isHovering: Bool { hovering || KitForcedState.value == "hover" }
+            private var ringShown: Bool { isFocused || showsFocusRing || KitForcedState.value == "focus" }
+
+            var body: some View {
+                VStack(spacing: 2) {
+                    Circle().fill(pressed ? Theme.goldPressed : (isHovering ? Theme.goldHover : Theme.gold))
+                        .frame(width: DoneCircleButton.diameter, height: DoneCircleButton.diameter)
+                        .overlay(Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.background))
+                        .overlay { if ringShown { Circle().inset(by: -4).strokeBorder(Theme.gold, lineWidth: 2) } }
+                        .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+                    Text("Done").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1).fixedSize().accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: hovering)
+            }
+        }
+    }
 }

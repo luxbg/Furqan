@@ -77,4 +77,33 @@ final class DoneOptionsPicture: XCTestCase {
         let rep = NSBitmapImageRep(data: try XCTUnwrap(r.nsImage?.tiffRepresentation))
         try XCTUnwrap(rep?.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "\(dir)/done-options.png"))
     }
+
+    /// The upright pill and the idle column side by side: English, 128 mistakes, Arabic with Eastern and Western digits.
+    func testWriteUprightPillSheet() throws {
+        guard let dir = ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] else { throw XCTSkip("set QURAN_SHOT_DIR") }
+        func pill(_ n: Int, _ lang: AppLanguage, _ digits: DigitStyle) -> some View {
+            RecordingPill(percent: 92, mistakes: n, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: .vertical, digitStyle: digits)
+                .environment(\.locale, lang.locale).environment(\.layoutDirection, lang.layoutDirection)
+        }
+        let items: [(String, AnyView)] = [
+            ("idle", AnyView(IdleBar(axis: .vertical, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {}))),
+            ("EN 3", AnyView(pill(3, .english, .western))),
+            ("EN 128", AnyView(pill(128, .english, .western))),
+            ("AR Eastern", AnyView(pill(3, .arabic, .arabicIndic))),
+            ("AR 128 Western", AnyView(pill(128, .arabic, .western))),
+        ]
+        let board = ZStack {
+            HStack(alignment: .center, spacing: 40) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(spacing: 12) { item.1; Text(item.0).font(.system(size: 13)).foregroundStyle(Theme.textSecondary) }.frame(width: 140)
+                }
+            }
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)  // the shared centre line
+        }
+        .padding(40).background(Theme.background)
+        let r = ImageRenderer(content: board)
+        r.scale = 2
+        let rep = NSBitmapImageRep(data: try XCTUnwrap(r.nsImage?.tiffRepresentation))
+        try XCTUnwrap(rep?.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: "\(dir)/upright-pill.png"))
+    }
 }
