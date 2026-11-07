@@ -61,6 +61,14 @@ struct MistakePopoverTests {
         #expect(info.reason == .skipped && info.heard.isEmpty)
     }
 
+    /// A repeated word (دَكًّا دَكًّا, 89:21) heard with wrong marks is a vowel mistake, not a skip.
+    @Test func repeatedWordWithWrongMarksIsVowelMarks() throws {
+        let flat = Q.flat(89, 21, 5)
+        #expect(db.flatWords[flat].rawWord == db.flatWords[flat + 1].rawWord)
+        let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: "دَكَّا"), database: db))
+        #expect(info.reason == .vowelMarks && info.heard == "دَكَّا")
+    }
+
     /// A bad mis-hearing of the word itself (similar letters, not the next word) is still shown as heard.
     @Test func nearMissIsStillWrongWord() throws {
         let flat = Q.flat(1, 2, 1)  // الْحَمْدُ, next word لِلَّهِ
