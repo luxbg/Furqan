@@ -58,7 +58,7 @@ struct RecordingPill: View {
     var onToggleEye: () -> Void
     var onDone: () -> Void
     /// Width of the pill: the widest part (the mistakes label, about 64 pt with its padding) plus the pill's own
-    /// 12 pt padding each side plus a little slack (`SideBarTests` measures every language).
+    /// 12 pt padding each side plus a little slack (`BarLayoutTests` measures every language).
     static let width: CGFloat = 92
     /// The one gap between every pair of neighbouring parts (score circle, mistake count, eye, Done), and the padding above the
     /// first and below the last.

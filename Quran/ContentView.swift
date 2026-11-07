@@ -101,170 +101,167 @@ struct ContentView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let size = geo.size
-            stage(size: size)
-        }
+        GeometryReader { stage(size: $0.size) }
     }
 
     private func stage(size: CGSize) -> some View {
         ZStack {
-                // Keyed by page number rather than a fixed
-                // previous/current/next slot, so a spread that's
-                // already loaded keeps the same WKWebView instance as
-                // it moves between roles across a commit. Keying by
-                // slot instead would repurpose each slot's WKWebView
-                // to a different page's SVG on every commit, forcing
-                // a reload that briefly flashes the outgoing page's
-                // stale content back onscreen before it catches up.
-                //
-                // Dragging right (positive translation) reveals the
-                // next spread sliding in from the left, as when turning
-                // a right-to-left book.
-                ForEach(visibleRightPages, id: \.self) { right in
-                    spreadView(for: right, windowWidth: size.width)
-                        .offset(
-                            x: xOffset(
-                                for: right,
-                                containerWidth: size.width
-                            )
+            // Keyed by page number rather than a fixed
+            // previous/current/next slot, so a spread that's
+            // already loaded keeps the same WKWebView instance as
+            // it moves between roles across a commit. Keying by
+            // slot instead would repurpose each slot's WKWebView
+            // to a different page's SVG on every commit, forcing
+            // a reload that briefly flashes the outgoing page's
+            // stale content back onscreen before it catches up.
+            //
+            // Dragging right (positive translation) reveals the
+            // next spread sliding in from the left, as when turning
+            // a right-to-left book.
+            ForEach(visibleRightPages, id: \.self) { right in
+                spreadView(for: right, windowWidth: size.width)
+                    .offset(
+                        x: xOffset(
+                            for: right,
+                            containerWidth: size.width
                         )
-                }
-
-                // Sits above the page WKWebViews so the drag is never
-                // swallowed by their own event handling.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(dragGesture(width: size.width))
-                    .simultaneousGesture(
-                        TapGesture().onEnded {
-                            // This layer takes every click, so a click on a red word is forwarded to its page.
-                            guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
-                            MushafPageView.hitTestMistake { if !$0 { toggleBar() } }
-                        }
                     )
             }
-            .frame(width: size.width, height: size.height)
-            .onAppear {
-                containerWidth = size.width
-                singlePage = size.width < Self.singlePageMaxWidth
-            }
-            .onChange(of: size) { MistakePopover.close() }
-            .onChange(of: size.width) { _, newWidth in
-                containerWidth = newWidth
-                let narrow = newWidth < Self.singlePageMaxWidth
-                if narrow != singlePage { singlePage = narrow }
-            }
-            .onChange(of: singlePage) { _, _ in
-                // Layout mode changed: facing spreads need an odd right
-                // page, and cached spreads were keyed for the old mode.
-                if !singlePage { rightPage = oddPageAtOrBelow(rightPage) }
-                dragOffset = 0
-                mountedRightPages = [rightPage]
-                preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
-            }
-        .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen) {
-            if let overlay = overlayRouter.current {
-                OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused)
-                    .transition(.opacity)
-            }
-        } bar: {
-            RecitationControlBar(state: recitationBar) {
-                // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
-                // instead of the mic (dev/testing).
-                var audio: AudioSource = MicrophoneCapture()
-                if let spec = ProcessInfo.processInfo.environment["QURAN_REPLAY_AUDIO"] {
-                    let parts = spec.split(separator: ",").map(String.init)
-                    if let file = try? FileAudioSource(url: URL(fileURLWithPath: parts[0]), speed: parts.count > 1 ? Double(parts[1]) ?? 1 : 1) {
-                        audio = file
+
+            // Sits above the page WKWebViews so the drag is never
+            // swallowed by their own event handling.
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(dragGesture(width: size.width))
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        // This layer takes every click, so a click on a red word is forwarded to its page.
+                        guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
+                        MushafPageView.hitTestMistake { if !$0 { toggleBar() } }
                     }
-                }
-                overlayRouter.close()  // reciting needs the page
-                let session = RecitationSession(audio: audio, barState: recitationBar)
-                recitationSession = session
-                session.start()
-            } onStopReciting: {
-                MistakePopover.close()
-                recitationSession?.stop()
-                recitationSession = nil
-            } onHistory: {
-                showHistory()
-            } onSettings: {
-                _ = openSettings()
-            }
-            .opacity(showsBar ? 1 : 0)
-            .disabled(!showsBar)
-            .allowsHitTesting(showsBar)
-            .accessibilityHidden(!showsBar)
-            .animation(.easeOut(duration: 0.15), value: showsBar)
+                )
         }
-        .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
+        .frame(width: size.width, height: size.height)
         .onAppear {
-            if eventMonitors.isEmpty {
-                eventMonitors = [
-                    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { handleKeyDown($0) },
-                    NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { handleScroll($0) },
-                ].compactMap { $0 }
-            }
-            preload(
-                ahead: rightPage,
-                direction: .forward,
-                count: preloadLookahead
-            )
-            #if DEBUG
-            // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
-            if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
-            // QURAN_TRACK=page,n: a page recited up to its n-th word, two red, the rest ahead; no microphone.
-            if let n = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").compactMap({ Int($0) }), n.count == 2,
-               let flats = RecitationResources.load().0.flatIndicesByPage[n[0]], n[1] < flats.count {
-                var snapshot = TrackerSnapshot()
-                snapshot.phase = .tracking
-                snapshot.bound = flats[0]
-                snapshot.currentWord = flats[n[1]]
-                for (i, flat) in flats[..<n[1]].enumerated() { snapshot.statuses[flat] = [3, 11].contains(i) ? .correctAfterMistake : .correct }
-                recitationBar.tracking = snapshot
-            }
-            // QURAN_PILL=96,2: show the recording pill with that score and mistake count, no microphone (review screenshots).
-            if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
-                let n = spec.split(separator: ",").compactMap { Int($0) }
-                if n.count >= 2 { recitationBar.reviewStats = (n[0], n[1]); recitationBar.startRecording() }
-                if n.count == 3 { recitationBar.toggleEye(hintFor: .seconds(600)) }  // third value: eye tapped once, hint kept up
-            }
-            #endif
+            containerWidth = size.width
+            singlePage = size.width < Self.singlePageMaxWidth
         }
-        .onDisappear {
+        .onChange(of: size) { MistakePopover.close() }
+        .onChange(of: size.width) { _, newWidth in
+            containerWidth = newWidth
+            let narrow = newWidth < Self.singlePageMaxWidth
+            if narrow != singlePage { singlePage = narrow }
+        }
+        .onChange(of: singlePage) { _, _ in
+            // Layout mode changed: facing spreads need an odd right
+            // page, and cached spreads were keyed for the old mode.
+            if !singlePage { rightPage = oddPageAtOrBelow(rightPage) }
+            dragOffset = 0
+            mountedRightPages = [rightPage]
+            preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
+        }
+    .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen) {
+        if let overlay = overlayRouter.current {
+            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused)
+                .transition(.opacity)
+        }
+    } bar: {
+        RecitationControlBar(state: recitationBar) {
+            // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
+            // instead of the mic (dev/testing).
+            var audio: AudioSource = MicrophoneCapture()
+            if let spec = ProcessInfo.processInfo.environment["QURAN_REPLAY_AUDIO"] {
+                let parts = spec.split(separator: ",").map(String.init)
+                if let file = try? FileAudioSource(url: URL(fileURLWithPath: parts[0]), speed: parts.count > 1 ? Double(parts[1]) ?? 1 : 1) {
+                    audio = file
+                }
+            }
+            overlayRouter.close()  // reciting needs the page
+            let session = RecitationSession(audio: audio, barState: recitationBar)
+            recitationSession = session
+            session.start()
+        } onStopReciting: {
             MistakePopover.close()
-            eventMonitors.forEach(NSEvent.removeMonitor)
-            eventMonitors = []
+            recitationSession?.stop()
+            recitationSession = nil
+        } onHistory: {
+            showHistory()
+        } onSettings: {
+            _ = openSettings()
         }
-        .background(WindowReader { hostWindow = $0 })
-        .onChange(of: overlayRouter.isOpen) { _, open in
-            MistakePopover.close()
-            // Keyboard focus moves into the overlay on open and returns to where it was on close.
-            if open {
-                previousFirstResponder = hostWindow?.firstResponder  // saved before focus moves, same step
-                overlayFocused = true
-            } else if let responder = previousFirstResponder {
-                hostWindow?.makeFirstResponder(responder)
-                previousFirstResponder = nil
-            }
-            guard open else { return }
-            // An overlay opening mid-swipe must not leave a half-dragged page or stale swipe state behind.
-            scrollTranslation = 0
-            scrollVelocity = 0
-            scrollLastTime = 0
-            if dragOffset != 0 { snapBack() }
+        .opacity(showsBar ? 1 : 0)
+        .disabled(!showsBar)
+        .allowsHitTesting(showsBar)
+        .accessibilityHidden(!showsBar)
+        .animation(.easeOut(duration: 0.15), value: showsBar)
+    }
+    .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
+    .onAppear {
+        if eventMonitors.isEmpty {
+            eventMonitors = [
+                NSEvent.addLocalMonitorForEvents(matching: .keyDown) { handleKeyDown($0) },
+                NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { handleScroll($0) },
+            ].compactMap { $0 }
         }
-        .onChange(of: rightPage) { _, newValue in
-            MistakePopover.close()
-            UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
+        preload(
+            ahead: rightPage,
+            direction: .forward,
+            count: preloadLookahead
+        )
+        #if DEBUG
+        // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
+        if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
+        // QURAN_TRACK=page,n: a page recited up to its n-th word, two red, the rest ahead; no microphone.
+        if let n = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").compactMap({ Int($0) }), n.count == 2,
+           let flats = RecitationResources.load().0.flatIndicesByPage[n[0]], n[1] < flats.count {
+            var snapshot = TrackerSnapshot()
+            snapshot.phase = .tracking
+            snapshot.bound = flats[0]
+            snapshot.currentWord = flats[n[1]]
+            for (i, flat) in flats[..<n[1]].enumerated() { snapshot.statuses[flat] = [3, 11].contains(i) ? .correctAfterMistake : .correct }
+            recitationBar.tracking = snapshot
         }
-        .onChange(of: recitationBar.isRecording) { MistakePopover.close() }
-        .onChange(of: recitationBar.showsWholePage) { MistakePopover.close() }
-        .onChange(of: language) { MistakePopover.close() }
-        .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
-            followCursor(cursor)
+        // QURAN_PILL=96,2: show the recording pill with that score and mistake count, no microphone (review screenshots).
+        if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
+            let n = spec.split(separator: ",").compactMap { Int($0) }
+            if n.count >= 2 { recitationBar.reviewStats = (n[0], n[1]); recitationBar.startRecording() }
+            if n.count == 3 { recitationBar.toggleEye(hintFor: .seconds(600)) }  // third value: eye tapped once, hint kept up
         }
+        #endif
+    }
+    .onDisappear {
+        MistakePopover.close()
+        eventMonitors.forEach(NSEvent.removeMonitor)
+        eventMonitors = []
+    }
+    .background(WindowReader { hostWindow = $0 })
+    .onChange(of: overlayRouter.isOpen) { _, open in
+        MistakePopover.close()
+        // Keyboard focus moves into the overlay on open and returns to where it was on close.
+        if open {
+            previousFirstResponder = hostWindow?.firstResponder  // saved before focus moves, same step
+            overlayFocused = true
+        } else if let responder = previousFirstResponder {
+            hostWindow?.makeFirstResponder(responder)
+            previousFirstResponder = nil
+        }
+        guard open else { return }
+        // An overlay opening mid-swipe must not leave a half-dragged page or stale swipe state behind.
+        scrollTranslation = 0
+        scrollVelocity = 0
+        scrollLastTime = 0
+        if dragOffset != 0 { snapBack() }
+    }
+    .onChange(of: rightPage) { _, newValue in
+        MistakePopover.close()
+        UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
+    }
+    .onChange(of: recitationBar.isRecording) { MistakePopover.close() }
+    .onChange(of: recitationBar.showsWholePage) { MistakePopover.close() }
+    .onChange(of: language) { MistakePopover.close() }
+    .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
+        followCursor(cursor)
+    }
     }
 
     private func toggleBar() {
@@ -364,21 +361,12 @@ struct ContentView: View {
         return -CGFloat(stepsAway) * containerWidth + dragOffset
     }
 
-    @ViewBuilder
     private func spreadView(for right: Int, windowWidth: CGFloat) -> some View {
-        Group {
-            if singlePage {
-                pageView(for: right)
-            } else {
-                HStack(spacing: PageFit.spreadSpacing(width: windowWidth)) {
-                    pageView(for: right + 1)
-                    pageView(for: right)
-                }
-            }
+        PageSpread(singlePage: singlePage, windowWidth: windowWidth) {
+            pageView(for: right + 1)
+        } right: {
+            pageView(for: right)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The pages use the whole window; the bar floats over them and takes no room.
-        .padding(.bottom, PageFit.bottomMargin)
     }
 
     @ViewBuilder

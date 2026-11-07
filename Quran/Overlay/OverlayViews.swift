@@ -11,6 +11,9 @@ struct OverlayHost: View {
     /// Driven by ContentView, so the previous focus is saved before it moves.
     let keyboardFocus: FocusState<Bool>.Binding
 
+    /// The overlay's usual 48 pt side padding, or the bar's clearance when that is wider.
+    static func trailingPadding(sideInset: CGFloat) -> CGFloat { max(48, sideInset) }
+
     var body: some View {
         Group {
             switch overlay {
@@ -18,7 +21,7 @@ struct OverlayHost: View {
             case .session: SessionPlaceholder(router: router, titleFocused: $titleFocused)
             }
         }
-        .padding(.top, 40).padding(.leading, 48).padding(.trailing, max(48, sideInset)).padding(.bottom, 24)
+        .padding(.top, 40).padding(.leading, 48).padding(.trailing, Self.trailingPadding(sideInset: sideInset)).padding(.bottom, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background)  // opaque: nothing reaches the page below
         .contentShape(Rectangle())  // and no click gets through either

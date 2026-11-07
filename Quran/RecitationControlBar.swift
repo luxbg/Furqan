@@ -122,22 +122,21 @@ struct RecitationControlBar: View {
     var body: some View {
         if state.isVisible {
             // Only the visible half is in the tree, so VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
-            // The eye hint sits beside the pill, level with the eye (a guide the pill sets), as an overlay of the pill only, so the
-            // idle/recording cross-fade never moves anything.
-            ZStack {
+            // The eye hint stands beside the pill, level with the eye (a guide the pill sets). It takes the width the window has left
+            // and wraps in a narrow one; the pill stays where it is whether the hint shows or not.
+            ZStack(alignment: .trailing) {
                 if state.isRecording {
                     let stats = state.displayStats
-                    RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
-                                  onToggleEye: { state.toggleEye() }, onDone: done)
-                        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .eyeCentre)) {
-                            if state.eyeHintVisible {
-                                EyeHint(showsWholePage: state.showsWholePage)
-                                    .padding(.trailing, RecordingPill.width + 8)
-                                    .fixedSize()
-                                    .transition(.opacity)
-                            }
+                    HStack(alignment: .eyeCentre, spacing: 8) {
+                        if state.eyeHintVisible {
+                            EyeHint(showsWholePage: state.showsWholePage)
+                                .transition(.opacity)
                         }
-                        .transition(swap)
+                        RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
+                                      onToggleEye: { state.toggleEye() }, onDone: done)
+                    }
+                    .padding(.leading, Self.sideMargin)
+                    .transition(swap)
                 } else {
                     IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
                         .transition(swap)
@@ -182,9 +181,12 @@ struct EyeHint: View {
             .font(.system(size: 13))
             .foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 14)
-            .frame(height: 32)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 7)
+            .frame(minHeight: 32)
             .background(Capsule().fill(Theme.surface.opacity(0.96)))
             .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
+            .allowsHitTesting(false)  // the page under it keeps its taps (red words, hide the bar) while it shows
             .accessibilityHidden(true)
             .onAppear(perform: announce)
             .onChange(of: showsWholePage) { announce() }

@@ -110,52 +110,82 @@ struct BarLayoutTests {
         }
     }
 
-    /// The eye hint sits beside the pill, level with the eye (not with the pill's middle), and never overlaps the pill.
-    @Test func eyeHintIsLevelWithTheEyeAndBesideThePill() throws {
-        let size = CGSize(width: 560, height: 520)
-        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
-            let plain = RecitationBarState(); plain.startRecording(settings: isolatedSettings())
-            let hinted = RecitationBarState(); hinted.startRecording(settings: isolatedSettings()); hinted.toggleEye(hintFor: .seconds(60))
-            let a = try stageImage(state: plain, direction: direction, size: size)
-            let b = try stageImage(state: hinted, direction: direction, size: size)
-            let scale = CGFloat(a.pixelsWide) / size.width
-            let pillEdge = RecitationControlBar.sideMargin + RecordingPill.width
-            // The hint is what differs between the two images outside the pill (the eye icon inside it changes too).
-            var minX = 99999, maxX = -1, minY = 99999, maxY = -1
-            for y in 0..<a.pixelsHigh { for x in 0..<a.pixelsWide {
-                let px = CGFloat(x) / scale
-                guard direction == .leftToRight ? px < size.width - pillEdge : px > pillEdge else { continue }
-                guard let ca = a.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), let cb = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                if abs(ca.redComponent - cb.redComponent) > 0.05 { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) }
-            } }
-            #expect(maxX >= 0, "\(direction): the hint is drawn")
-            let pillH = fit(pill()).height
-            let g = RecordingPill.gap
-            let count = fit(MistakeCount(mistakes: 0)).height
-            let eyeCentre = (size.height - pillH) / 2 + g + 52 + g + count + g + 22
-            let hintCentreY = CGFloat(minY + maxY) / 2 / scale
-            #expect(abs(hintCentreY - eyeCentre) <= 3, "\(direction): hint at \(hintCentreY), eye at \(eyeCentre)")
-            if direction == .leftToRight { #expect(CGFloat(maxX + 1) / scale <= size.width - pillEdge - 6) }
-            else { #expect(CGFloat(minX) / scale >= pillEdge + 6) }
+    /// The eye hint sits beside the pill, level with the eye (not with the pill's middle), never overlaps the pill, and stays inside the
+    /// window with a margin even in a narrow one (it wraps), English and Arabic.
+    @Test func eyeHintIsLevelWithTheEyeBesideThePillAndInsideTheWindow() throws {
+        for size in [CGSize(width: 560, height: 520), CGSize(width: 420, height: 520), CGSize(width: 756, height: 520)] {
+            for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+                let plain = RecitationBarState(); plain.startRecording(settings: isolatedSettings())
+                let hinted = RecitationBarState(); hinted.startRecording(settings: isolatedSettings()); hinted.toggleEye(hintFor: .seconds(60))
+                let a = try stageImage(state: plain, direction: direction, size: size)
+                let b = try stageImage(state: hinted, direction: direction, size: size)
+                let scale = CGFloat(a.pixelsWide) / size.width
+                let pillEdge = RecitationControlBar.sideMargin + RecordingPill.width
+                // The hint is what differs between the two images outside the pill (the eye icon inside it changes too).
+                var minX = 99999, maxX = -1, minY = 99999, maxY = -1
+                for y in 0..<a.pixelsHigh { for x in 0..<a.pixelsWide {
+                    let px = CGFloat(x) / scale
+                    guard direction == .leftToRight ? px < size.width - pillEdge : px > pillEdge else { continue }
+                    guard let ca = a.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), let cb = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if abs(ca.redComponent - cb.redComponent) > 0.05 { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) }
+                } }
+                #expect(maxX >= 0, "\(direction) \(size): the hint is drawn")
+                let pillH = fit(pill()).height
+                let g = RecordingPill.gap
+                let count = fit(MistakeCount(mistakes: 0)).height
+                let eyeCentre = (size.height - pillH) / 2 + g + 52 + g + count + g + 22
+                let left = CGFloat(minX) / scale, right = CGFloat(maxX + 1) / scale
+                #expect(abs(CGFloat(minY + maxY) / 2 / scale - eyeCentre) <= 3, "\(direction) \(size): hint centre vs eye \(eyeCentre)")
+                if direction == .leftToRight {
+                    #expect(right <= size.width - pillEdge - 6, "\(direction) \(size): clear of the pill")
+                    #expect(left >= RecitationControlBar.sideMargin - 2, "\(direction) \(size): inside the window with a margin (left \(left))")
+                } else {
+                    #expect(left >= pillEdge + 6, "\(direction) \(size): clear of the pill")
+                    #expect(right <= size.width - RecitationControlBar.sideMargin + 2, "\(direction) \(size): inside the window with a margin (right \(right))")
+                }
+            }
         }
     }
 
-    /// Where the pages are, read from the stage's content. Idle, preparing, recording, hint up and hidden: the bar is an overlay, so the
-    /// page frame is the same in every state, at every size.
-    @Test func barStateNeverMovesThePage() {
-        final class Box { var frame: CGRect = .zero }
-        func pageFrame(_ configure: (RecitationBarState) -> Void, size: CGSize) -> CGRect {
+    /// The hint does not catch clicks, so the page under it keeps its taps (red words, click to hide the bar) while it shows. SwiftUI cannot
+    /// be asked where a click lands without a visible window, so this reads the hit-testing modifier's value off the view.
+    @Test func eyeHintHasHitTestingOff() {
+        func hitTestingValue(_ any: Any) -> Bool? {
+            let m = Mirror(reflecting: any)
+            if String(describing: type(of: any)).contains("_AllowsHitTestingModifier"), let v = m.children.first?.value as? Bool { return v }
+            for child in m.children { if let v = hitTestingValue(child.value) { return v } }
+            return nil
+        }
+        #expect(hitTestingValue(EyeHint(showsWholePage: false).body) == false)
+    }
+
+    /// The History/Session overlay keeps its content clear of the bar: its trailing padding is the bar's clearance (pill, margin, gap).
+    @Test func overlayKeepsClearOfTheBar() {
+        #expect(PageFit.barClearance == RecordingPill.width + RecitationControlBar.sideMargin + 8)
+        #expect(OverlayHost.trailingPadding(sideInset: PageFit.barClearance) == PageFit.barClearance)
+        #expect(OverlayHost.trailingPadding(sideInset: PageFit.barClearance) >= RecordingPill.width + RecitationControlBar.sideMargin)
+        #expect(OverlayHost.trailingPadding(sideInset: 0) == 48, "no bar showing: the usual padding")
+    }
+
+    /// The real spread layout (`PageSpread`, the view ContentView uses) inside the real stage: each page is in its `PageFit.cell`, the
+    /// spread is centred in the whole window, 4 pt is kept under it, and no bar state moves anything, at several sizes.
+    @Test func spreadGeometryIsTheSameInEveryBarState() {
+        final class Frames { var left = CGRect.zero, right = CGRect.zero }
+        func frames(_ configure: (RecitationBarState) -> Void, size: CGSize) -> Frames {
             let state = RecitationBarState()
             configure(state)
-            let box = Box()
-            let view = Color.clear
-                .overlay(GeometryReader { g in let _ = { box.frame = g.frame(in: .global) }(); Color.clear })
+            let f = Frames()
+            func probe(_ set: @escaping (CGRect) -> Void) -> some View {
+                GeometryReader { g in let _ = { set(g.frame(in: .global)) }(); Color.clear }
+            }
+            let single = size.width < PageFit.singlePageMaxWidth
+            let view = PageSpread(singlePage: single, windowWidth: size.width) { probe { f.left = $0 } } right: { probe { f.right = $0 } }
                 .mushafStage(background: Theme.background, overlay: { EmptyView() }, bar: { RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {}) })
                 .frame(width: size.width, height: size.height)
             let host = NSHostingView(rootView: view)
             host.frame = CGRect(origin: .zero, size: size)
             host.layoutSubtreeIfNeeded()
-            return box.frame
+            return f
         }
         let states: [(String, (RecitationBarState) -> Void)] = [
             ("idle", { _ in }),
@@ -165,9 +195,20 @@ struct BarLayoutTests {
             ("hidden", { $0.toggle() }),
         ]
         for size in [CGSize(width: 420, height: 760), CGSize(width: 756, height: 949), CGSize(width: 900, height: 880), CGSize(width: 1512, height: 912)] {
-            let idle = pageFrame({ _ in }, size: size)
-            #expect(idle.size == size, "the pages get the whole window at \(size)")
-            for (name, configure) in states { #expect(pageFrame(configure, size: size) == idle, "\(name) at \(size)") }
+            let cell = PageFit.cell(windowWidth: size.width, windowHeight: size.height)
+            let idle = frames({ _ in }, size: size)
+            #expect(idle.right.size == cell, "right page in its cell at \(size): \(idle.right.size) vs \(cell)")
+            #expect(idle.right.maxY == size.height - PageFit.bottomMargin && idle.right.minY == 0, "whole height less the bottom margin at \(size)")
+            if size.width < PageFit.singlePageMaxWidth {
+                #expect(idle.right.minX == 0 && idle.right.maxX == size.width, "one page spans the window at \(size)")
+            } else {
+                #expect(idle.left.size == cell && abs(idle.left.minX + (size.width - idle.right.maxX)) < 0.01, "spread centred in the whole window at \(size)")
+                #expect(abs(idle.right.minX - idle.left.maxX - PageFit.spreadSpacing(width: size.width)) < 0.01, "spacing at \(size)")
+            }
+            for (name, configure) in states {
+                let f = frames(configure, size: size)
+                #expect(f.left == idle.left && f.right == idle.right, "\(name) at \(size)")
+            }
         }
     }
 }
@@ -184,10 +225,8 @@ final class BarRenderTests: XCTestCase {
 
     /// One page's cell in a window, as ContentView lays it out.
     static func cell(window: CGSize, before: Bool) -> CGSize {
-        let single = window.width < PageFit.singlePageMaxWidth
-        let spacing = single ? 0 : PageFit.spreadSpacing(width: window.width)
-        let inset = before ? legacyBottomInset(windowHeight: window.height) : PageFit.bottomMargin
-        return CGSize(width: single ? window.width : (window.width - spacing) / 2, height: window.height - inset)
+        let after = PageFit.cell(windowWidth: window.width, windowHeight: window.height)
+        return before ? CGSize(width: after.width, height: window.height - legacyBottomInset(windowHeight: window.height)) : after
     }
 
     /// Height of the gold frame in a render, from its first to its last gold row in the middle columns.

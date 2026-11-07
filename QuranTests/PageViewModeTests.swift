@@ -225,6 +225,10 @@ final class PagePictureTests: XCTestCase {
         }
     }
 
+    /// The "before" pictures in docs/review/104 (size-before-*) are main's layout (bottom bar, `BarRenderTests.legacyBottomInset`) with
+    /// main's horizontal bar; they were drawn by the picture test of commit b71f7b4, which still had both layouts (run it in a
+    /// worktree at that commit with its window sizes changed): this test only draws the new layout.
+    ///
     /// A spread at window sizes with the real bar (the one ContentView shows, in the real overlay slot) floating over it, idle and
     /// recording; pages as the app lays them out (text pinned to the inner edges, spread centred in the window, the whole height).
     /// Files: size-after-<name>-<idle|rec>[-arabic].png. Arabic (QURAN_SHOT_AR=1): Arabic strings, bar on the left.
@@ -241,7 +245,9 @@ final class PagePictureTests: XCTestCase {
     /// The pill after the eye was tapped: the hint beside the pill, level with the eye, over the page.
     func testWriteHintPicture() async throws {
         let dir = try dir()
-        try await writeWindow(size: CGSize(width: 1512, height: 912), recording: true, hint: true, arabic: false, to: "\(dir)/size-after-typical-hint.png")
+        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("narrow", CGSize(width: 420, height: 760))] {
+            try await writeWindow(size: size, recording: true, hint: true, arabic: false, to: "\(dir)/size-after-\(name)-hint.png")
+        }
     }
 
     private func writeWindow(size: CGSize, recording: Bool, hint: Bool, arabic: Bool, to path: String) async throws {

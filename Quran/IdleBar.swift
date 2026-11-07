@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The resting bar: History, the mic, Settings in one column at the window's side, History on top. Hit targets are 52 pt and up
-/// (more than the 44 pt minimum); they may need to grow for fingers on a phone later.
+/// The resting bar: History, the mic, Settings in one column at the window's side, History on top. Hit targets are 52 pt (History,
+/// Settings) and 68 pt (mic), above the 44 pt minimum; they may need to grow for fingers on a phone later.
 struct IdleBar: View {
     /// Between tapping start (or Done) and the pipeline being ready: the mic shows a spinner, the rest waits.
     var isPreparing: Bool
