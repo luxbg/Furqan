@@ -39,7 +39,6 @@ struct ContentView: View {
     @State private var hostWindow: NSWindow?
     @State private var previousFirstResponder: NSResponder?
     @FocusState private var overlayFocused: Bool
-    @State private var barHeight: CGFloat = 0
     @AppStorage(AppLanguage.key) private var language = AppLanguage.systemRawValue
     private let maxMountedSpreads = 20
     /// How many extra spreads beyond the immediate neighbor to
@@ -101,9 +100,11 @@ struct ContentView: View {
         )
     }
 
-    /// The window's size is read once, here, so the bar and the pages are laid out from the same size in the same pass.
     var body: some View {
-        GeometryReader { stage(size: $0.size) }
+        GeometryReader { geo in
+            let size = geo.size
+            stage(size: size)
+        }
     }
 
     private func stage(size: CGSize) -> some View {
@@ -121,7 +122,7 @@ struct ContentView: View {
                 // next spread sliding in from the left, as when turning
                 // a right-to-left book.
                 ForEach(visibleRightPages, id: \.self) { right in
-                    spreadView(for: right, windowSize: size)
+                    spreadView(for: right, windowWidth: size.width)
                         .offset(
                             x: xOffset(
                                 for: right,
@@ -162,13 +163,13 @@ struct ContentView: View {
                 mountedRightPages = [rightPage]
                 preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
             }
-        .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen, barAlignment: usesSideBar(size) ? .trailing : .bottom) {
+        .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen) {
             if let overlay = overlayRouter.current {
-                OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: showsBar && !usesSideBar(size) ? barHeight : 0, sideInset: showsBar && usesSideBar(size) ? PageFit.sideBarWidth : 0, keyboardFocus: $overlayFocused)
+                OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused)
                     .transition(.opacity)
             }
         } bar: {
-            RecitationControlBar(state: recitationBar, axis: usesSideBar(size) ? .vertical : .horizontal) {
+            RecitationControlBar(state: recitationBar) {
                 // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
                 // instead of the mic (dev/testing).
                 var audio: AudioSource = MicrophoneCapture()
@@ -191,8 +192,6 @@ struct ContentView: View {
             } onSettings: {
                 _ = openSettings()
             }
-            // Measures the bar as drawn, including its own 28 pt bottom padding; the overlay adds no outer padding.
-            .background(GeometryReader { Color.clear.preference(key: BarHeightKey.self, value: $0.size.height) })
             .opacity(showsBar ? 1 : 0)
             .disabled(!showsBar)
             .allowsHitTesting(showsBar)
@@ -200,7 +199,6 @@ struct ContentView: View {
             .animation(.easeOut(duration: 0.15), value: showsBar)
         }
         .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
-        .onPreferenceChange(BarHeightKey.self) { barHeight = $0 }
         .onAppear {
             if eventMonitors.isEmpty {
                 eventMonitors = [
@@ -288,9 +286,6 @@ struct ContentView: View {
         recitationBar.isRecording && !overlayRouter.isOpen && (page == rightPage || (!singlePage && page == rightPage + 1))
     }
 
-    /// The bar stands upright on the side of the window when the empty margin beside the spread is wide enough; see `PageFit`.
-    private func usesSideBar(_ size: CGSize) -> Bool { PageFit.usesSideBar(width: size.width, height: size.height) }
-
     /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.
     private var showsBar: Bool {
         overlayRouter.showsBar(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing)
@@ -370,19 +365,20 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func spreadView(for right: Int, windowSize: CGSize) -> some View {
+    private func spreadView(for right: Int, windowWidth: CGFloat) -> some View {
         Group {
             if singlePage {
                 pageView(for: right)
             } else {
-                HStack(spacing: PageFit.spreadSpacing(width: windowSize.width)) {
+                HStack(spacing: PageFit.spreadSpacing(width: windowWidth)) {
                     pageView(for: right + 1)
                     pageView(for: right)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, PageFit.bottomInset(windowWidth: windowSize.width, windowHeight: windowSize.height))
+        // The pages use the whole window; the bar floats over them and takes no room.
+        .padding(.bottom, PageFit.bottomMargin)
     }
 
     @ViewBuilder
@@ -605,11 +601,6 @@ struct ContentView: View {
             return event
         }
     }
-}
-
-private struct BarHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 /// Hands back the window a view lives in as soon as it has one (and nil if it leaves).

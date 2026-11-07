@@ -49,7 +49,7 @@ struct ScoreCircle: View {
     }
 }
 
-/// The bar while a session records (variant C of #24): the score circle, the mistake count, the eye and Done.
+/// The bar while a session records, standing upright at the window's side: the score circle, the mistake count, the eye and Done.
 /// No elapsed time is ever drawn. The eye only shows or hides the page; the score does not depend on it.
 struct RecordingPill: View {
     var percent: Int
@@ -57,16 +57,12 @@ struct RecordingPill: View {
     var showsWholePage: Bool
     var onToggleEye: () -> Void
     var onDone: () -> Void
-    /// The pill's height; with the bar's bottom padding it is the room the page keeps clear (`PageFit.barHeight`).
-    static let height: CGFloat = 76
-    /// Width of the upright pill (side bar): the widest part (the mistakes label, about 64 pt with its padding) plus the pill's own
+    /// Width of the pill: the widest part (the mistakes label, about 64 pt with its padding) plus the pill's own
     /// 12 pt padding each side plus a little slack (`SideBarTests` measures every language).
-    static let uprightWidth: CGFloat = 92
-    /// Upright: the one gap between every pair of neighbouring parts (score circle, mistake count, eye, Done), and the padding
-    /// above the first and below the last.
-    static let uprightGap: CGFloat = 12
-    /// Bottom bar: contents in a row. Side bar: the same contents stacked, the pill turned upright.
-    var axis: Axis = .horizontal
+    static let width: CGFloat = 92
+    /// The one gap between every pair of neighbouring parts (score circle, mistake count, eye, Done), and the padding above the
+    /// first and below the last.
+    static let gap: CGFloat = 12
 
     /// Read here so a change in Settings reaches the pill; tests pass their own.
     var digitStyle: DigitStyle = AppSettings.shared.digitStyle
@@ -77,18 +73,18 @@ struct RecordingPill: View {
     @State private var flashTask: Task<Void, Never>?
 
     var body: some View {
-        layout {
+        VStack(spacing: Self.gap) {
             score
             RoundIconButton(
                 systemImage: showsWholePage ? "eye" : "eye.slash",
                 label: showsWholePage ? "Hide what is ahead" : "Show whole page",
                 style: .plain, isOn: showsWholePage, action: onToggleEye)
                 .alignmentGuide(.eyeCentre) { $0[VerticalAlignment.center] }
-            if axis == .vertical { DoneCircleButton(action: onDone) } else { GoldPillButton(label: "Done", action: onDone) }
+            DoneCircleButton(action: onDone)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, axis == .vertical ? Self.uprightGap : 0)
-        .frame(width: axis == .vertical ? Self.uprightWidth : nil, height: axis == .vertical ? nil : Self.height)
+        .padding(.vertical, Self.gap)
+        .frame(width: Self.width)
         .background(Capsule().fill(Theme.surface.opacity(0.96)).shadow(color: Theme.floatingShadow, radius: 15, y: 10))
         .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
         .environment(\.locale, digitStyle.locale(from: locale))
@@ -105,15 +101,11 @@ struct RecordingPill: View {
         }
     }
 
-    private var layout: AnyLayout { axis == .vertical ? AnyLayout(VStackLayout(spacing: Self.uprightGap)) : AnyLayout(HStackLayout(spacing: 12)) }
-
     /// One VoiceOver element: "Score, 96 percent, 2 mistakes". It updates often, so VoiceOver does not announce each change.
     private var score: some View {
-        let stacked: AnyLayout = axis == .vertical ? AnyLayout(VStackLayout(spacing: Self.uprightGap)) : AnyLayout(HStackLayout(spacing: 12))
-        return stacked {
+        VStack(spacing: Self.gap) {
             ScoreCircle(percent: percent)
-            MistakeCount(mistakes: mistakes, flash: flash, centred: axis == .vertical)
-                .frame(minWidth: axis == .vertical ? 0 : 52, alignment: axis == .vertical ? .center : .leading)
+            MistakeCount(mistakes: mistakes, flash: flash)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Score"))
@@ -134,10 +126,9 @@ extension VerticalAlignment {
 struct MistakeCount: View {
     var mistakes: Int
     var flash = false
-    var centred = false
 
     var body: some View {
-        VStack(alignment: centred ? .center : .leading, spacing: 0) {
+        VStack(spacing: 0) {
             Text("\(mistakes)")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(mistakes > 0 ? Theme.bad : Theme.textSecondary)

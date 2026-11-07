@@ -105,14 +105,13 @@ final class RecitationBarState {
     }
 }
 
-/// Bottom-docked control for live recitation.
+/// The control for live recitation: an upright column floating over the pages at the trailing edge (the left in Arabic), vertically
+/// centred. It never affects the layout of the pages.
 ///
 /// Idle it is `IdleBar` (History, mic, Settings). Recording, `RecordingPill` replaces it in the same slot (never both at once).
 /// Tapping the page content anywhere toggles the whole control's visibility - `state.toggle()` - independent of whether a session is in progress.
 struct RecitationControlBar: View {
     var state: RecitationBarState
-    /// `.vertical`: the bar for the side strip (`PageFit.usesSideBar`), the same controls stacked.
-    var axis: Axis = .horizontal
     var onStartReciting: () -> Void
     var onStopReciting: () -> Void
     var onHistory: () -> Void
@@ -122,43 +121,35 @@ struct RecitationControlBar: View {
 
     var body: some View {
         if state.isVisible {
-            // Only the visible half is in the tree, so the bar is as tall as what it shows (the overlay inset reads that),
-            // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
-            // Horizontal: the hint sits above the pill. Upright: it sits beside the pill, level with the eye (a guide the pill sets), as an
-            // overlay of the pill only, so the idle/recording cross-fade never moves anything.
-            ZStack(alignment: .bottom) {
-                if state.isRecording, state.eyeHintVisible, axis == .horizontal {
-                    EyeHint(showsWholePage: state.showsWholePage)
-                        .padding(.bottom, 88)
-                        .transition(.opacity)
-                }
+            // Only the visible half is in the tree, so VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
+            // The eye hint sits beside the pill, level with the eye (a guide the pill sets), as an overlay of the pill only, so the
+            // idle/recording cross-fade never moves anything.
+            ZStack {
                 if state.isRecording {
                     let stats = state.displayStats
                     RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
-                                  onToggleEye: { state.toggleEye() }, onDone: done, axis: axis)
+                                  onToggleEye: { state.toggleEye() }, onDone: done)
                         .overlay(alignment: Alignment(horizontal: .trailing, vertical: .eyeCentre)) {
-                            if state.eyeHintVisible, axis == .vertical {
+                            if state.eyeHintVisible {
                                 EyeHint(showsWholePage: state.showsWholePage)
-                                    .padding(.trailing, RecordingPill.uprightWidth + 8)
+                                    .padding(.trailing, RecordingPill.width + 8)
                                     .fixedSize()
                                     .transition(.opacity)
                             }
                         }
                         .transition(swap)
                 } else {
-                    IdleBar(axis: axis, isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
+                    IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
                         .transition(swap)
                 }
             }
             .animation(.easeOut(duration: 0.2), value: state.isRecording)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.eyeHintVisible)
-            .padding(axis == .vertical ? .trailing : .bottom, axis == .vertical ? Self.sideMargin : Self.bottomPadding)
+            .padding(.trailing, Self.sideMargin)
         }
     }
 
-    /// Space under the bar; with the pill's height it is what the page keeps clear (`PageFit.barHeight`).
-    static let bottomPadding: CGFloat = 28
-    /// Side bar: space between the bar and the window edge (the trailing edge, so the left in Arabic).
+    /// Space between the bar and the window edge (the trailing edge, so the left in Arabic).
     static let sideMargin: CGFloat = 16
 
     private var swap: AnyTransition {
@@ -182,7 +173,7 @@ struct RecitationControlBar: View {
 func statsText(_ s: (percent: Int, mistakes: Int)) -> Text { Text("\(s.percent)% \u{00B7} \(s.mistakes) mistakes") }
 
 
-/// The line above the pill after the eye is tapped. Not focusable: VoiceOver gets the same words as an announcement.
+/// The line beside the pill after the eye is tapped. Not focusable: VoiceOver gets the same words as an announcement.
 struct EyeHint: View {
     var showsWholePage: Bool
 

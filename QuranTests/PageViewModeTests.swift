@@ -178,44 +178,9 @@ final class PageRevealTests: XCTestCase {
     }
 }
 
-/// Room for the bar and the gap between pages, checked on real renders at several window sizes.
-@MainActor
-final class PageFitRenderTests: XCTestCase {
-    func testBarClearsTextAtSeveralWindowSizes() async throws {
-        for size in [CGSize(width: 1512, height: 912), CGSize(width: 1100, height: 760), CGSize(width: 1300, height: 1000), CGSize(width: 1800, height: 1100), CGSize(width: 900, height: 700)] {
-            let inset = PageFit.bottomBarInset(windowHeight: size.height)
-            let viewSize = CGSize(width: (size.width - PageFit.spreadSpacing(width: size.width)) / 2, height: size.height - inset)
-            let web = try await PageWeb.load(page: 415, size: viewSize)
-            let rep = try await PageWeb.snapshot(web)
-            let scale = CGFloat(rep.pixelsHigh) / viewSize.height
-            // Last text row: the lowest near-white pixel above the frame's bottom edge (the page number sits below it).
-            let px = try XCTUnwrap(rep.bitmapData)
-            let bpp = rep.bitsPerPixel / 8, rowBytes = rep.bytesPerRow
-            func at(_ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int, a: Int) {
-                let p = px + y * rowBytes + x * bpp
-                return (Int(p[0]), Int(p[1]), Int(p[2]), bpp > 3 ? Int(p[3]) : 255)
-            }
-            func isGold(_ x: Int, _ y: Int) -> Bool { let c = at(x, y); return c.a > 128 && c.r > 140 && c.b < 115 && c.r - c.b > 60 }
-            func isText(_ x: Int, _ y: Int) -> Bool { let c = at(x, y); return c.a > 230 && c.r > 230 && c.g > 230 && c.b > 230 }
-            var frameBottom = 0
-            search: for y in stride(from: rep.pixelsHigh - 1, through: 0, by: -1) {
-                for x in stride(from: 0, to: rep.pixelsWide, by: 3) where isGold(x, y) { frameBottom = y; break search }
-            }
-            var textBottom = 0
-            search: for y in stride(from: frameBottom - 6, through: 0, by: -1) {
-                for x in 0..<rep.pixelsWide where isText(x, y) { textBottom = y; break search }
-            }
-            XCTAssertGreaterThan(textBottom, 0, "found text at \(size)")
-            let belowText = (viewSize.height - CGFloat(textBottom) / scale) + inset
-            print("fit \(size): inset \(inset), text ends \(belowText) above window bottom, bar \(PageFit.barHeight)")
-            XCTAssertGreaterThanOrEqual(belowText, PageFit.barHeight, "text clears the bar at \(size): \(belowText) vs \(PageFit.barHeight)")
-        }
-    }
-
-    func testInsetIsDerivedFromTheBarAndShrinksWithTallerWindows() {
-        XCTAssertEqual(PageFit.barHeight, RecordingPill.height + RecitationControlBar.bottomPadding)
-        XCTAssertGreaterThan(PageFit.bottomBarInset(windowHeight: 700), PageFit.bottomBarInset(windowHeight: 1100))
-        XCTAssertGreaterThanOrEqual(PageFit.bottomBarInset(windowHeight: 3000), 0)
+/// The gap between the two pages of a spread.
+final class SpreadSpacingTests: XCTestCase {
+    func testSpreadSpacing() {
         XCTAssertEqual(PageFit.spreadSpacing(width: 420), 16)
         XCTAssertEqual(PageFit.spreadSpacing(width: 900), 22.5, accuracy: 0.01)
         XCTAssertEqual(PageFit.spreadSpacing(width: 3000), 40)
@@ -260,72 +225,54 @@ final class PagePictureTests: XCTestCase {
         }
     }
 
-    /// A spread at window sizes with the real bar (the one ContentView shows, in the real overlay slot) drawn over it, before (always the
-    /// bottom bar) and after (the bar the window gets), idle and recording; pages as the app lays them out (text pinned to the inner
-    /// edges, spread centred in the window). Files: size-<tag>-<name>-<idle|rec>[-ar].png. Arabic (QURAN_SHOT_AR=1): Arabic strings and
-    /// the bar on the left.
+    /// A spread at window sizes with the real bar (the one ContentView shows, in the real overlay slot) floating over it, idle and
+    /// recording; pages as the app lays them out (text pinned to the inner edges, spread centred in the window, the whole height).
+    /// Files: size-after-<name>-<idle|rec>[-arabic].png. Arabic (QURAN_SHOT_AR=1): Arabic strings, bar on the left.
     func testWriteSizingPictures() async throws {
         let dir = try dir()
         let arabic = ProcessInfo.processInfo.environment["QURAN_SHOT_AR"] != nil
-        let edge = SideBarTests.switchWidth(height: 912)
-        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("wide", CGSize(width: 1800, height: 912)), ("mid", CGSize(width: 1100, height: 760)), ("small", CGSize(width: 900, height: 760)), ("narrow", CGSize(width: 420, height: 760)),
-                             ("below", CGSize(width: edge - 1, height: 912)), ("above", CGSize(width: edge + 1, height: 912))] {
-            for tag in ["before", "after"] {
-                for recording in [false, true] {
-                    let side = tag == "after" && PageFit.usesSideBar(width: size.width, height: size.height)
-                    let each = SideBarRenderTests.cell(window: size, sideBar: side)
-                    let single = size.width < PageFit.singlePageMaxWidth
-                    let spacing = single ? 0 : PageFit.spreadSpacing(width: size.width)
-                    let inset = side ? PageFit.sideBottomInset : PageFit.bottomBarInset(windowHeight: size.height)
-                    let canvas = NSImage(size: size)
-                    canvas.lockFocus()
-                    NSColor(red: 0.141, green: 0.137, blue: 0.133, alpha: 1).setFill()
-                    NSRect(origin: .zero, size: size).fill()
-                    // Left page is the even one (trailing-aligned), the right page the odd one (leading-aligned).
-                    for (i, page) in (single ? [415] : [416, 415]).enumerated() {
-                        let align: MushafPageView.TextAlign = single ? .center : (page % 2 == 1 ? .leading : .trailing)
-                        let web = try await PageWeb.load(page: page, size: each, align: align)
-                        let rep = try await PageWeb.snapshot(web)
-                        let image = NSImage(size: each); image.addRepresentation(rep)
-                        image.draw(in: NSRect(x: CGFloat(i) * (each.width + spacing), y: inset, width: each.width, height: each.height))
-                    }
-                    Self.bar(size: size, recording: recording, vertical: side, arabic: arabic, hint: false)?.draw(in: NSRect(origin: .zero, size: size))
-                    canvas.unlockFocus()
-                    try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), "\(dir)/size-\(tag)-\(name)-\(recording ? "rec" : "idle")\(arabic ? "-ar" : "").png")
-                }
+        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("half", CGSize(width: 756, height: 949)), ("mid", CGSize(width: 900, height: 880)), ("narrow", CGSize(width: 420, height: 760))] {
+            for recording in [false, true] {
+                try await writeWindow(size: size, recording: recording, hint: false, arabic: arabic, to: "\(dir)/size-after-\(name)-\(recording ? "rec" : "idle")\(arabic ? "-arabic" : "").png")
             }
         }
     }
 
-    /// The upright pill after the eye was tapped: the hint beside the pill, level with the eye, over the page's margin.
+    /// The pill after the eye was tapped: the hint beside the pill, level with the eye, over the page.
     func testWriteHintPicture() async throws {
         let dir = try dir()
-        let size = CGSize(width: 1800, height: 912)
-        let each = SideBarRenderTests.cell(window: size, sideBar: true)
-        let spacing = PageFit.spreadSpacing(width: size.width)
+        try await writeWindow(size: CGSize(width: 1512, height: 912), recording: true, hint: true, arabic: false, to: "\(dir)/size-after-typical-hint.png")
+    }
+
+    private func writeWindow(size: CGSize, recording: Bool, hint: Bool, arabic: Bool, to path: String) async throws {
+        let each = BarRenderTests.cell(window: size, before: false)
+        let single = size.width < PageFit.singlePageMaxWidth
+        let spacing = single ? 0 : PageFit.spreadSpacing(width: size.width)
         let canvas = NSImage(size: size)
         canvas.lockFocus()
         NSColor(red: 0.141, green: 0.137, blue: 0.133, alpha: 1).setFill()
         NSRect(origin: .zero, size: size).fill()
-        for (i, page) in [416, 415].enumerated() {
-            let web = try await PageWeb.load(page: page, size: each, align: page % 2 == 1 ? .leading : .trailing)
+        // Left page is the even one (trailing-aligned), the right page the odd one (leading-aligned).
+        for (i, page) in (single ? [415] : [416, 415]).enumerated() {
+            let align: MushafPageView.TextAlign = single ? .center : (page % 2 == 1 ? .leading : .trailing)
+            let web = try await PageWeb.load(page: page, size: each, align: align)
             let image = NSImage(size: each); image.addRepresentation(try await PageWeb.snapshot(web))
-            image.draw(in: NSRect(x: CGFloat(i) * (each.width + spacing), y: PageFit.sideBottomInset, width: each.width, height: each.height))
+            image.draw(in: NSRect(x: CGFloat(i) * (each.width + spacing), y: PageFit.bottomMargin, width: each.width, height: each.height))
         }
-        Self.bar(size: size, recording: true, vertical: true, arabic: false, hint: true)?.draw(in: NSRect(origin: .zero, size: size))
+        Self.bar(size: size, recording: recording, arabic: arabic, hint: hint)?.draw(in: NSRect(origin: .zero, size: size))
         canvas.unlockFocus()
-        try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), "\(dir)/size-after-wide-hint.png")
+        try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), path)
     }
 
     /// The upright pill and the idle column side by side: English, 128 mistakes, Arabic with Eastern and Western digits.
     func testWriteUprightPillSheet() throws {
         let dir = try dir()
         func pill(_ n: Int, _ lang: AppLanguage, _ digits: DigitStyle) -> some View {
-            RecordingPill(percent: 92, mistakes: n, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: .vertical, digitStyle: digits)
+            RecordingPill(percent: 92, mistakes: n, showsWholePage: false, onToggleEye: {}, onDone: {}, digitStyle: digits)
                 .environment(\.locale, lang.locale).environment(\.layoutDirection, lang.layoutDirection)
         }
         let items: [(String, AnyView)] = [
-            ("idle", AnyView(IdleBar(axis: .vertical, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {}))),
+            ("idle", AnyView(IdleBar(isPreparing: false, onHistory: {}, onStart: {}, onSettings: {}))),
             ("EN 3", AnyView(pill(3, .english, .western))),
             ("EN 128", AnyView(pill(128, .english, .western))),
             ("AR Eastern", AnyView(pill(3, .arabic, .arabicIndic))),
@@ -346,7 +293,7 @@ final class PagePictureTests: XCTestCase {
     }
 
     /// The real bar in the real slot, transparent around it, the size of the window.
-    private static func bar(size: CGSize, recording: Bool, vertical: Bool, arabic: Bool, hint: Bool) -> NSImage? {
+    private static func bar(size: CGSize, recording: Bool, arabic: Bool, hint: Bool) -> NSImage? {
         let state = RecitationBarState()
         if recording {
             state.reviewStats = (92, 3)
@@ -355,8 +302,8 @@ final class PagePictureTests: XCTestCase {
         }
         let language: AppLanguage = arabic ? .arabic : .english
         let view = Color.clear
-            .mushafStage(background: .clear, barAlignment: vertical ? .trailing : .bottom, overlay: { EmptyView() },
-                         bar: { RecitationControlBar(state: state, axis: vertical ? .vertical : .horizontal, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {}) })
+            .mushafStage(background: .clear, overlay: { EmptyView() },
+                         bar: { RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {}) })
             .frame(width: size.width, height: size.height)
             .environment(\.locale, language.locale).environment(\.layoutDirection, language.layoutDirection)
         let renderer = ImageRenderer(content: view)

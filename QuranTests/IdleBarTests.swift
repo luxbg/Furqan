@@ -19,18 +19,20 @@ struct IdleBarTests {
         return img
     }
 
+    private static let barSize = CGSize(width: 108, height: 200)
+
     private func idleBar(_ l: AppLanguage, preparing: Bool = false) throws -> NSBitmapImageRep {
-        try image(lang(IdleBar(isPreparing: preparing, onHistory: {}, onStart: {}, onSettings: {}), l), size: CGSize(width: 200, height: 68))
+        try image(lang(IdleBar(isPreparing: preparing, onHistory: {}, onStart: {}, onSettings: {}), l), size: Self.barSize)
     }
 
-    /// Light, unsaturated (icon-coloured) pixels in the left and right thirds; the gold mic is the middle third.
-    private func ink(_ img: NSBitmapImageRep) -> (left: Int, right: Int) {
-        var left = 0, right = 0
+    /// Light, unsaturated (icon-coloured) pixels in the top and bottom fifths (the History and Settings buttons); the gold mic is between.
+    private func ink(_ img: NSBitmapImageRep) -> (top: Int, bottom: Int) {
+        var top = 0, bottom = 0
         for y in 0..<img.pixelsHigh { for x in 0..<img.pixelsWide {
             guard let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.brightnessComponent > 0.6, c.saturationComponent < 0.25 else { continue }
-            if x < img.pixelsWide / 3 { left += 1 } else if x >= img.pixelsWide * 2 / 3 { right += 1 }
+            if y < img.pixelsHigh * 2 / 5 { top += 1 } else if y >= img.pixelsHigh * 3 / 5 { bottom += 1 }
         } }
-        return (left, right)
+        return (top, bottom)
     }
 
     /// Bounds of the gold (mic) pixels in points, from the top-left.
@@ -45,31 +47,31 @@ struct IdleBarTests {
         return CGRect(x: Double(minX) / s, y: Double(minY) / s, width: Double(maxX - minX + 1) / s, height: Double(maxY - minY + 1) / s)
     }
 
-    /// Clock and gear have different amounts of ink (about 6% apart), so a swap shows in the counts; mirroring the arrow keeps its count.
-    @Test func historyAndSettingsSwapSidesInArabic() throws {
+    /// The column does not mirror: History stays on top and Settings at the bottom in Arabic (clock and gear differ in ink, so a swap shows).
+    @Test func historyStaysOnTopInArabic() throws {
         let en = ink(try idleBar(.english)), ar = ink(try idleBar(.arabic))
-        let step = max(en.left, en.right) / 50
-        #expect(abs(en.left - en.right) > 2 * step, "en \(en): clock and gear must differ for a swap to show")
-        #expect(abs(ar.left - en.right) <= step && abs(ar.right - en.left) <= step, "en \(en) ar \(ar)")
+        let step = max(en.top, en.bottom) / 50
+        #expect(abs(en.top - en.bottom) > 2 * step, "en \(en): clock and gear must differ for a swap to show")
+        #expect(abs(ar.top - en.top) <= step && abs(ar.bottom - en.bottom) <= step, "en \(en) ar \(ar)")
     }
 
-    /// Board A: mic 68 pt, centred in the row, its bottom 28 pt above the window edge: the idle bar is as tall as the idle row.
-    @Test func idleRowSitsAtBoardAOffset() throws {
+    /// Mic 68 pt, on the bar's centre line (16 pt from the trailing edge plus half the bar), vertically centred in the window.
+    @Test func idleColumnSitsOnTheCentreLine() throws {
         let size = CGSize(width: 400, height: 300)
         let state = RecitationBarState()
         let bar = RecitationControlBar(state: state, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {})
-        let img = try image(lang(bar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom), .english), size: size)
+        let img = try image(lang(bar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing), .english), size: size)
         let mic = try gold(img, points: size)
         #expect(abs(mic.width - 68) <= 2 && abs(mic.height - 68) <= 2)
-        #expect(abs(size.height - mic.maxY - 28) <= 2)
-        #expect(abs(mic.midX - size.width / 2) <= 2)
+        #expect(abs(size.width - mic.midX - (RecitationControlBar.sideMargin + RecordingPill.width / 2)) <= 2)
+        #expect(abs(mic.midY - size.height / 2) <= 2)
     }
 
     /// Preparing: History and Settings dim (the disabled look), the mic stays gold.
     @Test func disabledButtonsLookDisabled() throws {
         let ready = ink(try idleBar(.english)), preparing = ink(try idleBar(.english, preparing: true))
-        #expect(preparing.left < ready.left / 4 && preparing.right < ready.right / 4)
-        #expect(try gold(try idleBar(.english, preparing: true), points: CGSize(width: 200, height: 68)).width > 60)
+        #expect(preparing.top < ready.top / 4 && preparing.bottom < ready.bottom / 4)
+        #expect(try gold(try idleBar(.english, preparing: true), points: Self.barSize).width > 60)
     }
 
     @Test func focusRingDrawsInGold() throws {
@@ -111,11 +113,11 @@ struct IdleBarTests {
     /// The busy mic's spinner is dark on gold, not the near-invisible default grey.
     @Test func busySpinnerIsDarkOnGold() throws {
         let img = try idleBar(.english, preparing: true)
-        let scale = Double(img.pixelsWide) / 200
+        let scale = Double(img.pixelsWide) / Self.barSize.width
         var dark = 0
         for y in 0..<img.pixelsHigh { for x in 0..<img.pixelsWide {
             // Within 14 pt of the mic's centre only the spinner can be dark: the gold is bright and the mic glyph is replaced.
-            guard hypot(Double(x) - 100 * scale, Double(y) - 34 * scale) < 14 * scale,
+            guard hypot(Double(x) - Self.barSize.width / 2 * scale, Double(y) - Self.barSize.height / 2 * scale) < 14 * scale,
                   let c = img.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.brightnessComponent < 0.3 else { continue }
             dark += 1
         } }
