@@ -124,17 +124,26 @@ struct RecitationControlBar: View {
         if state.isVisible {
             // Only the visible half is in the tree, so the bar is as tall as what it shows (the overlay inset reads that),
             // and VoiceOver never sees the hidden half. They cross-fade as one replaces the other.
-            // Upright, the eye hint lines up with the eye (a guide the pill sets), the pill itself stays centred.
-            ZStack(alignment: axis == .vertical ? Alignment(horizontal: .trailing, vertical: .eyeCentre) : .bottom) {
-                if state.isRecording, state.eyeHintVisible {
+            // Horizontal: the hint sits above the pill. Upright: it sits beside the pill, level with the eye (a guide the pill sets), as an
+            // overlay of the pill only, so the idle/recording cross-fade never moves anything.
+            ZStack(alignment: .bottom) {
+                if state.isRecording, state.eyeHintVisible, axis == .horizontal {
                     EyeHint(showsWholePage: state.showsWholePage)
-                        .padding(axis == .vertical ? .trailing : .bottom, axis == .vertical ? RecordingPill.uprightWidth + 8 : 88)
+                        .padding(.bottom, 88)
                         .transition(.opacity)
                 }
                 if state.isRecording {
                     let stats = state.displayStats
                     RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
                                   onToggleEye: { state.toggleEye() }, onDone: done, axis: axis)
+                        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .eyeCentre)) {
+                            if state.eyeHintVisible, axis == .vertical {
+                                EyeHint(showsWholePage: state.showsWholePage)
+                                    .padding(.trailing, RecordingPill.uprightWidth + 8)
+                                    .fixedSize()
+                                    .transition(.opacity)
+                            }
+                        }
                         .transition(swap)
                 } else {
                     IdleBar(axis: axis, isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)

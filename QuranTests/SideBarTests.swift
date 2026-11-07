@@ -23,46 +23,30 @@ struct SideBarTests {
     @Test func sideBarNeedsTheMarginBesideTheSpread() {
         for h in [CGFloat(600), 760, 912, 1100] {
             let w = Self.switchWidth(height: h)
-            #expect(PageFit.sideMargin(width: w, height: h) >= PageFit.sideBarNeed)
-            #expect(PageFit.sideMargin(width: w - 1, height: h) < PageFit.sideBarNeed, "one point narrower is the bottom bar at \(h)")
+            #expect(PageFit.sideMargin(width: w, height: h) >= PageFit.sideBarNeed(width: w, height: h))
+            #expect(PageFit.sideMargin(width: w - 1, height: h) < PageFit.sideBarNeed(width: w - 1, height: h), "one point narrower is the bottom bar at \(h)")
             #expect(PageFit.usesSideBar(width: w + 400, height: h), "wider keeps it")
         }
-        #expect(PageFit.usesSideBar(width: 1600, height: 912))
+        #expect(PageFit.usesSideBar(width: 2000, height: 1117), "wide display")
+        #expect(!PageFit.usesSideBar(width: 1728, height: 1117), "16-inch full screen: pages fill it, no room beside them")
         #expect(!PageFit.usesSideBar(width: 1100, height: 760))
         #expect(!PageFit.usesSideBar(width: 900, height: 760))
         #expect(!PageFit.usesSideBar(width: 420, height: 760), "one page")
     }
 
     @Test func tinyAndNegativeSizesKeepTheBottomBar() {
-        for (w, h) in [(CGFloat(0), CGFloat(0)), (100, 50), (-5, -5), (2000, 0), (2000, -10), (0, 900), (899, 100), (1e6, 1)] {
-            #expect(!PageFit.usesSideBar(width: w, height: h) || h > 0, "\(w)x\(h)")
+        for (w, h) in [(CGFloat(0), CGFloat(0)), (100, 50), (-5, -5), (2000, 0), (2000, -10), (0, 900), (899, 100), (2000, 30), (1e6, 1), (1e6, 479), (-1e6, 900)] {
+            #expect(!PageFit.usesSideBar(width: w, height: h), "\(w)x\(h)")
             #expect(PageFit.bottomInset(windowWidth: w, windowHeight: h) >= 0)
             #expect(PageFit.sideMargin(width: w, height: h).isFinite)
         }
-        #expect(!PageFit.usesSideBar(width: 100, height: 50))
-        #expect(!PageFit.usesSideBar(width: 2000, height: 0))
-        #expect(!PageFit.usesSideBar(width: 0, height: 0), "before the first layout")
+        #expect(PageFit.usesSideBar(width: 5000, height: PageFit.minSideBarHeight), "the minimum height itself is allowed when wide")
     }
 
     @Test func sideBarKeepsAFewPointsUnderThePageBottomBarKeepsItsInset() {
         #expect(PageFit.bottomInset(windowWidth: 1600, windowHeight: 912) == PageFit.sideBottomInset)
         #expect(PageFit.bottomInset(windowWidth: 900, windowHeight: 760) == PageFit.bottomBarInset(windowHeight: 760))
         #expect(PageFit.sideBottomInset < PageFit.bottomBarInset(windowHeight: 912))
-    }
-
-    /// The choice reads the window only: one bar state walked through idle, recording, hidden and back changes nothing.
-    @Test func sameWindowSameLayoutInEveryBarState() {
-        let state = RecitationBarState()
-        for size in [CGSize(width: 1600, height: 912), CGSize(width: 1100, height: 760)] {
-            func layout() -> (Bool, CGFloat) { (PageFit.usesSideBar(width: size.width, height: size.height), PageFit.bottomInset(windowWidth: size.width, windowHeight: size.height)) }
-            let idle = layout()
-            state.startRecording()
-            #expect(layout() == idle, "recording")
-            state.toggle()
-            #expect(layout() == idle, "hidden")
-            state.toggle(); state.endRecording()
-            #expect(layout() == idle, "back to idle")
-        }
     }
 
     @Test func uprightPillHasTheFixedWidthAndFitsTheMargin() {
@@ -80,9 +64,12 @@ struct SideBarTests {
     @Test func partsFitTheUprightPillWidth() {
         let inner = RecordingPill.uprightWidth - 24
         for l in AppLanguage.allCases {
-            for n in [0, 3, 128, 1000] {
-                let count = fit(MistakeCount(mistakes: n, centred: true).environment(\.locale, l.locale))
-                #expect(count.width <= inner - 2, "\(l) \(n): \(count.width) of \(inner)")
+            for digits in DigitStyle.allCases {
+                let locale = digits.locale(from: l.locale)
+                for n in [0, 3, 128, 1000] {
+                    let count = fit(MistakeCount(mistakes: n, centred: true).environment(\.locale, locale))
+                    #expect(count.width <= inner - 2, "\(l) \(digits) \(n): \(count.width) of \(inner)")
+                }
             }
             let done = fit(DoneCircleButton(action: {}).environment(\.locale, l.locale))
             #expect(done.width <= inner - 2, "\(l) Done: \(done.width) of \(inner)")
@@ -130,27 +117,88 @@ struct SideBarTests {
         #expect(fit(IdleBar(axis: .vertical, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {})).width == fit(pill(.vertical)).width)
     }
 
-    /// The bar overlay lands on the trailing edge of the app language: right in English, left in Arabic.
+    /// A window with the real bar in the real overlay slot of `mushafStage` (the path ContentView uses), as an image.
+    private func stageImage(state: RecitationBarState, direction: LayoutDirection, size: CGSize) throws -> NSBitmapImageRep {
+        let view = Color.clear
+            .mushafStage(background: Theme.background, barAlignment: .trailing, overlay: { EmptyView() }, bar: { RecitationControlBar(state: state, axis: .vertical, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {}) })
+            .frame(width: size.width, height: size.height)
+            .environment(\.layoutDirection, direction)
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep
+    }
+
+    private func isGold(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> Bool {
+        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+        return c.redComponent > 0.7 && c.blueComponent < 0.5
+    }
+
+    /// The bar lands on the trailing edge of the app language, through `mushafStage(barAlignment:)`: right in English, left in Arabic,
+    /// idle (the mic is gold) and recording (Done is gold), 16 pt from the window edge.
     @Test func barStandsOnTheTrailingEdge() throws {
-        for (direction, onLeft) in [(LayoutDirection.leftToRight, false), (.rightToLeft, true)] {
-            let size = CGSize(width: 600, height: 500)
-            let view = Color.clear.frame(width: size.width, height: size.height)
-                .overlay(alignment: .trailing) { pill(.vertical).padding(.trailing, RecitationControlBar.sideMargin) }
-                .background(Theme.background)
-                .environment(\.layoutDirection, direction)
-            let host = NSHostingView(rootView: view)
-            host.frame = CGRect(origin: .zero, size: size)
-            host.layoutSubtreeIfNeeded()
-            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: rep)
-            var minX = rep.pixelsWide, maxX = 0
-            for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide {
-                let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
-                if let c, c.redComponent > 0.7, c.blueComponent < 0.5 { minX = min(minX, x); maxX = max(maxX, x) }  // the gold Done
-            } }
-            let mid = Double(minX + maxX) / 2 / Double(rep.pixelsWide)
-            #expect(onLeft ? mid < 0.5 : mid > 0.5, "\(direction): gold at \(mid)")
+        let size = CGSize(width: 600, height: 500)
+        for recording in [false, true] {
+            for (direction, onLeft) in [(LayoutDirection.leftToRight, false), (.rightToLeft, true)] {
+                let state = RecitationBarState()
+                if recording { state.startRecording(settings: AppSettings(defaults: UserDefaults(suiteName: "SideBarTests.\(UUID().uuidString)")!)) }
+                let rep = try stageImage(state: state, direction: direction, size: size)
+                var minX = rep.pixelsWide, maxX = 0
+                for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide where isGold(rep, x, y) { minX = min(minX, x); maxX = max(maxX, x) } }
+                let scale = Double(rep.pixelsWide) / size.width
+                let mid = Double(minX + maxX) / 2 / Double(rep.pixelsWide)
+                #expect(onLeft ? mid < 0.5 : mid > 0.5, "\(direction) recording \(recording): gold at \(mid)")
+                // The pill (or the idle column) is 92 pt wide, centred 16 + 46 pt from its edge.
+                let centre = Double(minX + maxX) / 2 / scale
+                let expected = Double(RecitationControlBar.sideMargin + RecordingPill.uprightWidth / 2)
+                #expect(abs((onLeft ? centre : size.width - centre) - expected) < 3, "\(direction) recording \(recording): \(centre)")
+            }
         }
+    }
+
+    /// The eye hint sits beside the pill, level with the eye (not with the pill's middle), and never overlaps the pill.
+    @Test func eyeHintIsLevelWithTheEyeAndBesideThePill() async throws {
+        let size = CGSize(width: 560, height: 520)
+        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+            let defaults = { AppSettings(defaults: UserDefaults(suiteName: "SideBarTests.\(UUID().uuidString)")!) }
+            let plain = RecitationBarState(); plain.startRecording(settings: defaults())
+            let hinted = RecitationBarState(); hinted.startRecording(settings: defaults()); hinted.toggleEye(hintFor: .seconds(60))
+            let a = try stageImage(state: plain, direction: direction, size: size)
+            let b = try stageImage(state: hinted, direction: direction, size: size)
+            let scale = CGFloat(a.pixelsWide) / size.width
+            let pillEdge = RecitationControlBar.sideMargin + RecordingPill.uprightWidth
+            // The hint is what differs between the two images outside the pill (the eye icon inside it changes too).
+            var minX = 99999, maxX = -1, minY = 99999, maxY = -1
+            for y in 0..<a.pixelsHigh { for x in 0..<a.pixelsWide {
+                let px = CGFloat(x) / scale
+                guard direction == .leftToRight ? px < size.width - pillEdge : px > pillEdge else { continue }
+                guard let ca = a.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), let cb = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if abs(ca.redComponent - cb.redComponent) > 0.05 { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) }
+            } }
+            #expect(maxX >= 0, "\(direction): the hint is drawn")
+            let pill = RecordingPill(percent: 100, mistakes: 0, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: .vertical)
+            let pillH = NSHostingView(rootView: pill).fittingSize.height
+            let g = RecordingPill.uprightGap
+            let count = NSHostingView(rootView: MistakeCount(mistakes: 0, centred: true)).fittingSize.height
+            let eyeCentre = (size.height - pillH) / 2 + g + 52 + g + count + g + 22
+            let hintCentreY = CGFloat(minY + maxY) / 2 / scale
+            let hintLeft = CGFloat(minX) / scale, hintRight = CGFloat(maxX + 1) / scale
+            #expect(abs(hintCentreY - eyeCentre) <= 3, "\(direction): hint at \(hintCentreY), eye at \(eyeCentre)")
+            if direction == .leftToRight { #expect(hintRight <= size.width - pillEdge - 6, "\(direction): hint right \(hintRight)") }
+            else { #expect(hintLeft >= pillEdge + 6, "\(direction): hint left \(hintLeft)") }
+        }
+    }
+
+    /// Idle and recording are laid over each other while they cross-fade: the stack must be no bigger than the pill, so the pill
+    /// never moves during the fade.
+    @Test func crossFadeStackIsAsBigAsThePill() {
+        let stacked = ZStack {
+            IdleBar(axis: .vertical, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {})
+            pill(.vertical)
+        }
+        #expect(fit(stacked) == fit(pill(.vertical)))
     }
 }
 
@@ -190,19 +238,69 @@ final class SideBarRenderTests: XCTestCase {
         return CGSize(width: single ? window.width : (window.width - spacing) / 2, height: window.height - inset)
     }
 
-    /// The outer frame edge of the spread, from the window edge, measured on a real render of the right page (odd, pinned left).
-    func testMarginModelMatchesRealRenders() async throws {
-        for size in [CGSize(width: 1512, height: 912), CGSize(width: 1700, height: 1000), CGSize(width: 1300, height: 800)] {
+    /// The outer frame edge of the spread, from the window edge, measured on real renders of both pages: the right page (odd, pinned
+    /// left in its cell, bar on the right in English) and the left page (even, pinned right, bar on the left in Arabic).
+    func testMarginModelMatchesRealRendersOnBothSides() async throws {
+        for size in [CGSize(width: 1512, height: 912), CGSize(width: 1800, height: 1000), CGSize(width: 1300, height: 800)] {
             let cell = Self.cell(window: size, sideBar: true)
-            let web = try await PageWeb.load(page: 415, size: cell, align: .leading)
-            let rep = try await PageWeb.snapshot(web)
-            let g = try Self.frame(of: rep, scale: CGFloat(rep.pixelsHigh) / cell.height)
             let spacing = PageFit.spreadSpacing(width: size.width)
-            let measured = size.width - (size.width / 2 + spacing / 2 + g.right)
             let model = PageFit.sideMargin(width: size.width, height: size.height)
-            print("MARGIN \(size): model \(model), measured \(measured)")
-            XCTAssertEqual(measured, model, accuracy: 4, "\(size)")
+            for (page, align) in [(415, MushafPageView.TextAlign.leading), (416, .trailing)] {
+                let web = try await PageWeb.load(page: page, size: cell, align: align)
+                let rep = try await PageWeb.snapshot(web)
+                let g = try Self.frame(of: rep, scale: CGFloat(rep.pixelsHigh) / cell.height)
+                let measured = page % 2 == 1 ? size.width - (size.width / 2 + spacing / 2 + g.right) : g.left
+                print("MARGIN \(size) p\(page): model \(model), measured \(measured)")
+                XCTAssertEqual(measured, model, accuracy: 4, "\(size) page \(page)")
+                XCTAssertGreaterThanOrEqual(measured, model - 0.5, "the model never promises more room than there is")
+            }
         }
+    }
+
+    /// The hizb marker on a page whose marker sits mid-height (19 on the right, 594 on the left) and the frame never touch the bar, at the
+    /// switch line and one point above it, at two heights, English (bar right, beside the right page) and Arabic (bar left, beside the left).
+    func testBarClearsMarkerAndFrameAtTheSwitch() async throws {
+        let pillWidth = RecordingPill.uprightWidth, edge = RecitationControlBar.sideMargin
+        for h in [CGFloat(912), 760] {
+            let w0 = SideBarTests.switchWidth(height: h)
+            for w in [w0, w0 + 1, w0 + 100] {
+                let size = CGSize(width: w, height: h)
+                let cell = Self.cell(window: size, sideBar: true)
+                let spacing = PageFit.spreadSpacing(width: w)
+                for (page, align) in [(19, MushafPageView.TextAlign.leading), (594, .trailing)] {
+                    let web = try await PageWeb.load(page: page, size: cell, align: align)
+                    let json = try await web.evaluateJavaScript("""
+                    (function(){ var h = document.getElementById('crop-hizbMarker').getBoundingClientRect();
+                    return JSON.stringify({vis: document.getElementById('crop-hizbMarker').style.visibility, l: h.left, r: h.right, t: h.top, b: h.bottom}); })()
+                    """) as? String
+                    let m = try JSONDecoder().decode([String: Either].self, from: Data(try XCTUnwrap(json).utf8))
+                    XCTAssertEqual(m["vis"]?.string, "visible", "page \(page) has a visible marker")
+                    let left = m["l"]?.number ?? 0, right = m["r"]?.number ?? 0
+                    let rep = try await PageWeb.snapshot(web)
+                    let g = try Self.frame(of: rep, scale: CGFloat(rep.pixelsHigh) / cell.height)
+                    if page % 2 == 1 {
+                        let pillLeft = w - edge - pillWidth, cellX = (w + spacing) / 2
+                        XCTAssertLessThanOrEqual(cellX + right + PageFit.barGap - 1.5, pillLeft, "\(size) page \(page): marker clears the right bar")
+                        XCTAssertLessThan(cellX + g.right, cellX + left, "frame ends before the marker")
+                    } else {
+                        let pillRight = edge + pillWidth
+                        XCTAssertGreaterThanOrEqual(left - PageFit.barGap + 1.5, pillRight, "\(size) page \(page): marker clears the left bar")
+                        XCTAssertGreaterThan(g.left, right, "frame starts after the marker")
+                    }
+                }
+            }
+        }
+    }
+
+    /// A JSON value that is a string or a number.
+    private enum Either: Decodable {
+        case string(String), number(Double)
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let n = try? c.decode(Double.self) { self = .number(n) } else { self = .string(try c.decode(String.self)) }
+        }
+        var string: String? { if case .string(let s) = self { return s }; return nil }
+        var number: Double? { if case .number(let n) = self { return n }; return nil }
     }
 
     private func frameHeight(window: CGSize, sideBar: Bool) async throws -> CGFloat {

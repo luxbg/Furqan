@@ -32,23 +32,34 @@ enum PageFit {
     static let cropWidth: CGFloat = 299.2, cropHeight: CGFloat = 467.4
     static let frameWidth: CGFloat = 293.2, frameInset: CGFloat = 3
     static let rowChrome: CGFloat = headerRow + footerRow + 4
-    /// How far the hizb marker reaches past the frame at the largest page size (measured 41 pt on page 415; a little over).
-    static let markerReach: CGFloat = 48
+    /// How far the hizb marker reaches past the frame, in page units: the 2-unit gap plus the 37-unit-wide marker, the same on all 239
+    /// pages that have one (scanned on every page; a little over). It scales with the page, so at 1512x912 it is about 73 pt.
+    static let markerReachUnits: CGFloat = 39.1
     static let barGap: CGFloat = 8
-    /// What the upright bar needs between the page frame and the window edge: marker, gap, pill, and the pill's distance to the edge.
+    /// Below this window height the side bar is not offered (the upright pill needs room above and below).
+    static let minSideBarHeight: CGFloat = 480
+    /// The bar's own width: pill, its distance to the window edge, and the gap to what is beside it.
     static var sideBarWidth: CGFloat { RecordingPill.uprightWidth + RecitationControlBar.sideMargin + barGap }
-    static var sideBarNeed: CGFloat { sideBarWidth + markerReach }
+
+    /// Page scale (points per page unit) in the layout with the full window height.
+    static func pageScale(width: CGFloat, height: CGFloat) -> CGFloat {
+        let spacing = spreadSpacing(width: width)
+        return max(0, min((height - sideBottomInset - rowChrome) / cropHeight, (width - spacing) / 2 / cropWidth))
+    }
+
+    /// What the upright bar needs between the page frame and the window edge: the hizb marker (it scales with the page), then the bar.
+    static func sideBarNeed(width: CGFloat, height: CGFloat) -> CGFloat {
+        sideBarWidth + markerReachUnits * pageScale(width: width, height: height)
+    }
 
     /// Empty space between the window edge and the outer frame edge of the spread, laid out with the full window height.
     static func sideMargin(width: CGFloat, height: CGFloat) -> CGFloat {
-        let spacing = spreadSpacing(width: width)
-        let scale = max(0, min((height - sideBottomInset - rowChrome) / cropHeight, (width - spacing) / 2 / cropWidth))
-        return width / 2 - spacing / 2 - (frameInset + frameWidth) * scale
+        width / 2 - spreadSpacing(width: width) / 2 - (frameInset + frameWidth) * pageScale(width: width, height: height)
     }
 
-    /// Which bar the window gets. Two pages only (a single page keeps the bottom bar) and never in a window too small to lay out.
+    /// Which bar the window gets. Two pages only (a single page keeps the bottom bar), and never in a window too short for the pill.
     static func usesSideBar(width: CGFloat, height: CGFloat) -> Bool {
-        width >= singlePageMaxWidth && height > 0 && sideMargin(width: width, height: height) >= sideBarNeed
+        width >= singlePageMaxWidth && height >= minSideBarHeight && sideMargin(width: width, height: height) >= sideBarNeed(width: width, height: height)
     }
 
     /// Space under the pages: a few points with the side bar (the page uses the height), else `bottomBarInset`.

@@ -107,8 +107,7 @@ struct ContentView: View {
     }
 
     private func stage(size: CGSize) -> some View {
-        GeometryReader { geo in
-            ZStack {
+        ZStack {
                 // Keyed by page number rather than a fixed
                 // previous/current/next slot, so a spread that's
                 // already loaded keeps the same WKWebView instance as
@@ -122,11 +121,11 @@ struct ContentView: View {
                 // next spread sliding in from the left, as when turning
                 // a right-to-left book.
                 ForEach(visibleRightPages, id: \.self) { right in
-                    spreadView(for: right, windowSize: geo.size)
+                    spreadView(for: right, windowSize: size)
                         .offset(
                             x: xOffset(
                                 for: right,
-                                containerWidth: geo.size.width
+                                containerWidth: size.width
                             )
                         )
                 }
@@ -135,7 +134,7 @@ struct ContentView: View {
                 // swallowed by their own event handling.
                 Color.clear
                     .contentShape(Rectangle())
-                    .gesture(dragGesture(width: geo.size.width))
+                    .gesture(dragGesture(width: size.width))
                     .simultaneousGesture(
                         TapGesture().onEnded {
                             // This layer takes every click, so a click on a red word is forwarded to its page.
@@ -144,13 +143,13 @@ struct ContentView: View {
                         }
                     )
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .frame(width: size.width, height: size.height)
             .onAppear {
-                containerWidth = geo.size.width
-                singlePage = geo.size.width < Self.singlePageMaxWidth
+                containerWidth = size.width
+                singlePage = size.width < Self.singlePageMaxWidth
             }
-            .onChange(of: geo.size) { MistakePopover.close() }
-            .onChange(of: geo.size.width) { _, newWidth in
+            .onChange(of: size) { MistakePopover.close() }
+            .onChange(of: size.width) { _, newWidth in
                 containerWidth = newWidth
                 let narrow = newWidth < Self.singlePageMaxWidth
                 if narrow != singlePage { singlePage = narrow }
@@ -163,7 +162,6 @@ struct ContentView: View {
                 mountedRightPages = [rightPage]
                 preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
             }
-        }
         .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen, barAlignment: usesSideBar(size) ? .trailing : .bottom) {
             if let overlay = overlayRouter.current {
                 OverlayHost(overlay: overlay, router: $overlayRouter, bottomInset: showsBar && !usesSideBar(size) ? barHeight : 0, sideInset: showsBar && usesSideBar(size) ? PageFit.sideBarWidth : 0, keyboardFocus: $overlayFocused)

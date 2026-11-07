@@ -260,14 +260,15 @@ final class PagePictureTests: XCTestCase {
         }
     }
 
-    /// A spread at window sizes with the real bar drawn over it, before (always the bottom bar) and after (the bar the window gets),
-    /// idle and recording; the pages sit as the app lays them out (text pinned to the inner edges, spread centred in the window).
-    /// Files: size-<tag>-<name>-<idle|rec>.png. Arabic: QURAN_SHOT_AR=1 (the bar on the left edge).
+    /// A spread at window sizes with the real bar (the one ContentView shows, in the real overlay slot) drawn over it, before (always the
+    /// bottom bar) and after (the bar the window gets), idle and recording; pages as the app lays them out (text pinned to the inner
+    /// edges, spread centred in the window). Files: size-<tag>-<name>-<idle|rec>[-ar].png. Arabic (QURAN_SHOT_AR=1): Arabic strings and
+    /// the bar on the left.
     func testWriteSizingPictures() async throws {
         let dir = try dir()
         let arabic = ProcessInfo.processInfo.environment["QURAN_SHOT_AR"] != nil
         let edge = SideBarTests.switchWidth(height: 912)
-        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("mid", CGSize(width: 1100, height: 760)), ("small", CGSize(width: 900, height: 760)), ("narrow", CGSize(width: 420, height: 760)),
+        for (name, size) in [("typical", CGSize(width: 1512, height: 912)), ("wide", CGSize(width: 1800, height: 912)), ("mid", CGSize(width: 1100, height: 760)), ("small", CGSize(width: 900, height: 760)), ("narrow", CGSize(width: 420, height: 760)),
                              ("below", CGSize(width: edge - 1, height: 912)), ("above", CGSize(width: edge + 1, height: 912))] {
             for tag in ["before", "after"] {
                 for recording in [false, true] {
@@ -288,26 +289,78 @@ final class PagePictureTests: XCTestCase {
                         let image = NSImage(size: each); image.addRepresentation(rep)
                         image.draw(in: NSRect(x: CGFloat(i) * (each.width + spacing), y: inset, width: each.width, height: each.height))
                     }
-                    let renderer = ImageRenderer(content: Self.bar(recording: recording, vertical: side).environment(\.layoutDirection, .leftToRight))
-                    renderer.scale = 2
-                    if let bar = renderer.nsImage {
-                        let x = side ? (arabic ? RecitationControlBar.sideMargin : size.width - RecitationControlBar.sideMargin - bar.size.width + 30) : (size.width - bar.size.width) / 2
-                        let y = side ? (size.height - bar.size.height) / 2 : RecitationControlBar.bottomPadding
-                        bar.draw(in: NSRect(x: x - (side && !arabic ? 30 : 0), y: y, width: bar.size.width, height: bar.size.height))
-                    }
+                    Self.bar(size: size, recording: recording, vertical: side, arabic: arabic, hint: false)?.draw(in: NSRect(origin: .zero, size: size))
                     canvas.unlockFocus()
-                    try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), "\(dir)/size-\(tag)-\(name)-\(recording ? "rec" : "idle").png")
+                    try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), "\(dir)/size-\(tag)-\(name)-\(recording ? "rec" : "idle")\(arabic ? "-ar" : "").png")
                 }
             }
         }
     }
 
-    private static func bar(recording: Bool, vertical: Bool) -> some View {
-        let axis: Axis = vertical ? .vertical : .horizontal
-        return Group {
-            if recording { RecordingPill(percent: 92, mistakes: 3, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: axis) }
-            else { IdleBar(axis: axis, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {}) }
+    /// The upright pill after the eye was tapped: the hint beside the pill, level with the eye, over the page's margin.
+    func testWriteHintPicture() async throws {
+        let dir = try dir()
+        let size = CGSize(width: 1800, height: 912)
+        let each = SideBarRenderTests.cell(window: size, sideBar: true)
+        let spacing = PageFit.spreadSpacing(width: size.width)
+        let canvas = NSImage(size: size)
+        canvas.lockFocus()
+        NSColor(red: 0.141, green: 0.137, blue: 0.133, alpha: 1).setFill()
+        NSRect(origin: .zero, size: size).fill()
+        for (i, page) in [416, 415].enumerated() {
+            let web = try await PageWeb.load(page: page, size: each, align: page % 2 == 1 ? .leading : .trailing)
+            let image = NSImage(size: each); image.addRepresentation(try await PageWeb.snapshot(web))
+            image.draw(in: NSRect(x: CGFloat(i) * (each.width + spacing), y: PageFit.sideBottomInset, width: each.width, height: each.height))
         }
-        .padding(30)  // room for the pill's shadow
+        Self.bar(size: size, recording: true, vertical: true, arabic: false, hint: true)?.draw(in: NSRect(origin: .zero, size: size))
+        canvas.unlockFocus()
+        try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.tiffRepresentation))), "\(dir)/size-after-wide-hint.png")
+    }
+
+    /// The upright pill and the idle column side by side: English, 128 mistakes, Arabic with Eastern and Western digits.
+    func testWriteUprightPillSheet() throws {
+        let dir = try dir()
+        func pill(_ n: Int, _ lang: AppLanguage, _ digits: DigitStyle) -> some View {
+            RecordingPill(percent: 92, mistakes: n, showsWholePage: false, onToggleEye: {}, onDone: {}, axis: .vertical, digitStyle: digits)
+                .environment(\.locale, lang.locale).environment(\.layoutDirection, lang.layoutDirection)
+        }
+        let items: [(String, AnyView)] = [
+            ("idle", AnyView(IdleBar(axis: .vertical, isPreparing: false, onHistory: {}, onStart: {}, onSettings: {}))),
+            ("EN 3", AnyView(pill(3, .english, .western))),
+            ("EN 128", AnyView(pill(128, .english, .western))),
+            ("AR Eastern", AnyView(pill(3, .arabic, .arabicIndic))),
+            ("AR 128 Western", AnyView(pill(128, .arabic, .western))),
+        ]
+        let board = ZStack {
+            HStack(alignment: .center, spacing: 40) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(spacing: 12) { item.1; Text(item.0).font(.system(size: 13)).foregroundStyle(Theme.textSecondary) }.frame(width: 140)
+                }
+            }
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)  // the shared centre line
+        }
+        .padding(40).background(Theme.background)
+        let r = ImageRenderer(content: board)
+        r.scale = 2
+        try write(try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(r.nsImage?.tiffRepresentation))), "\(dir)/upright-pill.png")
+    }
+
+    /// The real bar in the real slot, transparent around it, the size of the window.
+    private static func bar(size: CGSize, recording: Bool, vertical: Bool, arabic: Bool, hint: Bool) -> NSImage? {
+        let state = RecitationBarState()
+        if recording {
+            state.reviewStats = (92, 3)
+            state.startRecording(settings: AppSettings(defaults: UserDefaults(suiteName: "PagePictureTests.\(UUID().uuidString)")!))
+            if hint { state.toggleEye(hintFor: .seconds(600)) }
+        }
+        let language: AppLanguage = arabic ? .arabic : .english
+        let view = Color.clear
+            .mushafStage(background: .clear, barAlignment: vertical ? .trailing : .bottom, overlay: { EmptyView() },
+                         bar: { RecitationControlBar(state: state, axis: vertical ? .vertical : .horizontal, onStartReciting: {}, onStopReciting: {}, onHistory: {}, onSettings: {}) })
+            .frame(width: size.width, height: size.height)
+            .environment(\.locale, language.locale).environment(\.layoutDirection, language.layoutDirection)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        return renderer.nsImage
     }
 }
