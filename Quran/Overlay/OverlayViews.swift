@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Placeholder content for the overlay router; real History (#31+) and Session (#37) replace the bodies.
+/// Hosts the overlays: History is the shell (#31); Session is still a placeholder until #37.
 struct OverlayHost: View {
     let overlay: Overlay
     let router: Binding<OverlayRouter>
@@ -10,14 +10,22 @@ struct OverlayHost: View {
     let sideInset: CGFloat
     /// Driven by ContentView, so the previous focus is saved before it moves.
     let keyboardFocus: FocusState<Bool>.Binding
+    /// The empty state's Start reciting: closes the overlay and starts a session.
+    var onStartReciting: () -> Void = {}
+    /// Read when History appears; the store is not watched, since nothing records while the overlay is open.
+    @State private var hasSessions = false
 
     /// The overlay's usual 48 pt side padding, or the bar's clearance when that is wider.
     static func trailingPadding(sideInset: CGFloat) -> CGFloat { max(48, sideInset) }
 
+    private func refreshHasSessions() {
+        if overlay == .history { hasSessions = HistoryShell.hasSessions(in: try? SessionStore()) }
+    }
+
     var body: some View {
         Group {
             switch overlay {
-            case .history: HistoryPlaceholder(router: router, titleFocused: $titleFocused)
+            case .history: HistoryShell(router: router, titleFocused: $titleFocused, hasSessions: hasSessions, onStartReciting: onStartReciting)
             case .session: SessionPlaceholder(router: router, titleFocused: $titleFocused)
             }
         }
@@ -32,8 +40,8 @@ struct OverlayHost: View {
         .focusEffectDisabled()
         .focused(keyboardFocus)
         // VoiceOver lands on the title of whichever overlay just appeared.
-        .onAppear { titleFocused = true }
-        .onChange(of: overlay) { _, _ in titleFocused = true }
+        .onAppear { titleFocused = true; refreshHasSessions() }
+        .onChange(of: overlay) { _, _ in titleFocused = true; refreshHasSessions() }
         #if DEBUG
         // QURAN_RTL=1: preview the mirrored layout before the Arabic localisation lands (#67).
         .environment(\.layoutDirection, ProcessInfo.processInfo.environment["QURAN_RTL"] != nil ? .rightToLeft : layoutDirection)
@@ -41,7 +49,7 @@ struct OverlayHost: View {
     }
 }
 
-private struct OverlayHeader: View {
+struct OverlayHeader: View {
     let title: LocalizedStringKey
     let router: Binding<OverlayRouter>
     let titleFocused: AccessibilityFocusState<Bool>.Binding
@@ -53,25 +61,6 @@ private struct OverlayHeader: View {
                 .accessibilityFocused(titleFocused)
             Spacer()
             RoundIconButton(systemImage: "xmark", label: "Close", style: .plain) { router.wrappedValue.close() }
-        }
-    }
-}
-
-private struct HistoryPlaceholder: View {
-    let router: Binding<OverlayRouter>
-    let titleFocused: AccessibilityFocusState<Bool>.Binding
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            OverlayHeader(title: "History", router: router, titleFocused: titleFocused)
-            Button { router.wrappedValue.open(.session(Overlay.placeholderSessionID)) } label: {
-                KitRow(title: "Session", subtitle: "Placeholder session") {
-                    Image(systemName: "chevron.forward").foregroundStyle(Theme.textTertiary)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(Text("Opens the session"))
-            Spacer()
         }
     }
 }
