@@ -30,8 +30,36 @@ final class RecitationBarState {
     private(set) var eyeHintVisible = false
     @ObservationIgnored private var eyeHintTask: Task<Void, Never>?
 
+    /// True while the bar points at the eye: the reciter went quiet with the page hidden (#28). Display only; the score never reads it.
+    private(set) var stallNudgeVisible = false
+    @ObservationIgnored private var stall = StallNudge()
+    @ObservationIgnored private var stallTask: Task<Void, Never>?
+    /// Seconds on a monotonic clock; tests replace it.
+    @ObservationIgnored var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    #if DEBUG
+    @ObservationIgnored private var nudgePinnedForReview = false
+    /// QURAN_PILL=96,2,0,1: the nudge stays up for review screenshots.
+    func pinStallNudgeForReview() { nudgePinnedForReview = true; stallNudgeVisible = true }
+    #endif
+
+    /// Speech was heard: the nudge goes away and the quiet period starts again.
+    func speechHeard() {
+        stall.restart(at: clock())
+        if stallNudgeVisible { stallNudgeVisible = false }
+    }
+
+    /// Shows or hides the nudge for the clock's now: only while recording, tracking, with the page hidden and `StallNudge.silenceDelay` of quiet.
+    func updateStallNudge() {
+        #if DEBUG
+        if nudgePinnedForReview { return }
+        #endif
+        let due = isRecording && !showsWholePage && tracking?.phase == .tracking && stall.isDue(at: clock())
+        if due != stallNudgeVisible { stallNudgeVisible = due }
+    }
+
     /// The eye's tap: flips the view and shows the hint for `eyeHintDuration`. Never touches the score.
     func toggleEye(hintFor eyeHintDuration: Duration = .seconds(2.5)) {
+        speechHeard()  // tapping the eye answers the nudge and starts the quiet period again
         showsWholePage.toggle()
         eyeHintVisible = true
         eyeHintTask?.cancel()
@@ -94,6 +122,14 @@ final class RecitationBarState {
         endedAt = nil
         eyeHintVisible = false
         showsWholePage = !settings.startPageHidden
+        speechHeard()
+        stallTask?.cancel()
+        stallTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                self?.updateStallNudge()
+            }
+        }
     }
 
     func endRecording() {
@@ -101,6 +137,9 @@ final class RecitationBarState {
         isRecording = false
         eyeHintTask?.cancel()
         eyeHintVisible = false
+        stallTask?.cancel()
+        stall.stop()
+        stallNudgeVisible = false
         if startedAt != nil, endedAt == nil { endedAt = Date() }
     }
 }
@@ -131,8 +170,12 @@ struct RecitationControlBar: View {
                         if state.eyeHintVisible {
                             EyeHint(showsWholePage: state.showsWholePage)
                                 .transition(.opacity)
+                        } else if state.stallNudgeVisible {
+                            StallChip()
+                                .transition(.opacity)
                         }
                         RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
+                                      nudgesEye: state.stallNudgeVisible && !state.eyeHintVisible,
                                       onToggleEye: { state.toggleEye() }, onDone: done)
                     }
                     .padding(.leading, Self.sideMargin)
@@ -144,6 +187,7 @@ struct RecitationControlBar: View {
             }
             .animation(.easeOut(duration: 0.2), value: state.isRecording)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.eyeHintVisible)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.stallNudgeVisible)
             .padding(.trailing, Self.sideMargin)
         }
     }
@@ -171,6 +215,29 @@ struct RecitationControlBar: View {
 /// "96% \u{00B7} 2 mistakes", resolved by the environment locale so it follows the app language.
 func statsText(_ s: (percent: Int, mistakes: Int)) -> Text { Text("\(s.percent)% \u{00B7} \(s.mistakes) mistakes") }
 
+
+/// The line beside the pill when the reciter has gone quiet with the page hidden. Like `EyeHint` it takes no taps and VoiceOver gets it
+/// as an announcement; the gold edge ties it to the pulsing eye.
+struct StallChip: View {
+    var body: some View {
+        Text("Stuck? Tap the eye")
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 14)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 7)
+            .frame(minHeight: 32)
+            .background(Capsule().fill(Theme.surface.opacity(0.96)))
+            .overlay(Capsule().strokeBorder(Theme.gold, lineWidth: 1))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                var note = AttributedString(localized: "Stuck? Tap the eye")
+                note.accessibilitySpeechAnnouncementPriority = .high
+                AccessibilityNotification.Announcement(note).post()
+            }
+    }
+}
 
 /// The line beside the pill after the eye is tapped. Not focusable: VoiceOver gets the same words as an announcement.
 struct EyeHint: View {

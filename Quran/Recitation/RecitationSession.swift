@@ -21,6 +21,8 @@ nonisolated final class RecitationSession {
     private var fed = 0
     /// Set by `tick` when it fed audio; the loop only idle-sleeps otherwise.
     private var didFeed = false
+    /// The last silence event said the reciter is quiet now.
+    private var quiet = false
     private var finalWords: [String] = []
     private var published: TrackerSnapshot?
     /// Where recordings go; nil = off. Default: the real folder when the "keep recordings" setting is on.
@@ -118,7 +120,11 @@ nonisolated final class RecitationSession {
         didFeed = true
         recording?.append(chunk, start: start)
         // Silence first: an update's stop decisions need the silences up to its audio.
-        for event in detector.process(chunk, start: start) { tracker?.silence(event) }
+        for event in detector.process(chunk, start: start) {
+            tracker?.silence(event)
+            quiet = event.end == nil
+        }
+        if !quiet { Task { @MainActor [barState] in barState.speechHeard() } }  // dismisses the stall nudge; touches no score
         if let update = asr.push(chunk) {
             tracker?.asr(update)
             finalWords = (finalWords + update.final.map(\.text)).suffix(12)

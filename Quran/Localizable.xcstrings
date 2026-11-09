@@ -755,6 +755,23 @@
         }
       }
     },
+    "Stuck? Tap the eye": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuck? Tap the eye"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عالق؟ اضغط على العين"
+          }
+        }
+      }
+    },
     "Every word is visible": {
       "extractionState": "manual",
       "localizations": {

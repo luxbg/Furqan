@@ -246,7 +246,8 @@ struct ContentView: View {
         if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
             let n = spec.split(separator: ",").compactMap { Int($0) }
             if n.count >= 2 { recitationBar.reviewStats = (n[0], n[1]); recitationBar.startRecording() }
-            if n.count == 3 { recitationBar.toggleEye(hintFor: .seconds(600)) }  // third value: eye tapped once, hint kept up
+            if n.count >= 3, n[2] != 0 { recitationBar.toggleEye(hintFor: .seconds(600)) }  // third value: eye tapped once, hint kept up
+            if n.count == 4, n[3] != 0 { recitationBar.pinStallNudgeForReview() }  // fourth: the stall nudge kept up (page hidden)
         }
         #endif
     }
