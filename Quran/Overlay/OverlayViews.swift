@@ -14,18 +14,28 @@ struct OverlayHost: View {
     var onStartReciting: () -> Void = {}
     /// Read when History appears; the store is not watched, since nothing records while the overlay is open.
     @State private var hasSessions = false
+    @State private var store: SessionStore?
+    /// A session still being saved after Stop (set by whoever ends the recording); its placeholder row leads the list.
+    var pendingSession: PendingSession?
 
     /// The overlay's usual 48 pt side padding, or the bar's clearance when that is wider.
     static func trailingPadding(sideInset: CGFloat) -> CGFloat { max(48, sideInset) }
 
     private func refreshHasSessions() {
-        if overlay == .history { hasSessions = HistoryShell.hasSessions(in: try? SessionStore()) }
+        guard overlay == .history else { return }
+        #if DEBUG
+        store = HistoryFixtures.store() ?? (try? SessionStore())
+        #else
+        store = try? SessionStore()
+        #endif
+        hasSessions = HistoryShell.hasSessions(in: store)
     }
 
     var body: some View {
         Group {
             switch overlay {
-            case .history: HistoryShell(router: router, titleFocused: $titleFocused, hasSessions: hasSessions, onStartReciting: onStartReciting)
+            case .history: HistoryShell(router: router, titleFocused: $titleFocused, hasSessions: hasSessions, onStartReciting: onStartReciting,
+                                  store: store, pending: pendingSession, onOpenSession: { router.wrappedValue.open(.session($0)) })
             case .session: SessionPlaceholder(router: router, titleFocused: $titleFocused)
             }
         }

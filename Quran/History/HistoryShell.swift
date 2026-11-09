@@ -1,13 +1,18 @@
 import SwiftUI
 
 /// The History overlay body: session list on the leading side, dashboard column on the trailing side.
-/// Narrow windows stack the dashboard above the list. Content arrives later: #32 fills `HistorySessionListSlot`,
+/// Narrow windows stack the dashboard above the list. Content: #32 fills `HistorySessionListSlot`,
 /// #33/#34 fill `HistoryDashboardSlot`. This view only decides where they sit and shows the empty state.
 struct HistoryShell: View {
     let router: Binding<OverlayRouter>
     let titleFocused: AccessibilityFocusState<Bool>.Binding
     let hasSessions: Bool
     let onStartReciting: () -> Void
+    /// Where the list reads from; nil counts as no sessions.
+    var store: SessionStore?
+    /// A session still being saved after Stop; its placeholder row leads the list.
+    var pending: PendingSession?
+    var onOpenSession: (Int64) -> Void = { _ in }
 
     static let dashboardWidth: CGFloat = 340
     static let columnGap: CGFloat = 20
@@ -30,13 +35,13 @@ struct HistoryShell: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Self.columnGap) {
                             HistoryDashboardSlot(hasSessions: hasSessions)
-                            HistorySessionListSlot(hasSessions: hasSessions, onStartReciting: onStartReciting)
+                            HistorySessionListSlot(hasSessions: hasSessions, store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession)
                         }
                         .frame(maxWidth: .infinity, alignment: .top)
                     }
                 } else {
                     HStack(alignment: .top, spacing: Self.columnGap) {
-                        ScrollView { HistorySessionListSlot(hasSessions: hasSessions, onStartReciting: onStartReciting) }
+                        ScrollView { HistorySessionListSlot(hasSessions: hasSessions, store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession) }
                         ScrollView { HistoryDashboardSlot(hasSessions: hasSessions) }
                             .frame(width: Self.dashboardWidth)
                     }
@@ -46,15 +51,20 @@ struct HistoryShell: View {
     }
 }
 
-/// Where #32 puts the grouped session list. Empty until then; with no sessions it shows the empty state.
+/// The grouped session list (#32); with no sessions it shows the empty state.
 struct HistorySessionListSlot: View {
     let hasSessions: Bool
+    var store: SessionStore?
+    var pending: PendingSession?
     let onStartReciting: () -> Void
+    var onOpen: (Int64) -> Void = { _ in }
 
     var body: some View {
         Group {
-            if hasSessions {
-                Color.clear.frame(height: 1)  // #32: session list goes here
+            if hasSessions, let store {
+                HistorySessionList(store: store, pending: pending, onOpen: onOpen)
+            } else if hasSessions {
+                Color.clear.frame(height: 1)
             } else {
                 HistoryEmptyState(onStartReciting: onStartReciting)
             }

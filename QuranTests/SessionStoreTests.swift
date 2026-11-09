@@ -267,7 +267,7 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(try store.sessionList(limit: 10).first?.mistakeCount, 1)
         var clean = sample(date: 5); clean.mistakes = []; clean.words = []
         try store.save(clean)
-        XCTAssertEqual(try store.sessionList(limit: 10).map(\.mistakeCount), [0, 1])
+        XCTAssertEqual(try store.sessionList(limit: 10).map(\.mistakeCount), [1, 0])  // clean one is older
     }
 
     func testListPagesWithCursorAcrossEqualDates() throws {
