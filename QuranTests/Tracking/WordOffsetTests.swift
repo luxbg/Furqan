@@ -39,13 +39,6 @@ final class WordOffsetTests: XCTestCase {
         XCTAssertEqual(s.offsets[c], s.attempts.first?.start)
     }
 
-    func testRevealPressIsStampedWithTheClock() {
-        var t = locked()
-        t.clock(25 * blockSamples)
-        t.revealNext()
-        XCTAssertEqual(t.snapshot.committed.offsets[start + 3], 25 * blockSamples)
-    }
-
     /// First stamp wins: a later replay or repeat never moves a word.
     func testOffsetsNeverChange() {
         var t = locked()

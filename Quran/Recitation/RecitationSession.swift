@@ -23,9 +23,6 @@ nonisolated final class RecitationSession {
     private var didFeed = false
     private var finalWords: [String] = []
     private var published: TrackerSnapshot?
-    /// Reveal button presses waiting for the loop, which owns the tracker.
-    private let revealLock = NSLock()
-    private var revealRequests = 0
     /// Where recordings go; nil = off. Default: the real folder when the "keep recordings" setting is on.
     private let recordingFolder: () async throws -> URL?
     private var recording: SessionRecording?
@@ -93,10 +90,6 @@ nonisolated final class RecitationSession {
         }
     }
 
-    func revealNext() {
-        revealLock.withLock { revealRequests += 1 }
-    }
-
     func stop() {
         loopTask?.cancel()
         loopTask = nil
@@ -115,13 +108,6 @@ nonisolated final class RecitationSession {
     }
 
     private func tick() {
-        let reveals = revealLock.withLock {
-            defer { revealRequests = 0 }
-            return revealRequests
-        }
-        for _ in 0..<reveals { tracker?.revealNext() }
-        if reveals > 0 { publish() }
-
         let (samples, total) = audio.snapshot()
         let count = min(total - fed, samples.count)
         // Chunks are 300 ms; polling every ~50 ms keeps the added wait small.
