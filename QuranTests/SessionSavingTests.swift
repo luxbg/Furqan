@@ -64,6 +64,26 @@ struct SessionSavingTests {
 
     // MARK: Saving
 
+    /// The owner's bug: at Done the page already shows the recited words, but the tracker commits them only when it ends. Judging
+    /// "too short" from that snapshot threw away a whole ayah.
+    @Test func doneDoesNotJudgeFromTheSnapshotBeforeTheTrackerEnds() async throws {
+        let start = Q.flat(32, 2)
+        var tracker = RecitationTracker(reference: Q.reference)
+        tracker.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: (0..<6).map { word(Q.text(start + $0), 1 + $0) }))
+        tracker.clock(20 * blockSamples)
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = tracker.snapshot
+        #expect(state.tracking?.committed.revealed.isEmpty == true && state.tracking?.statuses.isEmpty == false)  // what the bug saw
+        let saving = make(box, state: state)
+        saving.begin()
+        #expect(state.afterDone == .saving)
+        tracker.end()
+        await saving.finished(.init(recording: nil, snapshot: tracker.snapshot, date: Date(timeIntervalSince1970: 5), duration: 4))
+        let row = try #require(try box.store.sessions().first)
+        #expect(row.firstFlat == start && row.lastFlat == start + 5)
+        #expect(state.afterDone == .saved(id: row.id, percent: 100, mistakes: 0, hasRecording: false))
+    }
+
     /// Quit waits for the session loop's hook, so the row must be written when `persist` returns: no main-actor hop, no later task.
     @Test func persistWritesTheRowBeforeItReturns() async throws {
         let box = try Box()
@@ -139,7 +159,7 @@ struct SessionSavingTests {
         let names = Names()
         let saving = make(box, state: state) { names.list.append($0) }
         saving.begin()
-        #expect(state.afterDone == .tooShort)
+        #expect(state.afterDone == .saving)  // too short is decided from the final snapshot only
         await saving.finished(fin(state, .success(Recording(audioPath: "a.m4a", seconds: 1))))
         #expect(box.saves == 0 && names.list == ["a.m4a"])
         #expect(try box.store.sessions().isEmpty)

@@ -86,13 +86,15 @@ final class SessionSaving {
         self.state = state; self.makeStore = makeStore; self.database = database; self.discard = discard; self.tooShortFor = tooShortFor
     }
 
-    /// Done was tapped: the bar says what is coming before the audio file has even closed.
+    /// Done was tapped: the bar says "Saving…" before the audio file has even closed. Whether the session was too short is decided
+    /// only from the final snapshot (`present`): words the page already shows may still be uncommitted until the tracker ends.
     func begin() {
         epoch = state.afterDoneEpoch
-        guard state.stats != nil, let touched = state.tracking.map({ $0.committed.revealed.union($0.committed.mistakeWords) }),
-              let first = touched.min(), let last = touched.max() else { showTooShort(); return }
         state.afterDone = .saving
-        state.pendingSession = PendingSession(date: state.startDate ?? Date(), firstFlat: first, lastFlat: last)
+        let shown = state.tracking?.statuses.filter { [.correct, .correctAfterMistake, .mistakeLive, .mistakeCommitted].contains($0.value) }.keys
+        if let first = shown?.min(), let last = shown?.max() {
+            state.pendingSession = PendingSession(date: state.startDate ?? Date(), firstFlat: first, lastFlat: last)
+        }
     }
 
     /// The session loop ended and the audio file is closed; the app's `onFinished` hook saves on the loop's thread and hands the

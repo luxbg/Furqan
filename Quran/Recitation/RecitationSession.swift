@@ -102,7 +102,7 @@ nonisolated final class RecitationSession {
             loopExited.signal() // the models are free; finalising the recording does not need them
             let outcome = recordingOutcome, forward = onRecording
             if let recording { await recording.finishAndReport { r in outcome.withLock { $0 = .some(r) }; forward?(r) } } else { forward?(nil) }
-            onFinished?(Finished(recording: outcome.withLock { $0 } ?? nil, snapshot: tracker.snapshot, date: startedAt,
+            onFinished?(Finished(recording: outcome.withLock { $0 } ?? nil, snapshot: self.tracker?.snapshot, date: startedAt,
                                  duration: ended.timeIntervalSince(startedAt)))
             persisted.signal()  // before the main-actor hop below, so a main-thread wait in `shutdown` cannot deadlock
             RecordingStore.sweepInBackground()
