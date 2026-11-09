@@ -2,7 +2,7 @@ import Foundation
 
 /// How a word's glyph is drawn. Raw values are what `setWordStates` in the page's JS reads.
 nonisolated enum WordRenderState: Int {
-    case visible = 0, masked = 1, red = 2, underlined = 3, hinted = 4, current = 5
+    case visible = 0, masked = 1, red = 2, underlined = 3, current = 5
     /// A masked word drawn dimmed because the eye shows the whole page. Only ever the output of `showAll`; the tracker never sets it.
     case ahead = 6
 
@@ -12,12 +12,10 @@ nonisolated enum WordRenderState: Int {
         case .hidden, .pending: self = .masked
         case .correctAfterMistake: self = .red
         case .mistakeLive, .mistakeCommitted: self = .underlined
-        case .hinted: self = .hinted
         }
     }
 
     /// Which of two words sharing one glyph wins: it reveals once all are revealed, and is underlined if any is red.
-    /// A press on Reveal shows it regardless: the word was paid for.
     fileprivate var rank: Int {
         switch self {
         case .visible: return 0
@@ -25,7 +23,6 @@ nonisolated enum WordRenderState: Int {
         case .ahead: return 3  // a masked word shown dimmed: ranks as masked. Never merged anyway: `showAll` maps after merging.
         case .red: return 2
         case .masked: return 3
-        case .hinted: return 4
         case .underlined: return 5
         }
     }

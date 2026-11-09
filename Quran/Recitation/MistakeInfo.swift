@@ -19,7 +19,7 @@ nonisolated struct MistakeInfo: Equatable {
     }
     var flat: Int
     var expected: String
-    /// Empty when nothing was heard for the word (skipped, or revealed with the button).
+    /// Empty when nothing was heard for the word (skipped).
     var heard: String
     var reason: Reason
 

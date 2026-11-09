@@ -234,7 +234,8 @@ struct ContentView: View {
         if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
             let n = spec.split(separator: ",").compactMap { Int($0) }
             if n.count >= 2 { recitationBar.reviewStats = (n[0], n[1]); recitationBar.startRecording() }
-            if n.count == 3 { recitationBar.toggleEye(hintFor: .seconds(600)) }  // third value: eye tapped once, hint kept up
+            if n.count >= 3, n[2] != 0 { recitationBar.toggleEye(hintFor: .seconds(600)) }  // third value: eye tapped once, hint kept up
+            if n.count == 4, n[3] != 0 { recitationBar.pinStallNudgeForReview() }  // fourth: the stall nudge kept up (page hidden)
         }
         #endif
     }
@@ -567,8 +568,6 @@ struct ContentView: View {
     /// Keeps the page of the next expected word on screen.
     private func followCursor(_ cursor: Int?) {
         guard let cursor, let tracking = recitationBar.tracking, tracking.phase == .tracking, dragOffset == 0 else { return }  // never mid-drag
-        // A word just revealed by the button may end its page: stay until it has been seen, the next word turns it.
-        if tracking.status(of: cursor - 1) == .hinted { return }
         let database = RecitationResources.load().0
         let page = database.slot(atFlatIndex: min(cursor, database.flatWords.count - 1)).page
         let target = singlePage ? page : oddPageAtOrBelow(page)

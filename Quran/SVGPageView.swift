@@ -468,7 +468,7 @@ struct MushafPageView: NSViewRepresentable {
                 delete __items[id]; delete __cur[id];
                 var hidden = was === 1 || was === 3;
                 if (!__still && was === 5 && to === 0) fades.push({ id: id, to: to, settle: true });
-                else if (!__still && hidden && (to === 0 || to === 2 || to === 4 || to === 5 || to === 6)) fades.push({ id: id, to: to, o0: cur ? cur.o : 0, o1: 1, k0: cur ? cur.k : 8, k1: 0 });
+                else if (!__still && hidden && (to === 0 || to === 2 || to === 5 || to === 6)) fades.push({ id: id, to: to, o0: cur ? cur.o : 0, o1: 1, k0: cur ? cur.k : 8, k1: 0 });
                 else if (!__still && was === 6 && to === 1) fades.push({ id: id, to: to, o0: cur ? cur.o : 1, o1: 0, k0: cur ? cur.k : 0, k1: 0, out: true });
                 else __applyWord(id, to);
             });

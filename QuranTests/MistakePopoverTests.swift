@@ -220,7 +220,7 @@ final class MistakeTapHitTests: XCTestCase {
         }
     }
 
-    /// Red and underlined words answer (a mistake with the eye on or off); gold, masked, hinted and plain words do not.
+    /// Red and underlined words answer (a mistake with the eye on or off); gold, masked and plain words do not.
     func testOnlyRedWordsAreHit() async throws {
         let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
         let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
@@ -233,7 +233,7 @@ final class MistakeTapHitTests: XCTestCase {
         _ = try await web.evaluateJavaScript("setWordStates({'\(id)': \(WordRenderState.underlined.rawValue)})")
         let underlined = try await hitsAnywhere()
         XCTAssertTrue(underlined, "an underlined mistake (eye off) is tappable")
-        for state in [WordRenderState.current, .masked, .hinted, .ahead] {
+        for state in [WordRenderState.current, .masked, .ahead] {
             _ = try await web.evaluateJavaScript("setWordStates({'\(id)': \(state.rawValue)})")
             let hit = try await hitsAnywhere()
             XCTAssertFalse(hit, "\(state) must not be tappable")

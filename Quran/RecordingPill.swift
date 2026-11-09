@@ -55,6 +55,8 @@ struct RecordingPill: View {
     var percent: Int
     var mistakes: Int
     var showsWholePage: Bool
+    /// The reciter went quiet with the page hidden: the eye pulses (a still ring with Reduce Motion) and VoiceOver hears why.
+    var nudgesEye = false
     var onToggleEye: () -> Void
     var onDone: () -> Void
     /// Width of the pill: the widest part (the mistakes label, about 64 pt with its padding) plus the pill's own
@@ -79,6 +81,8 @@ struct RecordingPill: View {
                 systemImage: showsWholePage ? "eye" : "eye.slash",
                 label: showsWholePage ? "Hide what is ahead" : "Show whole page",
                 style: .plain, isOn: showsWholePage, action: onToggleEye)
+                .overlay { if nudgesEye { EyePulse() } }
+                .accessibilityHint(nudgesEye ? Text("Stuck? Tap the eye") : Text(verbatim: ""))
                 .alignmentGuide(.eyeCentre) { $0[VerticalAlignment.center] }
             DoneCircleButton(action: onDone)
         }
@@ -111,6 +115,20 @@ struct RecordingPill: View {
         .accessibilityLabel(Text("Score"))
         .accessibilityValue(Text("\(percent) percent, \(mistakes) mistakes"))
         .accessibilityAddTraits(.updatesFrequently)
+    }
+}
+
+/// A gold ring around the eye that breathes; still under Reduce Motion.
+private struct EyePulse: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var big = false
+
+    var body: some View {
+        Circle().strokeBorder(Theme.gold, lineWidth: 2)
+            .scaleEffect(big && !reduceMotion ? 1.18 : 1)
+            .opacity(big && !reduceMotion ? 0.35 : 1)
+            .allowsHitTesting(false)
+            .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { big = true } }
     }
 }
 
