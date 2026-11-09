@@ -5,16 +5,22 @@ struct OnboardingSheet: View {
     let settings: AppSettings
     let begin: () -> Void
     let skip: () -> Void
+    /// Off in tests: the app becoming active would read the real microphone permission.
+    private let refreshesOnActivate: Bool
     @State private var mic: MicState
     @Environment(\.layoutDirection) private var layoutDirection
-    @AccessibilityFocusState private var titleFocused: Bool
 
-    init(settings: AppSettings, begin: @escaping () -> Void, skip: @escaping () -> Void, initialMic: MicAccess = .current) {
+    init(settings: AppSettings, begin: @escaping () -> Void, skip: @escaping () -> Void, initialMic: MicAccess = .current,
+         refreshesOnActivate: Bool = true) {
+        self.refreshesOnActivate = refreshesOnActivate
         self.settings = settings
         self.begin = begin
         self.skip = skip
         _mic = State(initialValue: MicState(initialMic))
     }
+
+    /// One key for the visible title and the VoiceOver announcement.
+    private static let title = "Welcome to Furqan"
 
     private var language: Binding<AppLanguage> {
         Binding(get: { settings.language ?? AppLanguage.current }, set: { settings.language = $0 })
@@ -22,9 +28,8 @@ struct OnboardingSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("Welcome to Furqan").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.text)
+            Text(LocalizedStringKey(Self.title)).font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityFocused($titleFocused)
                 .padding(.trailing, 64)  // clear of Skip
             VStack(alignment: .leading, spacing: 8) {
                 Text("Language").font(.system(size: 11, weight: .medium)).tracking(layoutDirection == .rightToLeft ? 0 : 0.9).textCase(.uppercase).foregroundStyle(Theme.textSecondary)
@@ -53,17 +58,14 @@ struct OnboardingSheet: View {
             .padding(.top, 6).padding(.trailing, 12)
         }
         .environment(\.colorScheme, .dark)  // like the mistake popover: every Theme colour is a fixed dark one, so the sheet is dark in both system themes
-        // VoiceOver: the title is announced (works without focus), and focus is also set, twice, a run-loop turn apart, because a
-        // focus set before the accessibility tree has the title is dropped. Neither could be checked with VoiceOver here (it cannot be driven headless).
+        // VoiceOver hears the title once, as an announcement. Focus is not used: setting it before the accessibility tree has the title is
+        // dropped, and doing both would read the title twice. Not checked with VoiceOver (it cannot be driven headless).
         .task {
-            let title = String(localized: "Welcome to Furqan", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
-            AccessibilityNotification.Announcement(title).post()
-            titleFocused = true
-            try? await Task.sleep(for: .milliseconds(100))
-            titleFocused = true
+            let l = AppLanguage.current
+            AccessibilityNotification.Announcement(String(localized: String.LocalizationValue(Self.title), bundle: l.bundle, locale: l.locale)).post()
         }
         // Back from System Settings: the status may have changed.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in mic.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if refreshesOnActivate { mic.refresh() } }
     }
 }
 

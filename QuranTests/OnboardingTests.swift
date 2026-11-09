@@ -50,18 +50,25 @@ final class OnboardingTests: XCTestCase {
     /// The sheet's controls, pressed through accessibility: Begin and Skip each call their own closure and not the other's.
     @MainActor func testBeginAndSkipButtonsAreWired() throws {
         var begun = 0, skipped = 0
-        let host = NSHostingView(rootView: OnboardingSheet(settings: settings(), begin: { begun += 1 }, skip: { skipped += 1 }, initialMic: .authorized))
+        // English pinned: the buttons are found by their labels, whatever the system language.
+        let sheet = OnboardingSheet(settings: settings(), begin: { begun += 1 }, skip: { skipped += 1 }, initialMic: .authorized,
+                                    refreshesOnActivate: false).environment(\.locale, Locale(identifier: "en"))
+        let host = NSHostingView(rootView: sheet)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 420), styleMask: [.titled], backing: .buffered, defer: true)
-        window.contentView = host  // never shown
-        host.layoutSubtreeIfNeeded()
-        func press(_ label: String) throws {
-            let button = try XCTUnwrap(Self.element(in: host, label: label), "no \(label) button")
-            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))  // the BOOL result is not a pointer: ignored, the closures say what happened
+        try withExtendedLifetime(window) {  // NSView.window is weak: the window must outlive the presses
+            window.contentView = host  // never shown
+            host.layoutSubtreeIfNeeded()
+            let press = NSSelectorFromString("accessibilityPerformPress")  // private to SwiftUI's nodes: fail clearly if it goes away
+            func tap(_ label: String) throws {
+                let button = try XCTUnwrap(Self.element(in: host, label: label), "no \(label) button in the accessibility tree")
+                guard button.responds(to: press) else { return XCTFail("\(type(of: button)) no longer answers accessibilityPerformPress") }
+                _ = button.perform(press)  // the BOOL result is not a pointer: ignored, the closures say what happened
+            }
+            try tap("Begin")
+            XCTAssertEqual([begun, skipped], [1, 0])
+            try tap("Skip")
+            XCTAssertEqual([begun, skipped], [1, 1])
         }
-        try press("Begin")
-        XCTAssertEqual([begun, skipped], [1, 0])
-        try press("Skip")
-        XCTAssertEqual([begun, skipped], [1, 1])
     }
 
     /// First accessibility element under `root` whose label is `label`.
