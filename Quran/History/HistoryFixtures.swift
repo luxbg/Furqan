@@ -3,6 +3,14 @@ import Foundation
 
 /// QURAN_HISTORY_FIXTURE=normal|long: an in-memory History full of made-up sessions, for review screenshots. Never touches the real store.
 enum HistoryFixtures {
+    /// QURAN_HISTORY_SAVING=1: a placeholder row as if a session had just stopped.
+    static func pending(environment: [String: String] = ProcessInfo.processInfo.environment) -> PendingSession? {
+        guard environment["QURAN_HISTORY_SAVING"] != nil else { return nil }
+        let w = RecitationResources.load().0.flatWords
+        guard let a = w.firstIndex(where: { $0.surah == 67 && $0.ayahNumber == 1 }), let b = w.lastIndex(where: { $0.surah == 67 && $0.ayahNumber == 12 }) else { return nil }
+        return PendingSession(date: Date(), firstFlat: a, lastFlat: b)
+    }
+
     static func store(environment: [String: String] = ProcessInfo.processInfo.environment) -> SessionStore? {
         guard let kind = environment["QURAN_HISTORY_FIXTURE"], let store = try? SessionStore(path: ":memory:") else { return nil }
         let db = RecitationResources.load().0

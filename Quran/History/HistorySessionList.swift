@@ -141,7 +141,10 @@ nonisolated struct HistoryText {
         guard language != .arabic else { return nil }
         let n = SurahNames.all
         guard let a = n[r.first.surah] else { return nil }
-        if r.isOneSurah { return a.transliteration + " · " + a.translation }
+        if r.isOneSurah {
+            func key(_ x: String) -> String { x.lowercased().filter(\.isLetter) }
+            return key(a.transliteration) == key(a.translation) ? a.transliteration : a.transliteration + " · " + a.translation  // "Ya-Sin · Ya Sin" says it twice
+        }
         return a.transliteration + " – " + (n[r.last.surah]?.transliteration ?? "")
     }
 
@@ -378,17 +381,17 @@ struct HistorySessionList: View {
         .id(r.id)
     }
 
+    /// One wrapping line (a narrow window breaks it between parts instead of cutting words).
     private func meta(_ r: HistoryRow, text: HistoryText) -> some View {
-        HStack(spacing: 12) {
-            Text(text.time(r.record.date))
-            if r.isSaving {
-                Text(text.scoring)
-            } else {
-                Text(text.pages(r))
-                Text(text.mistakes(r.mistakeCount)).foregroundStyle(r.mistakeCount == 0 ? Theme.good : Theme.bad)
-                if !r.hasRecording { Text(text.noRecording) }
-            }
+        var parts: [Text] = [Text(text.time(r.record.date))]
+        if r.isSaving {
+            parts.append(Text(text.scoring))
+        } else {
+            parts.append(Text(text.pages(r)))
+            parts.append(Text(text.mistakes(r.mistakeCount)).foregroundStyle(r.mistakeCount == 0 ? Theme.good : Theme.bad))
+            if !r.hasRecording { parts.append(Text(text.noRecording)) }
         }
-        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).lineLimit(1)
+        return parts.dropFirst().reduce(parts[0]) { $0 + Text("  ·  ") + $1 }
+            .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
     }
 }

@@ -21,6 +21,14 @@ struct OverlayHost: View {
     /// The overlay's usual 48 pt side padding, or the bar's clearance when that is wider.
     static func trailingPadding(sideInset: CGFloat) -> CGFloat { max(48, sideInset) }
 
+    private static var debugPending: PendingSession? {
+        #if DEBUG
+        HistoryFixtures.pending()
+        #else
+        nil
+        #endif
+    }
+
     private func refreshHasSessions() {
         guard overlay == .history else { return }
         #if DEBUG
@@ -35,7 +43,7 @@ struct OverlayHost: View {
         Group {
             switch overlay {
             case .history: HistoryShell(router: router, titleFocused: $titleFocused, hasSessions: hasSessions, onStartReciting: onStartReciting,
-                                  store: store, pending: pendingSession, onOpenSession: { router.wrappedValue.open(.session($0)) })
+                                  store: store, pending: pendingSession ?? Self.debugPending, onOpenSession: { router.wrappedValue.open(.session($0)) })
             case .session: SessionPlaceholder(router: router, titleFocused: $titleFocused)
             }
         }
