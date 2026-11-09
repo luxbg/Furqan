@@ -32,6 +32,8 @@ struct ContentView: View {
     @State private var mountedRightPages: [Int]
     @State private var recitationBar = RecitationBarState()
     @State private var recitationSession: RecitationSession?
+    /// Saves each finished session to History and reports on the bar (#29).
+    @State private var sessionSaving: SessionSaving?
     /// History / Session shown over the page. The page stays mounted underneath, so closing restores it as it was.
     @State private var overlayRouter = OverlayRouter()
     /// First-run welcome sheet (#75) and the two once-only hints.
@@ -166,7 +168,8 @@ struct ContentView: View {
         }
     .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen) {
         if let overlay = overlayRouter.current {
-            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting)
+            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting,
+                        pendingSession: recitationBar.pendingSession)
                 .transition(.opacity)
         }
     } bar: {
@@ -174,12 +177,19 @@ struct ContentView: View {
             startReciting()
         } onStopReciting: {
             MistakePopover.close()
+            savingModel.begin()
             recitationSession?.stop()
             recitationSession = nil
         } onHistory: {
             showHistory()
         } onSettings: {
             _ = openSettings()
+        } onReview: { id in
+            overlayRouter.open(.session(id))
+        } onRetry: {
+            Task { await savingModel.retry() }
+        } onDismissResult: {
+            savingModel.dismiss()
         }
         .opacity(showsBar ? 1 : 0)
         .disabled(!showsBar)
@@ -229,6 +239,18 @@ struct ContentView: View {
             snapshot.currentWord = flats[n[1]]
             for (i, flat) in flats[..<n[1]].enumerated() { snapshot.statuses[flat] = [3, 11].contains(i) ? .correctAfterMistake : .correct }
             recitationBar.tracking = snapshot
+        }
+        // QURAN_AFTER=saving|saved|failed|norec|short: the bar after Done with a fixed 96% / 2 mistakes, no microphone (review screenshots).
+        if let after = ProcessInfo.processInfo.environment["QURAN_AFTER"] {
+            recitationBar.reviewStats = (96, 2)
+            switch after {
+            case "saving": recitationBar.afterDone = .saving
+            case "saved": recitationBar.afterDone = .saved(id: 1, percent: 96, mistakes: 2, hasRecording: true)
+            case "norec": recitationBar.afterDone = .saved(id: 1, percent: 96, mistakes: 2, hasRecording: false)
+            case "failed": recitationBar.afterDone = .failed(percent: 96, mistakes: 2)
+            case "short": recitationBar.afterDone = .tooShort
+            default: break
+            }
         }
         // QURAN_PILL=96,2: show the recording pill with that score and mistake count, no microphone (review screenshots).
         if let spec = ProcessInfo.processInfo.environment["QURAN_PILL"] {
@@ -623,8 +645,18 @@ struct ContentView: View {
         }
         overlayRouter.close()  // reciting needs the page
         let session = RecitationSession(audio: audio, barState: recitationBar)
+        let saving = savingModel
+        session.onRecording = { result in Task { @MainActor in await saving.stopped(recording: result) } }
         recitationSession = session
         session.start()
+    }
+
+    /// Created on first use: it needs `recitationBar`, which a property initialiser cannot read.
+    private var savingModel: SessionSaving {
+        if let sessionSaving { return sessionSaving }
+        let model = SessionSaving(state: recitationBar)
+        sessionSaving = model
+        return model
     }
 
     private func showHistory() {

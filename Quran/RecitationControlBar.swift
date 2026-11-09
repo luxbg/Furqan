@@ -21,6 +21,23 @@ final class RecitationBarState {
     /// when asked, so nothing ticks every second.
     var elapsed: TimeInterval { startedAt.map { (endedAt ?? Date()).timeIntervalSince($0) } ?? 0 }
     @ObservationIgnored private var startedAt: Date?
+    /// When the session began, for its History record.
+    var startDate: Date? { startedAt }
+
+    /// What the bar shows between sessions after Done (#29). nil = the plain idle bar. A new recitation clears it.
+    enum AfterDone: Equatable {
+        case saving
+        /// Saved: the id opens the session. `hasRecording` false = "Review" instead of "Hear and review".
+        case saved(id: Int64, percent: Int, mistakes: Int, hasRecording: Bool)
+        case failed(percent: Int, mistakes: Int)
+        /// Nothing was recited: nothing is saved, and the chip goes by itself.
+        case tooShort
+    }
+    var afterDone: AfterDone?
+    /// Counts recitations started, so a save that finishes after a new one began does not draw its result over it.
+    @ObservationIgnored private(set) var afterDoneEpoch = 0
+    /// The session being saved, for History's "Saving…" row.
+    var pendingSession: PendingSession?
     @ObservationIgnored private var endedAt: Date?
     /// The eye: true shows the whole page, false hides what is ahead. It never touches the score; the page reads it (#25, #26).
     var showsWholePage = false {
@@ -120,6 +137,8 @@ final class RecitationBarState {
         isRecording = true
         startedAt = Date()
         endedAt = nil
+        afterDone = nil
+        afterDoneEpoch += 1
         eyeHintVisible = false
         showsWholePage = !settings.startPageHidden
         speechHeard()
@@ -155,6 +174,10 @@ struct RecitationControlBar: View {
     var onStopReciting: () -> Void
     var onHistory: () -> Void
     var onSettings: () -> Void
+    /// After Done (#29): open the saved session, retry a failed save, close the result.
+    var onReview: (Int64) -> Void = { _ in }
+    var onRetry: () -> Void = {}
+    var onDismissResult: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -181,11 +204,22 @@ struct RecitationControlBar: View {
                     .padding(.leading, Self.sideMargin)
                     .transition(swap)
                 } else {
-                    IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
-                        .transition(swap)
+                    HStack(spacing: 8) {
+                        if state.afterDone == .tooShort { TooShortChip().transition(.opacity) }
+                        VStack(spacing: 14) {
+                            if let result = state.afterDone, result != .tooShort {
+                                AfterDonePill(state: result, stats: state.displayStats, onReview: onReview, onRetry: onRetry, onDismiss: onDismissResult)
+                                    .transition(swap)
+                            }
+                            IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
+                        }
+                    }
+                    .padding(.leading, Self.sideMargin)
+                    .transition(swap)
                 }
             }
             .animation(.easeOut(duration: 0.2), value: state.isRecording)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.afterDone)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.eyeHintVisible)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.stallNudgeVisible)
             .padding(.trailing, Self.sideMargin)
