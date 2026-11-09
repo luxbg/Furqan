@@ -1,0 +1,147 @@
+import Foundation
+import Testing
+@testable import Quran
+
+/// The save wiring of #29, headless: no microphone, no window, an in-memory store and no recording folder.
+@MainActor
+struct SessionSavingTests {
+    private final class Box: @unchecked Sendable {
+        let store: SessionStore
+        var saves = 0
+        init() throws { store = try SessionStore(path: ":memory:") }
+    }
+
+    private static let database = QuranDatabase()
+
+    private func snapshot(mistakes: Set<Int> = [12], revealed: Set<Int> = Set(10...14)) -> TrackerSnapshot {
+        var s = TrackerSnapshot()
+        s.phase = .finished
+        s.committed.revealed = revealed
+        s.committed.mistakeWords = mistakes
+        s.committed.offsets = [10: 16_000, 12: 48_000]
+        for flat in mistakes { s.statuses[flat] = .correctAfterMistake }
+        s.committed.attempts = mistakes.map { Attempt(flat: $0, heard: "x", start: 0, end: 1) }
+        return s
+    }
+
+    private func make(_ box: Box, state: RecitationBarState, fail: Bool = false, discarded: @escaping (String) -> Void = { _ in }) -> SessionSaving {
+        SessionSaving(state: state,
+                      makeStore: { box.saves += 1; if fail { throw SessionStoreError(message: "disk full") }; return box.store },
+                      database: { Self.database }, discard: discarded, tooShortFor: .milliseconds(30))
+    }
+
+    // MARK: Record building
+
+    @Test func buildsTheRecordFromTheSnapshot() throws {
+        let r = try #require(SessionRecordBuilder.build(snapshot: snapshot(), database: Self.database, date: Date(timeIntervalSince1970: 5),
+                                                         duration: 42, audioPath: "a.m4a"))
+        #expect(r.firstFlat == 10 && r.lastFlat == 14)
+        #expect(r.firstPage == 1 && r.lastPage == 1)
+        #expect(r.accuracy == 0.8 && r.durationSeconds == 42 && r.audioPath == "a.m4a")
+        #expect(r.words.map(\.flat) == [10, 11, 12, 13, 14])
+        #expect(r.words.first { $0.flat == 12 }?.outcome == .mistake)
+        #expect(r.words.first { $0.flat == 10 }?.audioOffset == 1)  // 16 000 samples at 16 kHz
+        #expect(r.mistakes.map(\.flat) == [12] && r.mistakes[0].audioOffset == 3)
+        #expect(r.mistakes[0].expected == Self.database.flatWords[12].rawWord)
+    }
+
+    @Test func noRecordingMeansNoOffsets() throws {
+        let r = try #require(SessionRecordBuilder.build(snapshot: snapshot(), database: Self.database, date: Date(), duration: 1, audioPath: nil))
+        #expect(r.audioPath == nil)
+        #expect(r.words.allSatisfy { $0.audioOffset == nil } && r.mistakes.allSatisfy { $0.audioOffset == nil })
+        _ = try SessionStore(path: ":memory:").save(r)  // the store would throw on offsets without a file
+    }
+
+    @Test func nothingRecitedBuildsNothing() {
+        #expect(SessionRecordBuilder.build(snapshot: snapshot(mistakes: [], revealed: []), database: Self.database, date: Date(), duration: 1, audioPath: nil) == nil)
+    }
+
+    // MARK: Saving
+
+    @Test func savesOnceAndShowsTheResult() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot()
+        let saving = make(box, state: state)
+        saving.begin()
+        #expect(state.afterDone == .saving)
+        await saving.stopped(recording: .success(Recording(audioPath: "a.m4a", seconds: 3)))
+        #expect(box.saves == 1)
+        let rows = try box.store.sessions()
+        #expect(rows.count == 1 && rows[0].audioPath == "a.m4a")
+        #expect(state.afterDone == .saved(id: rows[0].id, percent: 80, mistakes: 1, hasRecording: true))
+        #expect(state.pendingSession == nil)
+    }
+
+    @Test func recordingOffSavesWithoutAudio() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot()
+        await make(box, state: state).stopped(recording: nil)
+        let row = try #require(box.store.sessions().first)
+        #expect(row.audioPath == nil)
+        #expect(state.afterDone == .saved(id: row.id, percent: 80, mistakes: 1, hasRecording: false))
+    }
+
+    @Test func failedRecordingStillSavesTheSession() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot()
+        await make(box, state: state).stopped(recording: .failure(RecordingError(message: "nothing recorded")))
+        #expect(try box.store.sessions().count == 1)
+        #expect(state.afterDone == .saved(id: try #require(box.store.sessions().first).id, percent: 80, mistakes: 1, hasRecording: false))
+    }
+
+    @Test func retryAfterFailureSavesTheSameSession() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot()
+        nonisolated(unsafe) var broken = true
+        let saving = SessionSaving(state: state, makeStore: { if broken { throw SessionStoreError(message: "locked") }; return box.store },
+                                   database: { Self.database }, discard: { _ in })
+        await saving.stopped(recording: nil)
+        #expect(state.afterDone == .failed(percent: 80, mistakes: 1))
+        broken = false
+        await saving.retry()
+        let rows = try box.store.sessions()
+        #expect(rows.count == 1)
+        #expect(state.afterDone == .saved(id: rows[0].id, percent: 80, mistakes: 1, hasRecording: false))
+    }
+
+    @Test func dismissDropsTheFailure() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot()
+        let saving = make(box, state: state, fail: true)
+        await saving.stopped(recording: nil)
+        saving.dismiss()
+        #expect(state.afterDone == nil)
+        await saving.retry()  // nothing to retry
+        #expect(state.afterDone == nil)
+    }
+
+    @Test func tooShortSavesNothingAndDiscardsTheAudio() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot(mistakes: [], revealed: [])
+        var discarded: [String] = []
+        let saving = make(box, state: state) { discarded.append($0) }
+        saving.begin()
+        #expect(state.afterDone == .tooShort)
+        await saving.stopped(recording: .success(Recording(audioPath: "a.m4a", seconds: 1)))
+        #expect(box.saves == 0 && discarded == ["a.m4a"])
+        #expect(try box.store.sessions().isEmpty)
+        for _ in 0..<100 where state.afterDone != nil { try await Task.sleep(for: .milliseconds(50)) }  // generous: the full suite loads the main actor
+        #expect(state.afterDone == nil)  // the chip goes by itself
+    }
+
+    @Test func aNewRecitationClearsTheResultAndIgnoresALateSave() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot()
+        let saving = SessionSaving(state: state, makeStore: { Thread.sleep(forTimeInterval: 0.2); return box.store },
+                                   database: { Self.database }, discard: { _ in })
+        let late = Task { await saving.stopped(recording: nil) }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(state.afterDone == .saving && state.pendingSession != nil)
+        state.startRecording()
+        #expect(state.afterDone == nil)
+        await late.value
+        state.endRecording()
+        #expect(state.afterDone == nil)  // the session is saved, its result is not drawn over the new recitation
+        #expect(try box.store.sessions().count == 1)
+    }
+}
