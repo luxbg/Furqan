@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import AVFoundation
 @testable import Quran
 
@@ -29,29 +30,50 @@ final class OnboardingTests: XCTestCase {
         var state = OnboardingState()
         state.launch(settings: s, existingUser: false)
         XCTAssertTrue(state.isOpen)
-        state.escape(settings: s)
+        state.finish(settings: s)
         // A relaunch reads only what was stored: no hand-set flag.
         var next = OnboardingState()
         next.launch(settings: settings(), existingUser: false)
         XCTAssertFalse(next.isOpen)
     }
 
-    /// Begin, Skip and Esc are the sheet's three exits; ContentView wires each to its own method.
-    func testBeginSkipAndEscAllSetTheFlag() {
-        let exits: [(String, (inout OnboardingState, AppSettings) -> Void)] = [
-            ("Begin", { $0.begin(settings: $1) }), ("Skip", { $0.skip(settings: $1) }), ("Esc", { $0.escape(settings: $1) }),
-        ]
-        for (name, leave) in exits {
-            suite.removePersistentDomain(forName: suiteName)
-            let s = settings()
-            var state = OnboardingState()
-            state.launch(settings: s, existingUser: false)
-            XCTAssertTrue(state.isOpen, name)
-            XCTAssertFalse(s.onboardingDone, "\(name): not set before leaving")
-            leave(&state, s)
-            XCTAssertFalse(state.isOpen, name)
-            XCTAssertTrue(settings().onboardingDone, name)
+    func testFinishSetsTheFlag() {
+        let s = settings()
+        var state = OnboardingState()
+        state.launch(settings: s, existingUser: false)
+        XCTAssertFalse(s.onboardingDone)
+        state.finish(settings: s)
+        XCTAssertFalse(state.isOpen)
+        XCTAssertTrue(settings().onboardingDone)
+    }
+
+    /// The sheet's controls, pressed through accessibility: Begin and Skip each call their own closure and not the other's.
+    @MainActor func testBeginAndSkipButtonsAreWired() throws {
+        var begun = 0, skipped = 0
+        let host = NSHostingView(rootView: OnboardingSheet(settings: settings(), begin: { begun += 1 }, skip: { skipped += 1 }, initialMic: .authorized))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 420), styleMask: [.titled], backing: .buffered, defer: true)
+        window.contentView = host  // never shown
+        host.layoutSubtreeIfNeeded()
+        func press(_ label: String) throws {
+            let button = try XCTUnwrap(Self.element(in: host, label: label), "no \(label) button")
+            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))  // the BOOL result is not a pointer: ignored, the closures say what happened
         }
+        try press("Begin")
+        XCTAssertEqual([begun, skipped], [1, 0])
+        try press("Skip")
+        XCTAssertEqual([begun, skipped], [1, 1])
+    }
+
+    /// First accessibility element under `root` whose label is `label`.
+    private static func element(in root: NSObject, label: String) -> NSObject? {
+        // SwiftUI's nodes are private NSObject subclasses that answer the accessibility selectors but do not conform to the protocol.
+        func ask(_ name: String) -> Any? {
+            let sel = NSSelectorFromString(name)
+            return root.responds(to: sel) ? root.perform(sel)?.takeUnretainedValue() : nil
+        }
+        if ask("accessibilityLabel") as? String == label, ask("accessibilityRole") as? String == NSAccessibility.Role.button.rawValue { return root }
+        for child in (ask("accessibilityChildren") as? [NSObject] ?? []) { if let hit = element(in: child, label: label) { return hit } }
+        return nil
     }
 
     func testExistingUserCheckIsSkippedOnceDone() {
@@ -114,7 +136,7 @@ final class OnboardingTests: XCTestCase {
         let s = settings()
         var state = OnboardingState()
         state.launch(settings: s, existingUser: false)
-        state.escape(settings: s)
+        state.finish(settings: s)
         suite.removePersistentDomain(forName: suiteName)  // flag gone: a re-fired onAppear must still not reopen it
         state.launch(settings: settings(), existingUser: false)
         XCTAssertFalse(state.isOpen)
@@ -138,7 +160,7 @@ final class OnboardingTests: XCTestCase {
         state.launch(settings: s, existingUser: true)
         state.reopen()
         XCTAssertTrue(state.isOpen)
-        state.escape(settings: s)
+        state.finish(settings: s)
         XCTAssertFalse(state.isOpen)
     }
 

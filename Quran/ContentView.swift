@@ -206,8 +206,8 @@ struct ContentView: View {
         }
     }
     .animation(.easeOut(duration: 0.15), value: hints.active)
-    .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { onboarding.escape(settings: .shared) } })) {
-        OnboardingSheet(settings: .shared, begin: { onboarding.begin(settings: .shared) }, skip: { onboarding.skip(settings: .shared) }).appLanguage()
+    .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { onboarding.finish(settings: .shared) } })) {
+        OnboardingSheet(settings: .shared, begin: { onboarding.finish(settings: .shared) }, skip: { onboarding.finish(settings: .shared) }).appLanguage()
     }
     .onReceive(NotificationCenter.default.publisher(for: Onboarding.reopenNotification)) { _ in reopenOnboarding() }
     .onChange(of: recitationBar.isRecording) { refreshHint() }

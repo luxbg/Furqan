@@ -53,9 +53,15 @@ struct OnboardingSheet: View {
             .padding(.top, 6).padding(.trailing, 12)
         }
         .environment(\.colorScheme, .dark)  // like the mistake popover: every Theme colour is a fixed dark one, so the sheet is dark in both system themes
-        // `.task` runs once the view is on screen, which is the earliest the accessibility tree can take the focus. Not checked with
-        // VoiceOver (no way to drive it headless); if focus is dropped, the next step is a delay, which has no readiness signal to wait on.
-        .task { titleFocused = true }
+        // VoiceOver: the title is announced (works without focus), and focus is also set, twice, a run-loop turn apart, because a
+        // focus set before the accessibility tree has the title is dropped. Neither could be checked with VoiceOver here (it cannot be driven headless).
+        .task {
+            let title = String(localized: "Welcome to Furqan", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
+            AccessibilityNotification.Announcement(title).post()
+            titleFocused = true
+            try? await Task.sleep(for: .milliseconds(100))
+            titleFocused = true
+        }
         // Back from System Settings: the status may have changed.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in mic.refresh() }
     }

@@ -67,12 +67,8 @@ struct OnboardingState: Equatable {
 
     mutating func reopen() { isOpen = true }
 
-    /// Begin, Skip and Esc are three exits that all set the flag: the sheet never shows by itself again, whichever way it was left.
-    mutating func begin(settings: AppSettings) { finish(settings) }
-    mutating func skip(settings: AppSettings) { finish(settings) }
-    mutating func escape(settings: AppSettings) { finish(settings) }
-
-    private mutating func finish(_ settings: AppSettings) {
+    /// Begin, Skip and Esc all end here: the flag is set whichever way the sheet was left, so it never shows by itself again.
+    mutating func finish(settings: AppSettings) {
         isOpen = false
         settings.onboardingDone = true
     }
