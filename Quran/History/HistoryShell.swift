@@ -27,6 +27,9 @@ struct HistoryShell: View {
         return !rows.isEmpty
     }
 
+    /// The list (not the empty state) shows when there are sessions or one is being saved: the very first session needs its Saving row.
+    static func showsList(hasSessions: Bool, pending: PendingSession?) -> Bool { hasSessions || pending != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             OverlayHeader(title: "History", router: router, titleFocused: titleFocused)
@@ -35,13 +38,13 @@ struct HistoryShell: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Self.columnGap) {
                             HistoryDashboardSlot(hasSessions: hasSessions)
-                            HistorySessionListSlot(hasSessions: hasSessions, store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession)
+                            HistorySessionListSlot(hasSessions: Self.showsList(hasSessions: hasSessions, pending: pending), store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession)
                         }
                         .frame(maxWidth: .infinity, alignment: .top)
                     }
                 } else {
                     HStack(alignment: .top, spacing: Self.columnGap) {
-                        ScrollView { HistorySessionListSlot(hasSessions: hasSessions, store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession) }
+                        ScrollView { HistorySessionListSlot(hasSessions: Self.showsList(hasSessions: hasSessions, pending: pending), store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession) }
                         ScrollView { HistoryDashboardSlot(hasSessions: hasSessions) }
                             .frame(width: Self.dashboardWidth)
                     }

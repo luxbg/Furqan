@@ -30,9 +30,21 @@ nonisolated final class RecitationSession {
     private var recording: SessionRecording?
     /// Called once, from the loop's thread, after the loop ends: the finished recording, or why there is none.
     /// nil result = recording is off. The caller stores `audioPath` on the session row. Set before `start()`.
-    // TODO(#29, #32): wire onRecording when the session row is saved. Until then nothing links a recording to a row and
-    // `RecordingStore.sweep` deletes it after `RecordingStore.orphanGrace` (24 h).
     var onRecording: (@Sendable (Result<Recording, Error>?) -> Void)?
+
+    /// Everything the History row needs, handed over once the recording is closed.
+    struct Finished: Sendable {
+        var recording: Result<Recording, Error>?
+        var snapshot: TrackerSnapshot?
+        var date: Date
+        var duration: Double
+    }
+    /// Called once on the loop's thread, after `onRecording`, and runs to completion before the session counts as finished: the
+    /// app saves the History row here, so quitting (which waits for it, see `shutdown`) cannot lose the session.
+    var onFinished: (@Sendable (Finished) -> Void)?
+    private let persisted = DispatchSemaphore(value: 0)
+    private let recordingOutcome = OSAllocatedUnfairLock<Result<Recording, Error>??>(initialState: nil)
+    private var startedAt = Date()
 
     init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState,
          recordingFolder: @escaping () async throws -> URL? = {
@@ -52,21 +64,21 @@ nonisolated final class RecitationSession {
             // Models first (the slow part; cached after the first session), then the mic, then flip the UI to
             // recording - so the button shows loading until the pipeline can keep up.
             let model = RecitationResources.load().1
-            guard !Task.isCancelled else { loopExited.signal(); return }
+            guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
             let shadow = RecitationResources.shadowModel()
             let tracker = RecitationTracker(reference: RecitationResources.reference(), config: .live)
-            guard !Task.isCancelled else { loopExited.signal(); return }
+            guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
             do {
                 try await audio.start()
             } catch {
                 print("MicrophoneCapture failed to start: \(error)")
-                loopExited.signal()
+                loopExited.signal(); persisted.signal()
                 await MainActor.run { barState.endRecording() }
                 return
             }
             guard !Task.isCancelled else {
                 audio.stop()
-                loopExited.signal()
+                loopExited.signal(); persisted.signal()
                 return
             }
             recording = await SessionRecording(folder: recordingFolder)
@@ -75,6 +87,7 @@ nonisolated final class RecitationSession {
                 barState.tracking = locating
                 barState.startRecording()
             }
+            startedAt = Date()
 
             self.tracker = tracker
             self.asr = Tier0ASR(model: model, shadowModel: shadow)
@@ -83,10 +96,15 @@ nonisolated final class RecitationSession {
                 tick()
                 if !didFeed { try? await Task.sleep(nanoseconds: 50_000_000) }
             }
+            let ended = Date()
             finish()
             audio.stop()
             loopExited.signal() // the models are free; finalising the recording does not need them
-            if let recording { await recording.finishAndReport(to: onRecording) } else { onRecording?(nil) }
+            let outcome = recordingOutcome, forward = onRecording
+            if let recording { await recording.finishAndReport { r in outcome.withLock { $0 = .some(r) }; forward?(r) } } else { forward?(nil) }
+            onFinished?(Finished(recording: outcome.withLock { $0 } ?? nil, snapshot: self.tracker?.snapshot, date: startedAt,
+                                 duration: ended.timeIntervalSince(startedAt)))
+            persisted.signal()  // before the main-actor hop below, so a main-thread wait in `shutdown` cannot deadlock
             RecordingStore.sweepInBackground()
             await MainActor.run { barState.isPreparing = false }
         }
@@ -105,6 +123,9 @@ nonisolated final class RecitationSession {
             _ = session.loopExited.wait(timeout: .now() + 3)
             // Let the recording finalise; on timeout the file stays `.partial.m4a` and the next launch's sweep removes it.
             _ = session.recording?.waitUntilFinished(timeout: 3)
+            // And the History row: written by `onFinished` right after the file closes. On timeout the session is lost like a
+            // partial file; the audio then waits for the orphan sweep.
+            _ = session.persisted.wait(timeout: .now() + 3)
         }
         RecitationResources.shutdown()
     }
