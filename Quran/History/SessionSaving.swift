@@ -29,72 +29,108 @@ nonisolated enum SessionRecordBuilder {
     }
 }
 
-/// Runs the save when a recitation ends and reports through `RecitationBarState.afterDone`. Everything it needs from outside
-/// is injected, so tests use an in-memory store and no recording folder.
+/// What saving a finished session came to, decided off the main thread.
+nonisolated enum SessionSaveOutcome: Sendable {
+    case saved(SessionRecord, id: Int64)
+    case failed(SessionRecord)
+    case tooShort
+}
+
+nonisolated extension SessionSaveOutcome {
+    /// Builds the record and writes it, synchronously: the session loop calls this before it counts as finished, and quitting waits
+    /// for it (`RecitationSession.shutdown`). A too-short session saves nothing and its audio file is deleted.
+    static func persist(_ f: RecitationSession.Finished, database: QuranDatabase, makeStore: () throws -> SessionStore,
+                        discard: (String) -> Void) -> SessionSaveOutcome {
+        let audio = try? f.recording?.get()
+        guard let snapshot = f.snapshot,
+              let record = SessionRecordBuilder.build(snapshot: snapshot, database: database, date: f.date, duration: f.duration,
+                                                      audioPath: audio?.audioPath) else {
+            if let audio { discard(audio.audioPath) }  // nothing links to this file, so it would only wait for the orphan sweep
+            return .tooShort
+        }
+        return save(record, makeStore: makeStore)
+    }
+
+    static func save(_ record: SessionRecord, makeStore: () throws -> SessionStore) -> SessionSaveOutcome {
+        do { return .saved(record, id: try makeStore().save(record)) } catch { return .failed(record) }
+    }
+}
+
+/// Shows the outcome of the save on the bar (`RecitationBarState.afterDone`). The save itself is `SessionSaveOutcome.persist`; everything
+/// it needs from outside is injected, so tests use an in-memory store and no recording folder.
 @MainActor
 final class SessionSaving {
     private let state: RecitationBarState
     private let makeStore: @Sendable () throws -> SessionStore
     private let database: () -> QuranDatabase
-    private let discard: (String) -> Void
+    private let discard: @Sendable (String) -> Void
     private let tooShortFor: Duration
     private var unsaved: SessionRecord?
     private var tooShortTask: Task<Void, Never>?
+    private var epoch = 0
 
     /// How long "Too short to save" shows.
     static let tooShortDuration: Duration = .seconds(4)
 
+    /// The real store and recording folder.
+    nonisolated static let defaultStore: @Sendable () throws -> SessionStore = { try SessionStore() }
+    nonisolated static let defaultDiscard: @Sendable (String) -> Void = { path in
+        if let folder = try? RecordingStore.existingFolder() { try? RecordingStore.delete(path, in: folder) }
+    }
+
     init(state: RecitationBarState,
-         makeStore: @escaping @Sendable () throws -> SessionStore = { try SessionStore() },
+         makeStore: @escaping @Sendable () throws -> SessionStore = SessionSaving.defaultStore,
          database: @escaping () -> QuranDatabase = { RecitationResources.load().0 },
-         discard: @escaping (String) -> Void = { path in
-             if let folder = try? RecordingStore.existingFolder() { try? RecordingStore.delete(path, in: folder) }
-         },
+         discard: @escaping @Sendable (String) -> Void = SessionSaving.defaultDiscard,
          tooShortFor: Duration = SessionSaving.tooShortDuration) {
         self.state = state; self.makeStore = makeStore; self.database = database; self.discard = discard; self.tooShortFor = tooShortFor
     }
 
     /// Done was tapped: the bar says what is coming before the audio file has even closed.
     func begin() {
-        if state.stats == nil { showTooShort() } else { state.afterDone = .saving }
+        epoch = state.afterDoneEpoch
+        guard state.stats != nil, let touched = state.tracking.map({ $0.committed.revealed.union($0.committed.mistakeWords) }),
+              let first = touched.min(), let last = touched.max() else { showTooShort(); return }
+        state.afterDone = .saving
+        state.pendingSession = PendingSession(date: state.startDate ?? Date(), firstFlat: first, lastFlat: last)
     }
 
-    /// The session loop ended and the audio file is closed (or recording is off: nil; or it failed: a failure). Builds and saves.
-    func stopped(recording: Result<Recording, Error>?) async {
-        let audio = try? recording?.get()
-        guard let snapshot = state.tracking,
-              let record = SessionRecordBuilder.build(snapshot: snapshot, database: database(), date: state.startDate ?? Date(),
-                                                      duration: state.elapsed, audioPath: audio?.audioPath) else {
-            if let audio { discard(audio.audioPath) }  // nothing links to this file, so it would only wait for the orphan sweep
-            showTooShort()
+    /// The session loop ended and the audio file is closed; the app's `onFinished` hook saves on the loop's thread and hands the
+    /// outcome here.
+    func present(_ outcome: SessionSaveOutcome) {
+        state.pendingSession = nil
+        guard epoch == state.afterDoneEpoch else {  // a new recitation started meanwhile; the row is saved, the result is not drawn
+            if case .failed(let record) = outcome { unsaved = record }
             return
         }
-        await save(record)
+        switch outcome {
+        case .saved(let record, let id):
+            unsaved = nil
+            state.afterDone = .saved(id: id, percent: Int((record.accuracy * 100).rounded()), mistakes: record.mistakes.count,
+                                     hasRecording: record.audioPath != nil)
+        case .failed(let record):
+            unsaved = record
+            state.afterDone = .failed(percent: Int((record.accuracy * 100).rounded()), mistakes: record.mistakes.count)
+        case .tooShort:
+            showTooShort()
+        }
     }
 
-    func save(_ record: SessionRecord) async {
-        let epoch = state.afterDoneEpoch
-        unsaved = record
-        state.afterDone = .saving
-        state.pendingSession = PendingSession(date: record.date, firstFlat: record.firstFlat, lastFlat: record.lastFlat)
-        let make = makeStore
-        let result = await Task.detached { Result { try make().save(record) } }.value
-        state.pendingSession = nil
-        guard epoch == state.afterDoneEpoch else { return }  // a new recitation started meanwhile; the row is saved, the result is not shown
-        let percent = Int((record.accuracy * 100).rounded())
-        switch result {
-        case .success(let id):
-            unsaved = nil
-            state.afterDone = .saved(id: id, percent: percent, mistakes: record.mistakes.count, hasRecording: record.audioPath != nil)
-        case .failure:
-            state.afterDone = .failed(percent: percent, mistakes: record.mistakes.count)
-        }
+    /// The same work as the app's hook, off the main thread (tests).
+    func finished(_ f: RecitationSession.Finished) async {
+        let make = makeStore, discard = discard, db = database()
+        nonisolated(unsafe) let database = db
+        present(await Task.detached { SessionSaveOutcome.persist(f, database: database, makeStore: make, discard: discard) }.value)
     }
 
     /// Try again: the session is still in memory.
     func retry() async {
-        guard let unsaved else { return }
-        await save(unsaved)
+        guard let record = unsaved else { return }
+        let epoch = state.afterDoneEpoch
+        self.epoch = epoch
+        state.afterDone = .saving
+        let make = makeStore
+        present(await Task.detached { SessionSaveOutcome.save(record, makeStore: make) }.value)
     }
 
     /// Dismiss after a failure (or the ×): the unsaved session is dropped.

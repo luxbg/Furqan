@@ -24,7 +24,13 @@ struct SessionSavingTests {
         return s
     }
 
-    private func make(_ box: Box, state: RecitationBarState, fail: Bool = false, discarded: @escaping (String) -> Void = { _ in }) -> SessionSaving {
+    private func fin(_ state: RecitationBarState, _ recording: Result<Recording, Error>?) -> RecitationSession.Finished {
+        .init(recording: recording, snapshot: state.tracking, date: Date(timeIntervalSince1970: 5), duration: 3)
+    }
+
+    private final class Names: @unchecked Sendable { var list: [String] = [] }
+
+    private func make(_ box: Box, state: RecitationBarState, fail: Bool = false, discarded: @escaping @Sendable (String) -> Void = { _ in }) -> SessionSaving {
         SessionSaving(state: state,
                       makeStore: { box.saves += 1; if fail { throw SessionStoreError(message: "disk full") }; return box.store },
                       database: { Self.database }, discard: discarded, tooShortFor: .milliseconds(30))
@@ -58,13 +64,25 @@ struct SessionSavingTests {
 
     // MARK: Saving
 
+    /// Quit waits for the session loop's hook, so the row must be written when `persist` returns: no main-actor hop, no later task.
+    @Test func persistWritesTheRowBeforeItReturns() async throws {
+        let box = try Box()
+        let f = RecitationSession.Finished(recording: .success(Recording(audioPath: "a.m4a", seconds: 3)), snapshot: snapshot(),
+                                           date: Date(timeIntervalSince1970: 5), duration: 3)
+        nonisolated(unsafe) let database = Self.database
+        let outcome = await Task.detached { SessionSaveOutcome.persist(f, database: database, makeStore: { box.store }, discard: { _ in }) }.value
+        guard case .saved(_, let id) = outcome else { Issue.record("not saved: \(outcome)"); return }
+        let row = try #require(try box.store.session(id: id))  // read at once, with nothing else run on the main actor
+        #expect(row.audioPath == "a.m4a" && row.mistakes.count == 1 && row.durationSeconds == 3)
+    }
+
     @Test func savesOnceAndShowsTheResult() async throws {
         let state = RecitationBarState(), box = try Box()
         state.tracking = snapshot()
         let saving = make(box, state: state)
         saving.begin()
         #expect(state.afterDone == .saving)
-        await saving.stopped(recording: .success(Recording(audioPath: "a.m4a", seconds: 3)))
+        await saving.finished(fin(state, .success(Recording(audioPath: "a.m4a", seconds: 3))))
         #expect(box.saves == 1)
         let rows = try box.store.sessions()
         #expect(rows.count == 1 && rows[0].audioPath == "a.m4a")
@@ -75,7 +93,7 @@ struct SessionSavingTests {
     @Test func recordingOffSavesWithoutAudio() async throws {
         let state = RecitationBarState(), box = try Box()
         state.tracking = snapshot()
-        await make(box, state: state).stopped(recording: nil)
+        await make(box, state: state).finished(fin(state, nil))
         let row = try #require(box.store.sessions().first)
         #expect(row.audioPath == nil)
         #expect(state.afterDone == .saved(id: row.id, percent: 80, mistakes: 1, hasRecording: false))
@@ -84,7 +102,7 @@ struct SessionSavingTests {
     @Test func failedRecordingStillSavesTheSession() async throws {
         let state = RecitationBarState(), box = try Box()
         state.tracking = snapshot()
-        await make(box, state: state).stopped(recording: .failure(RecordingError(message: "nothing recorded")))
+        await make(box, state: state).finished(fin(state, .failure(RecordingError(message: "nothing recorded"))))
         #expect(try box.store.sessions().count == 1)
         #expect(state.afterDone == .saved(id: try #require(box.store.sessions().first).id, percent: 80, mistakes: 1, hasRecording: false))
     }
@@ -95,7 +113,7 @@ struct SessionSavingTests {
         nonisolated(unsafe) var broken = true
         let saving = SessionSaving(state: state, makeStore: { if broken { throw SessionStoreError(message: "locked") }; return box.store },
                                    database: { Self.database }, discard: { _ in })
-        await saving.stopped(recording: nil)
+        await saving.finished(fin(state, nil))
         #expect(state.afterDone == .failed(percent: 80, mistakes: 1))
         broken = false
         await saving.retry()
@@ -108,7 +126,7 @@ struct SessionSavingTests {
         let state = RecitationBarState(), box = try Box()
         state.tracking = snapshot()
         let saving = make(box, state: state, fail: true)
-        await saving.stopped(recording: nil)
+        await saving.finished(fin(state, nil))
         saving.dismiss()
         #expect(state.afterDone == nil)
         await saving.retry()  // nothing to retry
@@ -118,12 +136,12 @@ struct SessionSavingTests {
     @Test func tooShortSavesNothingAndDiscardsTheAudio() async throws {
         let state = RecitationBarState(), box = try Box()
         state.tracking = snapshot(mistakes: [], revealed: [])
-        var discarded: [String] = []
-        let saving = make(box, state: state) { discarded.append($0) }
+        let names = Names()
+        let saving = make(box, state: state) { names.list.append($0) }
         saving.begin()
         #expect(state.afterDone == .tooShort)
-        await saving.stopped(recording: .success(Recording(audioPath: "a.m4a", seconds: 1)))
-        #expect(box.saves == 0 && discarded == ["a.m4a"])
+        await saving.finished(fin(state, .success(Recording(audioPath: "a.m4a", seconds: 1))))
+        #expect(box.saves == 0 && names.list == ["a.m4a"])
         #expect(try box.store.sessions().isEmpty)
         for _ in 0..<100 where state.afterDone != nil { try await Task.sleep(for: .milliseconds(50)) }  // generous: the full suite loads the main actor
         #expect(state.afterDone == nil)  // the chip goes by itself
@@ -134,7 +152,8 @@ struct SessionSavingTests {
         state.tracking = snapshot()
         let saving = SessionSaving(state: state, makeStore: { Thread.sleep(forTimeInterval: 0.2); return box.store },
                                    database: { Self.database }, discard: { _ in })
-        let late = Task { await saving.stopped(recording: nil) }
+        saving.begin()
+        let late = Task { await saving.finished(fin(state, nil)) }
         try await Task.sleep(for: .milliseconds(60))
         #expect(state.afterDone == .saving && state.pendingSession != nil)
         state.startRecording()

@@ -646,7 +646,12 @@ struct ContentView: View {
         overlayRouter.close()  // reciting needs the page
         let session = RecitationSession(audio: audio, barState: recitationBar)
         let saving = savingModel
-        session.onRecording = { result in Task { @MainActor in await saving.stopped(recording: result) } }
+        // Saved on the session's own thread, before the session counts as finished: quitting waits for it.
+        session.onFinished = { finished in
+            let outcome = SessionSaveOutcome.persist(finished, database: RecitationResources.load().0, makeStore: SessionSaving.defaultStore,
+                                                     discard: SessionSaving.defaultDiscard)
+            Task { @MainActor in saving.present(outcome) }
+        }
         recitationSession = session
         session.start()
     }
