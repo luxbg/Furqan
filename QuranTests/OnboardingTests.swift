@@ -37,15 +37,18 @@ final class OnboardingTests: XCTestCase {
     }
 
     func testBeginSkipAndEscAllSetTheFlag() {
-        // All three leave through `finish` (Begin and Skip call it, Esc dismisses the sheet whose binding calls it).
-        for _ in ["begin", "skip", "esc"] {
-            suite.removePersistentDomain(forName: suiteName)
-            let s = settings()
-            var state = OnboardingState()
-            state.launch(settings: s, existingUser: false)
-            state.finish(settings: s)
-            XCTAssertFalse(state.isOpen)
-            XCTAssertTrue(settings().onboardingDone)
+        // The view routes all three to one `finishOnboarding` (Begin and Skip through `close`, Esc through the sheet binding's setter).
+        for exit in ["Begin", "Skip", "Esc"] {
+            XCTContext.runActivity(named: exit) { _ in
+                suite.removePersistentDomain(forName: suiteName)
+                let s = settings()
+                var state = OnboardingState()
+                state.launch(settings: s, existingUser: false)
+                XCTAssertTrue(state.isOpen, exit)
+                state.finish(settings: s)
+                XCTAssertFalse(state.isOpen, exit)
+                XCTAssertTrue(settings().onboardingDone, exit)
+            }
         }
     }
 
@@ -67,8 +70,19 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(Onboarding.isExistingUser(defaults: suite, hasSessions: false))
     }
 
+    func testReturningUserWhoOnlyChangedRetentionIsDetected() {
+        let s = settings()  // creating the settings writes the retention defaults: not a prior install
+        XCTAssertFalse(Onboarding.isExistingUser(defaults: suite, hasSessions: false))
+        s.deleteRecordingsAfterDays = 7
+        XCTAssertTrue(Onboarding.isExistingUser(defaults: suite, hasSessions: false))
+        suite.removePersistentDomain(forName: suiteName)
+        let t = settings()
+        t.keepHistoryDays = 90
+        XCTAssertTrue(Onboarding.isExistingUser(defaults: suite, hasSessions: false))
+    }
+
     func testFirstLaunchFlagsAloneAreNotPriorSettings() {
-        let s = settings()  // creating the settings must not look like a prior install (it writes the retention keys)
+        let s = settings()
         s.onboardingDone = true
         s.seenEyeHint = true
         XCTAssertFalse(Onboarding.isExistingUser(defaults: suite, hasSessions: false))
@@ -207,5 +221,66 @@ final class OnboardingTests: XCTestCase {
         let again = FirstUseHints(settings: settings())
         XCTAssertTrue(again.seenRedWord)
         XCTAssertFalse(again.seenEye)
+    }
+
+    // MARK: saved sessions
+
+    private func tempFolder() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("onboarding-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testEmptyRecordingsFolderIsANewUser() throws {
+        let store = try SessionStore(path: ":memory:")
+        XCTAssertFalse(Onboarding.hasSavedSessions(store: store, recordings: try tempFolder()))
+        XCTAssertFalse(Onboarding.hasSavedSessions(store: store, recordings: nil))
+        XCTAssertFalse(Onboarding.hasSavedSessions(store: nil, recordings: nil))
+    }
+
+    func testRecordingFileMeansExistingUser() throws {
+        let folder = try tempFolder()
+        try Data().write(to: folder.appendingPathComponent(".DS_Store"))
+        XCTAssertFalse(Onboarding.hasSavedSessions(store: nil, recordings: folder))
+        try Data([1]).write(to: folder.appendingPathComponent("session-1.m4a"))
+        XCTAssertTrue(Onboarding.hasSavedSessions(store: nil, recordings: folder))
+    }
+
+    func testSavedSessionMeansExistingUser() throws {
+        let store = try SessionStore(path: ":memory:")
+        try store.save(SessionRecord(date: Date(), firstFlat: 0, lastFlat: 0, firstPage: 1, lastPage: 1, accuracy: 1, durationSeconds: 5,
+                                     audioPath: nil))
+        XCTAssertTrue(Onboarding.hasSavedSessions(store: store, recordings: nil))
+    }
+
+    // MARK: reopen
+
+    func testReopenWithAWindowPostsAndWaits() {
+        var requested = 0
+        let posted = expectation(forNotification: Onboarding.reopenNotification, object: nil)
+        Onboarding.reopen(hasWindow: true, newWindow: { requested += 1 })
+        wait(for: [posted], timeout: 1)
+        XCTAssertEqual(requested, 0)  // (a live window in the test host may already have taken the pending flag)
+        Onboarding.reopenPending = false
+    }
+
+    func testReopenWithNoWindowOpensOneAndWaitsForIt() {
+        var requested = 0
+        Onboarding.reopen(hasWindow: false, newWindow: { requested += 1 })
+        XCTAssertEqual(requested, 1)
+        XCTAssertTrue(Onboarding.reopenPending)
+        var state = OnboardingState()
+        state.launch(settings: settings(), existingUser: true, reopenPending: Onboarding.reopenPending)  // the new window's launch
+        XCTAssertTrue(state.isOpen)
+        Onboarding.reopenPending = false
+    }
+
+    @MainActor func testOnlyTheLastWindowHandlesReopen() {
+        let a = NSWindow(), b = NSWindow()
+        XCTAssertTrue(Onboarding.handlesReopen(host: a, last: a))
+        XCTAssertFalse(Onboarding.handlesReopen(host: a, last: b))
+        XCTAssertFalse(Onboarding.handlesReopen(host: nil, last: nil))
+        XCTAssertFalse(Onboarding.handlesReopen(host: a, last: nil))
     }
 }

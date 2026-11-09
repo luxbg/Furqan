@@ -82,12 +82,19 @@ enum Onboarding {
     /// The last recitation window to be in front: Settings is in front when it posts, so the target cannot be the key window.
     static weak var lastWindow: NSWindow?
 
-    static func reopen() {
+    /// "Show again". With a window up the notification reaches it; with none (all closed) a new one is requested and takes the
+    /// pending reopen when it appears. `hasWindow` and `newWindow` are seams for tests.
+    static func reopen(hasWindow: Bool = lastWindow.map { $0.isVisible || $0.isMiniaturized } ?? false,
+                       newWindow: () -> Void = { _ = NSApp.sendAction(Selector(("newWindowForTab:")), to: nil, from: nil) }) {
         reopenPending = true
-        NotificationCenter.default.post(name: reopenNotification, object: nil)
+        if hasWindow { NotificationCenter.default.post(name: reopenNotification, object: nil) } else { newWindow() }
     }
 
-    /// Keys written by earlier builds. Any of them means this is not a new install. Not the two retention keys: creating `AppSettings` writes them even on a new install.
+    /// Only the recitation window that was last in front reacts (every ContentView sees the notification).
+    static func handlesReopen(host: NSWindow?, last: NSWindow?) -> Bool { host != nil && host === last }
+
+    /// Keys written by earlier builds. Any of them means this is not a new install. Not the two retention keys: creating
+    /// `AppSettings` writes their defaults on every install, so they count only when they differ from the defaults.
     static let priorKeys = [
         AppLanguage.key, "digitStyle", "pageLayout", "followCursor", "brightness", "strictness", "mistakeFeedback", "hintAfterPause",
         "hintDelaySeconds", "startPageHidden", "inputDeviceUID", "theme", "keepRecordings", "lastReadPage",
@@ -95,12 +102,20 @@ enum Onboarding {
 
     static func isExistingUser(defaults: UserDefaults = .standard, hasSessions: Bool) -> Bool {
         hasSessions || priorKeys.contains { defaults.object(forKey: $0) != nil }
+            || (defaults.object(forKey: "deleteRecordingsAfterDays") as? Int).map({ $0 != 30 }) == true  // default 30 days
+            || (defaults.object(forKey: "keepHistoryDays") as? Int).map({ $0 != 0 }) == true            // default forever, stored as 0
     }
 
-    /// Saved sessions, or a recordings folder. The history file alone says nothing: the launch sweep creates it.
+    /// Real sessions, or real recording files. An empty recordings folder says nothing: the launch sweep creates it on every install,
+    /// and so the history file.
+    static func hasSavedSessions(store: SessionStore?, recordings: URL?) -> Bool {
+        if let rows = try? store?.sessions(limit: 1), !rows.isEmpty { return true }
+        guard let recordings, let files = try? FileManager.default.contentsOfDirectory(atPath: recordings.path) else { return false }
+        return files.contains { !$0.hasPrefix(".") }
+    }
+
     static func hasSavedSessions() -> Bool {
-        if let store = try? SessionStore(), let rows = try? store.sessions(limit: 1), !rows.isEmpty { return true }
-        return ((try? RecordingStore.existingFolder()) ?? nil) != nil
+        hasSavedSessions(store: try? SessionStore(), recordings: (try? RecordingStore.existingFolder()) ?? nil)
     }
 
     /// QURAN_ONBOARDING=show|off (DEBUG): force the sheet for review screenshots, or keep it away from other screenshots.

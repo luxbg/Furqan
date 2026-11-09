@@ -205,6 +205,7 @@ struct ContentView: View {
             HintPill(hint: hint).padding(.bottom, 24).transition(.opacity).allowsHitTesting(false)
         }
     }
+    .animation(.easeOut(duration: 0.15), value: hints.active)
     .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { finishOnboarding() } })) {
         OnboardingSheet(settings: .shared, close: finishOnboarding).appLanguage()
     }
@@ -291,7 +292,7 @@ struct ContentView: View {
 
     /// "Show again" from Settings: only the window that was last in front takes it, and it comes forward so the sheet is seen.
     private func reopenOnboarding() {
-        guard let window = hostWindow, window === Onboarding.lastWindow else { return }
+        guard Onboarding.handlesReopen(host: hostWindow, last: Onboarding.lastWindow), let window = hostWindow else { return }
         _ = takeReopen()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -349,7 +350,7 @@ struct ContentView: View {
         guard let snapshot = recitationBar.tracking,
               let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
         MistakePopover.show(info, relativeTo: rect, of: view)
-        actedOnHint(.redWord)
+        if hints.active == .redWord { actedOnHint(.redWord) }
         return true
     }
 

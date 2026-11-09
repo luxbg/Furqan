@@ -51,7 +51,7 @@ struct OnboardingSheet: View {
             .padding(.top, 6).padding(.trailing, 12)
         }
         .environment(\.colorScheme, .dark)  // like the mistake popover: every Theme colour is a fixed dark one, so the sheet is dark in both system themes
-        // After the view is in the accessibility tree; set in onAppear it is often dropped.
+        // Focus set before the accessibility tree has the title is dropped, and there is no signal for "ready": a short delay is the only way.
         .task { try? await Task.sleep(for: .milliseconds(300)); titleFocused = true }
         // Back from System Settings: the status may have changed.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in mic.refresh() }
