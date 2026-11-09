@@ -43,6 +43,19 @@ nonisolated struct SessionRecord: Equatable {
     var mistakes: [MistakeRecord] = []
 }
 
+/// A History list row: the session (no words or mistakes) and how many of its words still end red.
+nonisolated struct SessionListItem: Equatable {
+    var record: SessionRecord
+    /// Mistakes the reader has not marked correct (#66); the same count the score is built from.
+    var mistakeCount: Int
+}
+
+/// The last row already shown; the next page starts after it.
+nonisolated struct SessionCursor: Equatable {
+    var date: Date
+    var id: Int64
+}
+
 nonisolated struct SessionStoreError: Error { let message: String }
 
 /// SQLite persistence for finished sessions. One file (`history.sqlite`), schema versioned with `PRAGMA user_version`.
@@ -126,6 +139,17 @@ nonisolated final class SessionStore {
     func sessions(limit: Int = -1) throws -> [SessionRecord] {
         try query("SELECT id, date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path FROM sessions ORDER BY date DESC, id DESC LIMIT ?",
                   [.i(limit)], row)
+    }
+
+    /// One page of the History list, newest first, starting after `cursor` (nil = the newest). Page with the last item's
+    /// `cursor`; fewer than `limit` rows back means the end. Offset-free, so a session saved meanwhile cannot shift a page.
+    func sessionList(limit: Int, after cursor: SessionCursor? = nil) throws -> [SessionListItem] {
+        let count = "(SELECT COUNT(DISTINCT m.flat) FROM mistakes m WHERE m.session_id = sessions.id AND NOT EXISTS (SELECT 1 FROM word_results w WHERE w.session_id = m.session_id AND w.flat = m.flat AND w.marked_correct = 1))"
+        let sql = "SELECT id, date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path, \(count) FROM sessions"
+            + (cursor == nil ? "" : " WHERE date < ? OR (date = ? AND id < ?)") + " ORDER BY date DESC, id DESC LIMIT ?"
+        let when = cursor?.date.timeIntervalSince1970
+        let args: [Arg] = (cursor.map { [.d(when!), .d(when!), .i64($0.id)] } ?? []) + [.i(limit)]
+        return try query(sql, args) { SessionListItem(record: row($0), mistakeCount: Int(sqlite3_column_int($0, 9))) }
     }
 
     func session(id: Int64) throws -> SessionRecord? {

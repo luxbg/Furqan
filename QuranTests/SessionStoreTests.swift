@@ -258,4 +258,31 @@ final class SessionStoreTests: XCTestCase {
         let dir = (path as NSString).deletingLastPathComponent
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: dir)[.posixPermissions] as? Int, 0o700)
     }
+
+    func testListCountsRedWordsNotMarkedCorrect() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try store.save(sample())  // mistakes on 12 and 13
+        XCTAssertEqual(try store.sessionList(limit: 10).map(\.mistakeCount), [2])
+        try store.setMarkedCorrect(sessionID: id, flat: 12, true, accuracy: 0.9)
+        XCTAssertEqual(try store.sessionList(limit: 10).first?.mistakeCount, 1)
+        var clean = sample(date: 5); clean.mistakes = []; clean.words = []
+        try store.save(clean)
+        XCTAssertEqual(try store.sessionList(limit: 10).map(\.mistakeCount), [1, 0])  // clean one is older
+    }
+
+    func testListPagesWithCursorAcrossEqualDates() throws {
+        let store = try SessionStore(path: ":memory:")
+        var ids: [Int64] = []
+        for d in [1.0, 2, 2, 2, 3] { ids.append(try store.save(sample(date: d))) }
+        var seen: [Int64] = [], cursor: SessionCursor?
+        while true {
+            let page = try store.sessionList(limit: 2, after: cursor)
+            seen += page.map(\.record.id)
+            guard page.count == 2, let last = page.last?.record else { break }
+            cursor = SessionCursor(date: last.date, id: last.id)
+        }
+        XCTAssertEqual(seen, [ids[4], ids[3], ids[2], ids[1], ids[0]])
+        XCTAssertEqual(try store.sessionList(limit: 10, after: SessionCursor(date: Date(timeIntervalSince1970: 1), id: ids[0])).count, 0)
+        XCTAssertTrue(try store.sessionList(limit: 3).allSatisfy { $0.record.words.isEmpty && $0.record.mistakes.isEmpty })
+    }
 }
