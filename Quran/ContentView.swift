@@ -34,6 +34,10 @@ struct ContentView: View {
     @State private var recitationSession: RecitationSession?
     /// History / Session shown over the page. The page stays mounted underneath, so closing restores it as it was.
     @State private var overlayRouter = OverlayRouter()
+    /// First-run welcome sheet (#75) and the two once-only hints.
+    @State private var onboarding = OnboardingState()
+    @State private var hints = FirstUseHints(settings: .shared)
+    @State private var hintTask: Task<Void, Never>?
     @State private var eventMonitors: [Any] = []
     /// This view's window: key events from any other window (Settings, later) are not ours.
     @State private var hostWindow: NSWindow?
@@ -196,6 +200,23 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.15), value: showsBar)
     }
     .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
+    .overlay(alignment: .bottom) {
+        if let hint = hints.active {
+            HintPill(hint: hint).padding(.bottom, 24).transition(.opacity).allowsHitTesting(false)
+        }
+    }
+    .animation(.easeOut(duration: 0.15), value: hints.active)
+    .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { onboarding.finish(settings: .shared) } })) {
+        OnboardingSheet(settings: .shared, begin: { onboarding.finish(settings: .shared) }, skip: { onboarding.finish(settings: .shared) }).appLanguage()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Onboarding.reopenNotification)) { _ in reopenOnboarding() }
+    .onChange(of: recitationBar.isRecording) { refreshHint() }
+    .onChange(of: recitationBar.stats?.mistakes) { refreshHint() }
+    .onChange(of: recitationBar.showsWholePage) { _, whole in if whole, hints.active == .eye { actedOnHint(.eye) } }
+    .onAppear {
+        onboarding.launch(settings: .shared, existingUser: Onboarding.isExistingUser(hasSessions: Onboarding.hasSavedSessions()),
+                          override: Onboarding.launchOverride, reopenPending: takeReopen())
+    }
     .onAppear {
         if eventMonitors.isEmpty {
             eventMonitors = [
@@ -234,7 +255,10 @@ struct ContentView: View {
         eventMonitors.forEach(NSEvent.removeMonitor)
         eventMonitors = []
     }
-    .background(WindowReader { hostWindow = $0 })
+    .background(WindowReader { hostWindow = $0; if Onboarding.lastWindow == nil { Onboarding.lastWindow = $0 } })
+    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+        if let w = note.object as? NSWindow, w === hostWindow { Onboarding.lastWindow = w }
+    }
     .onChange(of: overlayRouter.isOpen) { _, open in
         MistakePopover.close()
         // Keyboard focus moves into the overlay on open and returns to where it was on close.
@@ -264,6 +288,55 @@ struct ContentView: View {
     }
     }
 
+    /// "Show again" from Settings: only the window that was last in front takes it, and it comes forward so the sheet is seen.
+    private func reopenOnboarding() {
+        guard Onboarding.handlesReopen(host: hostWindow, last: Onboarding.lastWindow), let window = hostWindow else { return }
+        _ = takeReopen()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        onboarding.reopen()
+    }
+
+    private func takeReopen() -> Bool {
+        defer { Onboarding.reopenPending = false }
+        return Onboarding.reopenPending
+    }
+
+    /// Re-decides which hint shows. A new one gets a timer: it counts as seen after `dwell`, goes after `lifetime`, and then the next waiting one may show.
+    private func refreshHint() {
+        guard !onboarding.isOpen else { return }
+        let before = hints.active
+        hints.refresh(isRecording: recitationBar.isRecording, showsWholePage: recitationBar.showsWholePage,
+                      mistakes: recitationBar.stats?.mistakes ?? 0)
+        guard hints.active != before else { return }
+        hintTask?.cancel()
+        guard let hint = hints.active else { return }
+        AccessibilityNotification.Announcement(hint.spoken).post()
+        hintTask = Task { @MainActor in
+            try? await Task.sleep(for: FirstUseHints.dwell)
+            guard !Task.isCancelled else { return }
+            hints.dwelled(); saveHints()
+            try? await Task.sleep(for: FirstUseHints.lifetime - FirstUseHints.dwell)
+            guard !Task.isCancelled else { return }
+            hints.expire(); saveHints()
+            refreshHint()
+        }
+    }
+
+    private func actedOnHint(_ hint: FirstUseHint) {
+        hints.acted(hint); saveHints()
+        hintTask?.cancel()
+        refreshHint()
+    }
+
+    private func saveHints() {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["QURAN_PILL"] != nil { return }  // review screenshots must not use the hints up
+        #endif
+        hints.save(to: .shared)
+    }
+
     private func toggleBar() {
         withAnimation(.easeOut(duration: 0.2)) { recitationBar.toggle() }
     }
@@ -275,6 +348,7 @@ struct ContentView: View {
         guard let snapshot = recitationBar.tracking,
               let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
         MistakePopover.show(info, relativeTo: rect, of: view)
+        if hints.active == .redWord { actedOnHint(.redWord) }
         return true
     }
 
