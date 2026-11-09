@@ -166,24 +166,12 @@ struct ContentView: View {
         }
     .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen) {
         if let overlay = overlayRouter.current {
-            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused)
+            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting)
                 .transition(.opacity)
         }
     } bar: {
         RecitationControlBar(state: recitationBar) {
-            // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
-            // instead of the mic (dev/testing).
-            var audio: AudioSource = MicrophoneCapture()
-            if let spec = ProcessInfo.processInfo.environment["QURAN_REPLAY_AUDIO"] {
-                let parts = spec.split(separator: ",").map(String.init)
-                if let file = try? FileAudioSource(url: URL(fileURLWithPath: parts[0]), speed: parts.count > 1 ? Double(parts[1]) ?? 1 : 1) {
-                    audio = file
-                }
-            }
-            overlayRouter.close()  // reciting needs the page
-            let session = RecitationSession(audio: audio, barState: recitationBar)
-            recitationSession = session
-            session.start()
+            startReciting()
         } onStopReciting: {
             MistakePopover.close()
             recitationSession?.stop()
@@ -621,6 +609,23 @@ struct ContentView: View {
 
     private func oddPageAtOrBelow(_ page: Int) -> Int {
         page % 2 == 0 ? page - 1 : page
+    }
+
+    /// Starts a session from the bar or from History's empty state.
+    private func startReciting() {
+        // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
+        // instead of the mic (dev/testing).
+        var audio: AudioSource = MicrophoneCapture()
+        if let spec = ProcessInfo.processInfo.environment["QURAN_REPLAY_AUDIO"] {
+            let parts = spec.split(separator: ",").map(String.init)
+            if let file = try? FileAudioSource(url: URL(fileURLWithPath: parts[0]), speed: parts.count > 1 ? Double(parts[1]) ?? 1 : 1) {
+                audio = file
+            }
+        }
+        overlayRouter.close()  // reciting needs the page
+        let session = RecitationSession(audio: audio, barState: recitationBar)
+        recitationSession = session
+        session.start()
     }
 
     private func showHistory() {
