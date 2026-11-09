@@ -13,6 +13,13 @@ final class HistoryShellTests: XCTestCase {
         XCTAssertTrue(HistoryShell.hasSessions(in: store))
     }
 
+    func testFirstSessionSavingShowsTheListNotTheEmptyState() {
+        let pending = PendingSession(date: Date(), firstFlat: 1, lastFlat: 2)
+        XCTAssertFalse(HistoryShell.showsList(hasSessions: false, pending: nil))
+        XCTAssertTrue(HistoryShell.showsList(hasSessions: false, pending: pending))
+        XCTAssertTrue(HistoryShell.showsList(hasSessions: true, pending: nil))
+    }
+
     func testBreakpointStacksOnlyBelowIt() {
         XCTAssertTrue(HistoryShell.isNarrow(width: HistoryShell.narrowBreakpoint - 1))
         XCTAssertFalse(HistoryShell.isNarrow(width: HistoryShell.narrowBreakpoint))

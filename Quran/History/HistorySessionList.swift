@@ -313,6 +313,7 @@ struct HistorySessionList: View {
             }
         }
         .task { model.reload() }
+        .onChange(of: pending) { _, now in if now == nil { model.reload() } }  // saved: its row replaces the placeholder
         .onDisappear { player.stop() }
     }
 

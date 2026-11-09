@@ -60,6 +60,7 @@ struct OverlayHost: View {
         // VoiceOver lands on the title of whichever overlay just appeared.
         .onAppear { titleFocused = true; refreshHasSessions() }
         .onChange(of: overlay) { _, _ in titleFocused = true; refreshHasSessions() }
+        .onChange(of: pendingSession) { refreshHasSessions() }  // the session just saved is now in the store
         #if DEBUG
         // QURAN_RTL=1: preview the mirrored layout before the Arabic localisation lands (#67).
         .environment(\.layoutDirection, ProcessInfo.processInfo.environment["QURAN_RTL"] != nil ? .rightToLeft : layoutDirection)
