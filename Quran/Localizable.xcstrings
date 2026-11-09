@@ -1111,6 +1111,40 @@
           }
         }
       }
+    },
+    "Microphone is not available": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone is not available"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الميكروفون غير متاح"
+          }
+        }
+      }
+    },
+    "A device policy blocks the microphone on this Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A device policy blocks the microphone on this Mac."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تمنع سياسة الجهاز استخدام الميكروفون على هذا الجهاز."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

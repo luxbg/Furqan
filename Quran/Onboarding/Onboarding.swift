@@ -1,23 +1,27 @@
+import AppKit
 import AVFoundation
 import Foundation
 
 /// Microphone permission as the welcome sheet shows it. `restricted` counts as denied: the user cannot change it here either way.
 enum MicAccess: Equatable {
     case notDetermined, authorized, denied
+    /// Blocked by device policy (MDM): System Settings cannot change it, so the sheet only says so.
+    case restricted
 
     init(_ status: AVAuthorizationStatus) {
         switch status {
         case .authorized: self = .authorized
         case .notDetermined: self = .notDetermined
+        case .restricted: self = .restricted
         default: self = .denied
         }
     }
 
     static var current: MicAccess {
         #if DEBUG
-        // QURAN_MIC=denied|authorized|notDetermined: a fixed state for review screenshots and tests of the sheet.
+        // QURAN_MIC=denied|authorized|restricted|notDetermined: a fixed state for review screenshots.
         if let forced = ProcessInfo.processInfo.environment["QURAN_MIC"] {
-            return forced == "denied" ? .denied : (forced == "authorized" ? .authorized : .notDetermined)
+            return ["denied": .denied, "authorized": .authorized, "restricted": .restricted][forced] ?? .notDetermined
         }
         #endif
         return MicAccess(AVCaptureDevice.authorizationStatus(for: .audio))
@@ -36,21 +40,68 @@ enum MicAccess: Equatable {
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
 }
 
+/// What the sheet's microphone row shows. Re-read when the app becomes active again (back from System Settings).
+struct MicState: Equatable {
+    private(set) var access: MicAccess
+    init(_ access: MicAccess = .current) { self.access = access }
+    mutating func refresh(_ read: () -> MicAccess = { .current }) { access = read() }
+    mutating func set(_ access: MicAccess) { self.access = access }
+}
+
 /// Whether the welcome sheet is up. Pure state: leaving it in any way (Begin, Skip, Esc) is final, so it never shows by itself again.
 /// Settings (#42) reopens it with `Onboarding.reopen()`.
 struct OnboardingState: Equatable {
     private(set) var isOpen = false
+    /// The window can appear again (it re-fires onAppear): the first-run decision is made once.
+    private var launched = false
 
-    /// `done` is the stored first-run flag; `forced` is the DEBUG launch override.
-    mutating func launch(done: Bool, forced: Bool = false) { isOpen = forced || !done }
+    /// First run only for a truly new install: a user who already has settings or history is marked done and never asked.
+    /// `override` is the DEBUG launch value: true forces the sheet, false keeps it away. `reopenPending` is a reopen
+    /// requested while no window was there to take it.
+    mutating func launch(settings: AppSettings, existingUser: Bool, override: Bool? = nil, reopenPending: Bool = false) {
+        guard !launched else { return }
+        launched = true
+        if existingUser { settings.onboardingDone = true }
+        isOpen = reopenPending || (override ?? !settings.onboardingDone)
+    }
+
     mutating func reopen() { isOpen = true }
-    mutating func close() { isOpen = false }
+
+    /// Begin, Skip and Esc all end here: the flag is set whichever way the sheet was left.
+    mutating func finish(settings: AppSettings) {
+        isOpen = false
+        settings.onboardingDone = true
+    }
 }
 
 enum Onboarding {
     /// Posted by Settings' "Show again" row.
     static let reopenNotification = Notification.Name("FurqanShowWelcome")
-    static func reopen() { NotificationCenter.default.post(name: reopenNotification, object: nil) }
+    /// Set until a window takes the reopen; a window that appears later (after the last one was closed) takes it then.
+    static var reopenPending = false
+    /// The last recitation window to be in front: Settings is in front when it posts, so the target cannot be the key window.
+    static weak var lastWindow: NSWindow?
+
+    static func reopen() {
+        reopenPending = true
+        NotificationCenter.default.post(name: reopenNotification, object: nil)
+    }
+
+    /// Keys written by earlier builds. Any of them means this is not a new install. Not the two retention keys: creating `AppSettings` writes them even on a new install.
+    static let priorKeys = [
+        AppLanguage.key, "digitStyle", "pageLayout", "followCursor", "brightness", "strictness", "mistakeFeedback", "hintAfterPause",
+        "hintDelaySeconds", "startPageHidden", "inputDeviceUID", "theme", "keepRecordings", "lastReadPage",
+    ]
+
+    static func isExistingUser(defaults: UserDefaults = .standard, hasSessions: Bool) -> Bool {
+        hasSessions || priorKeys.contains { defaults.object(forKey: $0) != nil }
+    }
+
+    /// Saved sessions, or a recordings folder. The history file alone says nothing: the launch sweep creates it.
+    static func hasSavedSessions() -> Bool {
+        if let store = try? SessionStore(), let rows = try? store.sessions(limit: 1), !rows.isEmpty { return true }
+        return ((try? RecordingStore.existingFolder()) ?? nil) != nil
+    }
 
     /// QURAN_ONBOARDING=show|off (DEBUG): force the sheet for review screenshots, or keep it away from other screenshots.
     static var launchOverride: Bool? {
@@ -66,22 +117,58 @@ enum Onboarding {
     }
 }
 
-/// The two once-only pills that replace a tour. Each shows at the moment it matters and never again once acted on or shown.
+/// The two once-only pills that replace a tour. A hint counts as seen once it has stayed up for `dwell`, or the user did what it says.
+/// One that was replaced before then, or cut short by the end of the session, is offered again.
 enum FirstUseHint: Equatable { case eye, redWord }
 
 struct FirstUseHints: Equatable {
-    var seenEye = false
-    var seenRedWord = false
+    static let dwell: Duration = .seconds(2)
+    static let lifetime: Duration = .seconds(8)
 
-    /// A red word outranks the eye: it is what just happened.
-    func current(isRecording: Bool, showsWholePage: Bool, mistakes: Int) -> FirstUseHint? {
+    private(set) var seenEye: Bool
+    private(set) var seenRedWord: Bool
+    private(set) var active: FirstUseHint?
+
+    init(seenEye: Bool = false, seenRedWord: Bool = false) {
+        self.seenEye = seenEye
+        self.seenRedWord = seenRedWord
+    }
+
+    init(settings: AppSettings) { self.init(seenEye: settings.seenEyeHint, seenRedWord: settings.seenRedWordHint) }
+
+    func save(to settings: AppSettings) {
+        if settings.seenEyeHint != seenEye { settings.seenEyeHint = seenEye }
+        if settings.seenRedWordHint != seenRedWord { settings.seenRedWordHint = seenRedWord }
+    }
+
+    /// The hint that fits now: a red word outranks the eye, it is what just happened.
+    private func wanted(isRecording: Bool, showsWholePage: Bool, mistakes: Int) -> FirstUseHint? {
         guard isRecording else { return nil }
         if mistakes > 0, !seenRedWord { return .redWord }
         if !showsWholePage, !seenEye { return .eye }
         return nil
     }
 
-    mutating func markSeen(_ hint: FirstUseHint) {
+    mutating func refresh(isRecording: Bool, showsWholePage: Bool, mistakes: Int) {
+        active = wanted(isRecording: isRecording, showsWholePage: showsWholePage, mistakes: mistakes)
+    }
+
+    /// The active hint has been up long enough to count.
+    mutating func dwelled() { if let active { markSeen(active) } }
+
+    /// Its time is up: counted, and gone. Call `refresh` after, so another waiting hint can show.
+    mutating func expire() {
+        dwelled()
+        active = nil
+    }
+
+    /// The user did what the hint says (tapped the eye, tapped a red word).
+    mutating func acted(_ hint: FirstUseHint) {
+        markSeen(hint)
+        if active == hint { active = nil }
+    }
+
+    private mutating func markSeen(_ hint: FirstUseHint) {
         switch hint {
         case .eye: seenEye = true
         case .redWord: seenRedWord = true
