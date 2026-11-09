@@ -33,6 +33,10 @@ final class AppSettings {
     var inputDeviceUID: String? { didSet { defaults.set(inputDeviceUID, forKey: "inputDeviceUID") } }  // nil = system default
     // Appearance
     var theme: AppTheme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    // First run
+    var onboardingDone: Bool { didSet { defaults.set(onboardingDone, forKey: "onboardingDone") } }
+    var seenEyeHint: Bool { didSet { defaults.set(seenEyeHint, forKey: "seenEyeHint") } }
+    var seenRedWordHint: Bool { didSet { defaults.set(seenRedWordHint, forKey: "seenRedWordHint") } }
     // History and data
     var keepRecordings: Bool { didSet { defaults.set(keepRecordings, forKey: "keepRecordings") } }
     var deleteRecordingsAfterDays: Int? { didSet { let c = Self.cap(deleteRecordingsAfterDays); if c != deleteRecordingsAfterDays { deleteRecordingsAfterDays = c; return }; Self.set(c, "deleteRecordingsAfterDays", defaults) } }  // nil = never
@@ -63,6 +67,9 @@ final class AppSettings {
         startPageHidden = b("startPageHidden", true)
         inputDeviceUID = defaults.string(forKey: "inputDeviceUID")
         theme = e("theme", .system)
+        onboardingDone = b("onboardingDone", false)
+        seenEyeHint = b("seenEyeHint", false)
+        seenRedWordHint = b("seenRedWordHint", false)
         keepRecordings = b("keepRecordings", true)
         deleteRecordingsAfterDays = days("deleteRecordingsAfterDays", 30)
         keepHistoryDays = days("keepHistoryDays", nil)
