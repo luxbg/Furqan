@@ -206,8 +206,8 @@ struct ContentView: View {
         }
     }
     .animation(.easeOut(duration: 0.15), value: hints.active)
-    .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { finishOnboarding() } })) {
-        OnboardingSheet(settings: .shared, close: finishOnboarding).appLanguage()
+    .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { onboarding.escape(settings: .shared) } })) {
+        OnboardingSheet(settings: .shared, begin: { onboarding.begin(settings: .shared) }, skip: { onboarding.skip(settings: .shared) }).appLanguage()
     }
     .onReceive(NotificationCenter.default.publisher(for: Onboarding.reopenNotification)) { _ in reopenOnboarding() }
     .onChange(of: recitationBar.isRecording) { refreshHint() }
@@ -287,8 +287,6 @@ struct ContentView: View {
         followCursor(cursor)
     }
     }
-
-    private func finishOnboarding() { onboarding.finish(settings: .shared) }
 
     /// "Show again" from Settings: only the window that was last in front takes it, and it comes forward so the sheet is seen.
     private func reopenOnboarding() {

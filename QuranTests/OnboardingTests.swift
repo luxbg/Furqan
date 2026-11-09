@@ -29,27 +29,49 @@ final class OnboardingTests: XCTestCase {
         var state = OnboardingState()
         state.launch(settings: s, existingUser: false)
         XCTAssertTrue(state.isOpen)
-        state.finish(settings: s)
+        state.escape(settings: s)
         // A relaunch reads only what was stored: no hand-set flag.
         var next = OnboardingState()
         next.launch(settings: settings(), existingUser: false)
         XCTAssertFalse(next.isOpen)
     }
 
+    /// Begin, Skip and Esc are the sheet's three exits; ContentView wires each to its own method.
     func testBeginSkipAndEscAllSetTheFlag() {
-        // The view routes all three to one `finishOnboarding` (Begin and Skip through `close`, Esc through the sheet binding's setter).
-        for exit in ["Begin", "Skip", "Esc"] {
-            XCTContext.runActivity(named: exit) { _ in
-                suite.removePersistentDomain(forName: suiteName)
-                let s = settings()
-                var state = OnboardingState()
-                state.launch(settings: s, existingUser: false)
-                XCTAssertTrue(state.isOpen, exit)
-                state.finish(settings: s)
-                XCTAssertFalse(state.isOpen, exit)
-                XCTAssertTrue(settings().onboardingDone, exit)
-            }
+        let exits: [(String, (inout OnboardingState, AppSettings) -> Void)] = [
+            ("Begin", { $0.begin(settings: $1) }), ("Skip", { $0.skip(settings: $1) }), ("Esc", { $0.escape(settings: $1) }),
+        ]
+        for (name, leave) in exits {
+            suite.removePersistentDomain(forName: suiteName)
+            let s = settings()
+            var state = OnboardingState()
+            state.launch(settings: s, existingUser: false)
+            XCTAssertTrue(state.isOpen, name)
+            XCTAssertFalse(s.onboardingDone, "\(name): not set before leaving")
+            leave(&state, s)
+            XCTAssertFalse(state.isOpen, name)
+            XCTAssertTrue(settings().onboardingDone, name)
         }
+    }
+
+    func testExistingUserCheckIsSkippedOnceDone() {
+        let s = settings()
+        s.onboardingDone = true
+        var state = OnboardingState()
+        var checked = false
+        state.launch(settings: s, existingUser: { checked = true; return false }())
+        XCTAssertFalse(checked)
+        XCTAssertFalse(state.isOpen)
+    }
+
+    func testHistoryIsOnlyOpenedWhenNothingElseDecides() {
+        var opened = 0
+        suite.set(true, forKey: "followCursor")
+        XCTAssertTrue(Onboarding.isExistingUser(defaults: suite, hasSessions: { opened += 1; return false }()))
+        XCTAssertEqual(opened, 0)
+        suite.removePersistentDomain(forName: suiteName)
+        XCTAssertFalse(Onboarding.isExistingUser(defaults: suite, hasSessions: { opened += 1; return false }()))
+        XCTAssertEqual(opened, 1)
     }
 
     func testExistingUserIsNeverAsked() {
@@ -92,7 +114,7 @@ final class OnboardingTests: XCTestCase {
         let s = settings()
         var state = OnboardingState()
         state.launch(settings: s, existingUser: false)
-        state.finish(settings: s)
+        state.escape(settings: s)
         suite.removePersistentDomain(forName: suiteName)  // flag gone: a re-fired onAppear must still not reopen it
         state.launch(settings: settings(), existingUser: false)
         XCTAssertFalse(state.isOpen)
@@ -116,7 +138,7 @@ final class OnboardingTests: XCTestCase {
         state.launch(settings: s, existingUser: true)
         state.reopen()
         XCTAssertTrue(state.isOpen)
-        state.finish(settings: s)
+        state.escape(settings: s)
         XCTAssertFalse(state.isOpen)
     }
 
@@ -257,17 +279,25 @@ final class OnboardingTests: XCTestCase {
     // MARK: reopen
 
     func testReopenWithAWindowPostsAndWaits() {
+        let center = NotificationCenter()  // isolated: the test host's own windows never see it
         var requested = 0
-        let posted = expectation(forNotification: Onboarding.reopenNotification, object: nil)
-        Onboarding.reopen(hasWindow: true, newWindow: { requested += 1 })
-        wait(for: [posted], timeout: 1)
-        XCTAssertEqual(requested, 0)  // (a live window in the test host may already have taken the pending flag)
-        Onboarding.reopenPending = false
+        var posted = 0
+        let token = center.addObserver(forName: Onboarding.reopenNotification, object: nil, queue: nil) { _ in posted += 1 }
+        defer { center.removeObserver(token); Onboarding.reopenPending = false }
+        Onboarding.reopen(hasWindow: true, center: center, newWindow: { requested += 1; return true })
+        XCTAssertEqual(posted, 1)
+        XCTAssertEqual(requested, 0)
+        XCTAssertTrue(Onboarding.reopenPending)  // until the window takes it
+    }
+
+    func testReopenNobodyHandlesClearsThePendingFlag() {
+        Onboarding.reopen(hasWindow: false, newWindow: { false })
+        XCTAssertFalse(Onboarding.reopenPending)
     }
 
     func testReopenWithNoWindowOpensOneAndWaitsForIt() {
         var requested = 0
-        Onboarding.reopen(hasWindow: false, newWindow: { requested += 1 })
+        Onboarding.reopen(hasWindow: false, newWindow: { requested += 1; return true })
         XCTAssertEqual(requested, 1)
         XCTAssertTrue(Onboarding.reopenPending)
         var state = OnboardingState()

@@ -3,14 +3,16 @@ import SwiftUI
 /// First-run sheet over the page (#75): language, microphone, Begin. Skip leaves at any point; nothing here is required.
 struct OnboardingSheet: View {
     let settings: AppSettings
-    let close: () -> Void
+    let begin: () -> Void
+    let skip: () -> Void
     @State private var mic: MicState
     @Environment(\.layoutDirection) private var layoutDirection
     @AccessibilityFocusState private var titleFocused: Bool
 
-    init(settings: AppSettings, close: @escaping () -> Void, initialMic: MicAccess = .current) {
+    init(settings: AppSettings, begin: @escaping () -> Void, skip: @escaping () -> Void, initialMic: MicAccess = .current) {
         self.settings = settings
-        self.close = close
+        self.begin = begin
+        self.skip = skip
         _mic = State(initialValue: MicState(initialMic))
     }
 
@@ -34,7 +36,7 @@ struct OnboardingSheet: View {
             MicRow(mic: $mic)
             HStack {
                 Spacer()
-                GoldPillButton(label: "Begin", action: close)
+                GoldPillButton(label: "Begin", action: begin)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -42,7 +44,7 @@ struct OnboardingSheet: View {
         .frame(width: 520)
         .background(Theme.surface)
         .overlay(alignment: .topTrailing) {
-            Button(action: close) {
+            Button(action: skip) {
                 Text("Skip").font(.system(size: 13)).foregroundStyle(Theme.textSecondary).padding(.horizontal, 12).frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -51,8 +53,9 @@ struct OnboardingSheet: View {
             .padding(.top, 6).padding(.trailing, 12)
         }
         .environment(\.colorScheme, .dark)  // like the mistake popover: every Theme colour is a fixed dark one, so the sheet is dark in both system themes
-        // Focus set before the accessibility tree has the title is dropped, and there is no signal for "ready": a short delay is the only way.
-        .task { try? await Task.sleep(for: .milliseconds(300)); titleFocused = true }
+        // `.task` runs once the view is on screen, which is the earliest the accessibility tree can take the focus. Not checked with
+        // VoiceOver (no way to drive it headless); if focus is dropped, the next step is a delay, which has no readiness signal to wait on.
+        .task { titleFocused = true }
         // Back from System Settings: the status may have changed.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in mic.refresh() }
     }

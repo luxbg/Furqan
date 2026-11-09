@@ -58,17 +58,21 @@ struct OnboardingState: Equatable {
     /// First run only for a truly new install: a user who already has settings or history is marked done and never asked.
     /// `override` is the DEBUG launch value: true forces the sheet, false keeps it away. `reopenPending` is a reopen
     /// requested while no window was there to take it.
-    mutating func launch(settings: AppSettings, existingUser: Bool, override: Bool? = nil, reopenPending: Bool = false) {
+    mutating func launch(settings: AppSettings, existingUser: @autoclosure () -> Bool, override: Bool? = nil, reopenPending: Bool = false) {
         guard !launched else { return }
         launched = true
-        if existingUser { settings.onboardingDone = true }
+        if !settings.onboardingDone, existingUser() { settings.onboardingDone = true }  // the check opens the history file: only for a user not yet marked
         isOpen = reopenPending || (override ?? !settings.onboardingDone)
     }
 
     mutating func reopen() { isOpen = true }
 
-    /// Begin, Skip and Esc all end here: the flag is set whichever way the sheet was left.
-    mutating func finish(settings: AppSettings) {
+    /// Begin, Skip and Esc are three exits that all set the flag: the sheet never shows by itself again, whichever way it was left.
+    mutating func begin(settings: AppSettings) { finish(settings) }
+    mutating func skip(settings: AppSettings) { finish(settings) }
+    mutating func escape(settings: AppSettings) { finish(settings) }
+
+    private mutating func finish(_ settings: AppSettings) {
         isOpen = false
         settings.onboardingDone = true
     }
@@ -83,11 +87,13 @@ enum Onboarding {
     static weak var lastWindow: NSWindow?
 
     /// "Show again". With a window up the notification reaches it; with none (all closed) a new one is requested and takes the
-    /// pending reopen when it appears. `hasWindow` and `newWindow` are seams for tests.
+    /// pending reopen when it appears. If nothing handles the request the flag is cleared, so the sheet cannot pop up later
+    /// on its own. `hasWindow`, `newWindow` and `center` are seams for tests.
     static func reopen(hasWindow: Bool = lastWindow.map { $0.isVisible || $0.isMiniaturized } ?? false,
-                       newWindow: () -> Void = { _ = NSApp.sendAction(Selector(("newWindowForTab:")), to: nil, from: nil) }) {
+                       center: NotificationCenter = .default,
+                       newWindow: () -> Bool = { NSApp.sendAction(Selector(("newWindowForTab:")), to: nil, from: nil) }) {
         reopenPending = true
-        if hasWindow { NotificationCenter.default.post(name: reopenNotification, object: nil) } else { newWindow() }
+        if hasWindow { center.post(name: reopenNotification, object: nil) } else if !newWindow() { reopenPending = false }
     }
 
     /// Only the recitation window that was last in front reacts (every ContentView sees the notification).
@@ -100,10 +106,11 @@ enum Onboarding {
         "hintDelaySeconds", "startPageHidden", "inputDeviceUID", "theme", "keepRecordings", "lastReadPage",
     ]
 
-    static func isExistingUser(defaults: UserDefaults = .standard, hasSessions: Bool) -> Bool {
-        hasSessions || priorKeys.contains { defaults.object(forKey: $0) != nil }
+    static func isExistingUser(defaults: UserDefaults = .standard, hasSessions: @autoclosure () -> Bool) -> Bool {
+        priorKeys.contains { defaults.object(forKey: $0) != nil }
             || (defaults.object(forKey: "deleteRecordingsAfterDays") as? Int).map({ $0 != 30 }) == true  // default 30 days
             || (defaults.object(forKey: "keepHistoryDays") as? Int).map({ $0 != 0 }) == true            // default forever, stored as 0
+            || hasSessions()  // last: it opens the history file
     }
 
     /// Real sessions, or real recording files. An empty recordings folder says nothing: the launch sweep creates it on every install,
