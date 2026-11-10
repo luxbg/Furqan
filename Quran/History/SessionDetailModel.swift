@@ -32,8 +32,6 @@ nonisolated struct SessionDetail: Equatable {
     var words: Int
     var hasRecording: Bool
     var groups: [Group]
-    /// The pages shown at the end: those holding a mistake, or the first page when there is none.
-    var pages: [Int]
 
     /// How far either side of a wrong word the heard word is looked for among the mushaf's words.
     static let heardWindow = 4
@@ -68,23 +66,9 @@ nonisolated struct SessionDetail: Equatable {
         markedCorrect = items.count - open
         words = max(0, record.lastFlat - record.firstFlat + 1)
         hasRecording = record.audioPath != nil
-        let pages = Set(items.map { database.slot(atFlatIndex: $0.flat).page }).sorted()
-        self.pages = pages.isEmpty ? [record.firstPage] : pages
     }
 
     var isEmpty: Bool { groups.isEmpty }
-
-    /// Glyph id -> `WordRenderState` for `page`: every red word not marked correct, nothing else (the rest of the page reads as it is).
-    static func wordStates(page: Int, record: SessionRecord, database: QuranDatabase) -> [String: Int] {
-        let marked = Set(record.words.filter(\.markedCorrect).map(\.flat))
-        var out: [String: Int] = [:]
-        for m in record.mistakes where database.flatWords.indices.contains(m.flat) && !marked.contains(m.flat) {
-            let slot = database.slot(atFlatIndex: m.flat)
-            guard slot.page == page else { continue }
-            for id in slot.svgElementIds { out[id] = WordRenderState.red.rawValue }
-        }
-        return out
-    }
 }
 
 /// How a glyph is coloured: the text colour, red (a mistake), or green (a mistake the reader marked correct).

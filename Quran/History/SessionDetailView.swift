@@ -8,7 +8,7 @@ nonisolated struct SessionDetailText {
 
     /// Every key the screen looks up, for the translation test.
     static let keys: [String.LocalizationValue] = [
-        "Back to page", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "On the page", "You said", "Nothing", "Another word",
+        "Back to page", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "You said", "Nothing", "Another word",
         "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
         "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
         "Delete session", "Playback controls", "Play, scrubber, speed, previous and next mistake", "No recording, so playback is hidden",
@@ -60,6 +60,7 @@ struct SessionDetailScreen: View {
         .task(id: "\(id)-\(store != nil)") {
             record = try? store?.session(id: id)
             loaded = true
+            if let record { let detail = SessionDetail(record: record, database: Self.database); Task.detached(priority: .userInitiated) { Self.warm(detail) } }
         }
     }
 
@@ -79,9 +80,8 @@ struct SessionDetailScreen: View {
         let row = HistoryRow(SessionListItem(record: record, mistakeCount: detail.open), locate: Self.locate)
         let t = history
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
             ScrollView {
-                // Lazy: verse cards (each a web view per word and verse) and page previews are built only as they scroll into view.
+                // Lazy: verse cards are built only as they scroll into view.
                 LazyVStack(alignment: .leading, spacing: 18) {
                     header(record, row: row, detail: detail, t: t)
                     tiles(detail)
@@ -92,18 +92,18 @@ struct SessionDetailScreen: View {
                         sectionLabel("Mistakes by verse")
                         ForEach(detail.groups) { group in groupCard(group, detail: detail) }
                     }
-                    sectionLabel("On the page").id("pages")
-                    ForEach(detail.pages, id: \.self) { page in pagePreview(page, record: record) }
                 }
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
             }
             #if DEBUG
-            // QURAN_SESSION_SCROLL=page: open scrolled to the page preview (review screenshots).
-            .onAppear { if ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"] == "page" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo("pages", anchor: .top) } } }
-            #endif
+            .onAppear {
+                let mode = ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"]
+                if mode == "bench" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { SessionScrollBench.run() } }
+                if mode == "bottom" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { SessionScrollBench.bottom() } }
             }
+            #endif
             playbackDock(hasRecording: detail.hasRecording)
         }
     }
@@ -186,10 +186,7 @@ struct SessionDetailScreen: View {
 
     private func groupCard(_ group: SessionDetail.Group, detail: SessionDetail) -> some View {
         let t = history
-        let tones = GlyphPicker.tones(group.mistakes)
-        var refs = GlyphPicker.verse(surah: group.surah, ayah: group.ayah, tones: tones, database: Self.database)
-        if let page = Self.database.ayahs.first(where: { $0.surah == group.surah && $0.ayahNumber == group.ayah })?.endPage,
-           let mark = PageMarkup.endMarkID(surah: group.surah, ayah: group.ayah, page: page) { refs.append(GlyphRef(page: page, id: mark)) }
+        let refs = Self.verseRefs(group)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("Verse \(t.num(group.ayah))").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
@@ -213,6 +210,28 @@ struct SessionDetailScreen: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.raised))
     }
 
+    /// The glyphs of a group's verse: its words, then the verse-end mark if the page draws it.
+    private static func verseRefs(_ group: SessionDetail.Group) -> [GlyphRef] {
+        var refs = GlyphPicker.verse(surah: group.surah, ayah: group.ayah, tones: GlyphPicker.tones(group.mistakes), database: database)
+        if let page = database.ayahs.first(where: { $0.surah == group.surah && $0.ayahNumber == group.ayah })?.endPage,
+           let mark = PageMarkup.endMarkID(surah: group.surah, ayah: group.ayah, page: page) { refs.append(GlyphRef(page: page, id: mark)) }
+        return refs
+    }
+
+    /// Parses every page the screen draws glyphs from, in order of appearance, off the main thread, before the first scroll reaches them.
+    private static func warm(_ detail: SessionDetail) {
+        var pages: [Int] = []
+        for group in detail.groups {
+            var refs = verseRefs(group)
+            for m in group.mistakes {
+                refs += GlyphPicker.word(flat: m.flat, tone: .normal, database: database)
+                if let h = m.heardFlat { refs += GlyphPicker.word(flat: h, tone: .red, database: database) }
+            }
+            for r in refs where !pages.contains(r.page) { pages.append(r.page) }
+        }
+        GlyphShapes.warm(pages: pages)
+    }
+
     private func mistakeRow(_ m: SessionDetail.Mistake, detail: SessionDetail) -> some View {
         let tone: GlyphTone = m.markedCorrect ? .fixed : .red
         let word = Self.database.flatWords[m.flat].rawWord
@@ -223,7 +242,7 @@ struct SessionDetailScreen: View {
                 if m.markedCorrect { Text("Marked correct").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good) }
             }
             HStack(spacing: 12) {
-                GlyphText(refs: GlyphPicker.word(flat: m.flat, tone: m.markedCorrect ? .fixed : .normal, database: Self.database), px: 28, wraps: false, accessibilityText: word)
+                GlyphText(refs: GlyphPicker.word(flat: m.flat, tone: m.markedCorrect ? .fixed : .normal, database: Self.database), px: 48, wraps: false, accessibilityText: word)
                 Text("You said").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 heard(m, tone: tone)
                 Spacer(minLength: 0)
@@ -236,7 +255,7 @@ struct SessionDetailScreen: View {
 
     @ViewBuilder private func heard(_ m: SessionDetail.Mistake, tone: GlyphTone) -> some View {
         if let h = m.heardFlat {
-            GlyphText(refs: GlyphPicker.word(flat: h, tone: .red, database: Self.database), px: 28, wraps: false, accessibilityText: Self.database.flatWords[h].rawWord)
+            GlyphText(refs: GlyphPicker.word(flat: h, tone: .red, database: Self.database), px: 48, wraps: false, accessibilityText: Self.database.flatWords[h].rawWord)
         } else {
             let key: LocalizedStringKey = m.reason == .skipped ? "Nothing" : m.reason == .vowelMarks ? "Other vowel marks" : "Another word"
             Text(key).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
@@ -263,23 +282,6 @@ struct SessionDetailScreen: View {
         }
         .foregroundStyle(Theme.textSecondary).padding(.horizontal, 12).frame(height: 34)
         .overlay(Capsule().strokeBorder(Theme.line))
-    }
-
-    // MARK: Page
-
-    private func pagePreview(_ page: Int, record: SessionRecord) -> some View {
-        let states = SessionDetail.wordStates(page: page, record: record, database: Self.database)
-        return VStack(spacing: 8) {
-            if let url = QuranPageStore().svgURL(for: page) {
-                MushafPageView(svgURL: url, isOpenerPage: page <= 2, textAlign: .center, wordStates: states,
-                               accessibilityLabel: String(localized: "Quran page \(page)", bundle: language.bundle, locale: language.locale))
-                    .aspectRatio(0.62, contentMode: .fit)
-                    .frame(maxWidth: 440)
-            }
-        }
-        .frame(maxWidth: .infinity).padding(16)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.background))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.raised))
     }
 
     // MARK: Placeholders

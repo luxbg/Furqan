@@ -1772,23 +1772,6 @@
         }
       }
     },
-    "On the page": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On the page"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "على الصفحة"
-          }
-        }
-      }
-    },
     "Nothing": {
       "extractionState": "manual",
       "localizations": {

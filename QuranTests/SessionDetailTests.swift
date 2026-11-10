@@ -83,34 +83,15 @@ final class SessionDetailTests: XCTestCase {
         XCTAssertFalse(SessionDetail(record: record([], audio: nil), database: db).hasRecording)
     }
 
-    func testNoMistakesIsEmptyAndShowsTheFirstPage() {
+    func testNoMistakesIsEmpty() {
         let d = SessionDetail(record: record([]), database: db)
         XCTAssertTrue(d.isEmpty)
         XCTAssertEqual(d.open, 0)
-        XCTAssertEqual(d.pages, [415])
-    }
-
-    func testPagesAreThoseWithMistakes() {
-        let a = flat(2, 1, 1), b = flat(2, 40, 1)
-        var r = record([mistake(a, heard: nil, .skipped), mistake(b, heard: nil, .skipped)])
-        r.firstFlat = a; r.lastFlat = b + 3
-        XCTAssertEqual(SessionDetail(record: r, database: db).pages, [db.slot(atFlatIndex: a).page, db.slot(atFlatIndex: b).page])
     }
 
     func testPercentRoundsLikeTheHistoryRow() {
         XCTAssertEqual(SessionDetail(record: record([], accuracy: 0.995), database: db).percent, 100)
         XCTAssertEqual(SessionDetail(record: record([], accuracy: 0.994), database: db).percent, 99)
-    }
-
-    // MARK: Page states
-
-    func testWordStatesRedOnlyForOpenMistakesOnThatPage() {
-        let a = flat(32, 3, 2), b = flat(32, 3, 5)
-        let r = record([mistake(a, heard: nil, .skipped), mistake(b, heard: nil, .skipped)], marked: [b])
-        let s = SessionDetail.wordStates(page: 415, record: r, database: db)
-        XCTAssertEqual(Set(s.keys), Set(db.slot(atFlatIndex: a).svgElementIds))
-        XCTAssertTrue(s.values.allSatisfy { $0 == WordRenderState.red.rawValue })
-        XCTAssertTrue(SessionDetail.wordStates(page: 416, record: r, database: db).isEmpty)
     }
 
     // MARK: Glyph picking
@@ -169,13 +150,22 @@ final class SessionDetailTests: XCTestCase {
         XCTAssertNil(PageMarkup.endMarkID(surah: 99, ayah: 3, page: 415))
     }
 
-    /// The page the glyphs are drawn on is the only place Arabic comes from: the script part of the document holds ids, never text.
-    func testDocumentScriptHoldsNoTypedArabic() {
+    /// Glyphs are the page's own paths: a verse lays out as real shapes, wraps to the width given, and a lone word takes its own size.
+    func testGlyphRunLaysOutPagePaths() throws {
         let refs = GlyphPicker.verse(surah: 32, ayah: 3, tones: [:], database: db)
-        let html = GlyphDocument.html(refs, px: 38, rightToLeft: true, wraps: true)
-        let script = html[html.range(of: "<script>")!.lowerBound...]
-        XCTAssertFalse(script.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) })
-        XCTAssertTrue(html.contains("md-word-"))
+        let wide = GlyphRun(refs, px: 38, width: 600, wraps: true), narrow = GlyphRun(refs, px: 38, width: 200, wraps: true)
+        XCTAssertEqual(wide.items.count, refs.count)
+        XCTAssertGreaterThan(narrow.size.height, wide.size.height)
+        XCTAssertTrue(narrow.items.allSatisfy { $0.rect.minX >= -0.5 && $0.rect.maxX <= 200.5 })
+        let word = GlyphRun(GlyphPicker.word(flat: 0, tone: .red, database: db), px: 48, width: 0, wraps: false)
+        XCTAssertEqual(word.size.height, 48, accuracy: 0.01)
+        XCTAssertGreaterThan(word.size.width, 20)
+    }
+
+    func testSVGPathParsesCompactNumbers() {
+        let p = SVGPath.parse(ArraySlice(Array("M 1.0,2.0 c .0,.0-.5,-1.0 1.0,1.0 z".utf8)))
+        XCTAssertEqual(p.currentPoint.x, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(p.boundingBox.maxX, 2.0, accuracy: 1e-9)
     }
 
     // MARK: Text
