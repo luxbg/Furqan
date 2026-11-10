@@ -143,7 +143,8 @@ struct ContentView: View {
                     TapGesture().onEnded {
                         // This layer takes every click, so a click on a red word is forwarded to its page.
                         guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
-                        MushafPageView.hitTestMistake { if !$0 { toggleBar() } }
+                        if NativePageFlag.enabled { NativePageRegistry.hitTestMistake { if !$0 { toggleBar() } } }
+                        else { MushafPageView.hitTestMistake { if !$0 { toggleBar() } } }
                     }
                 )
         }
@@ -467,7 +468,13 @@ struct ContentView: View {
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
                 wordStates: recitationBar.wordStates(page: page),
                 accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
-                priority: page == rightPage || page == rightPage + 1 ? .userInitiated : .utility
+                priority: page == rightPage || page == rightPage + 1 ? .userInitiated : .utility,
+                onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) },
+                mistakeSpeech: mistakesTappable(page: page) ? { id in
+                    guard let snapshot = recitationBar.tracking,
+                          let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return nil }
+                    return (info.reason.title(in: AppLanguage.current), info.expected)
+                } : nil
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let url = store.svgURL(for: page) {
