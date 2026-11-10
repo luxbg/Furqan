@@ -122,6 +122,7 @@ struct NativeMushafPage: View {
 
     @State private var loaded: (page: Int, scene: SVGScene)?
     @State private var memo = GeometryMemo()
+    @Environment(\.displayScale) private var displayScale
 
     private var page: Int { Int(svgURL.lastPathComponent.prefix(3)) ?? 0 }
     private var align: PageGeometry.Align { textAlign == .leading ? .xMin : textAlign == .trailing ? .xMax : .xMid }
@@ -130,7 +131,7 @@ struct NativeMushafPage: View {
         let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page)
         Canvas { ctx, size in
             guard let scene else { return }
-            let geo = memo.geometry(scene: scene, page: page, opener: isOpenerPage, align: align, size: size)
+            let geo = memo.geometry(scene: scene, page: page, opener: isOpenerPage, align: align, size: size, scale: displayScale)
             PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: wordStates)
         }
         .task(id: page) {
@@ -147,11 +148,18 @@ struct NativeMushafPage: View {
 final class GeometryMemo {
     private var key = ""
     private var value: PageGeometry?
-    func geometry(scene: SVGScene, page: Int, opener: Bool, align: PageGeometry.Align, size: CGSize) -> PageGeometry {
-        let k = "\(page)|\(opener)|\(align)|\(size.width)x\(size.height)"
+    func geometry(scene: SVGScene, page: Int, opener: Bool, align: PageGeometry.Align, size: CGSize, scale: CGFloat) -> PageGeometry {
+        let k = "\(page)|\(opener)|\(align)|\(size.width)x\(size.height)|\(scale)"
         if k == key, let value { return value }
-        let g = PageGeometry(scene: scene, art: PageScenes.art, page: page, opener: opener, align: align, size: size)
+        let g = PageGeometry(scene: scene, art: PageScenes.art, page: page, opener: opener, align: align, size: size, scale: scale)
         key = k; value = g
         return g
+    }
+}
+
+/// Draws the reading page natively instead of in the web view: QURAN_NATIVE_PAGE=1, or the `nativeReadingPage` default. Off unless set.
+enum NativePageFlag {
+    static var enabled: Bool {
+        ProcessInfo.processInfo.environment["QURAN_NATIVE_PAGE"] == "1" || UserDefaults.standard.bool(forKey: "nativeReadingPage")
     }
 }

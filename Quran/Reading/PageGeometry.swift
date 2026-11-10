@@ -49,7 +49,17 @@ nonisolated struct PageGeometry {
         return t
     }
 
-    init(scene s: SVGScene, art: SVGScene?, page: Int, opener: Bool, align: Align, size: CGSize) {
+    /// `scale`: device pixels per point. A crop's box lands on whole device pixels, as the web view paints its svg elements.
+    init(scene s: SVGScene, art: SVGScene?, page: Int, opener: Bool, align: Align, size: CGSize, scale deviceScale: CGFloat = 1) {
+        // flex items are laid out on a 1/64 grid; the web view paints them with both edges on device pixels
+        func snappedEdges(_ r: CGRect) -> CGRect {
+            let x0 = (r.minX * deviceScale).rounded() / deviceScale, y0 = (r.minY * deviceScale).rounded() / deviceScale
+            return CGRect(x: x0, y: y0, width: (r.maxX * deviceScale).rounded() / deviceScale - x0, height: (r.maxY * deviceScale).rounded() / deviceScale - y0)
+        }
+        // the origin lands on a device pixel, the size is kept
+        func snapped(_ r: CGRect) -> CGRect {
+            CGRect(x: (r.minX * deviceScale).rounded() / deviceScale, y: (r.minY * deviceScale).rounded() / deviceScale, width: r.width, height: r.height)
+        }
         let hasFrame = !opener && art?.groups["pf-frame"] != nil
         func lineBox(_ id: String) -> CGRect { let b = s.bbox(of: id) ?? .null; return b.isNull ? .zero : b }
         var centres: [(center: CGFloat, shift: CGFloat)] = []
@@ -147,34 +157,36 @@ nonisolated struct PageGeometry {
             W = boxW
         }
         if let cv = contentView {
-            content = Crop(viewBox: cv, box: contentBox, alignX: align.fraction, alignY: opener ? 0 : 0.5)
+            content = Crop(viewBox: cv, box: snapped(contentBox), alignX: align.fraction, alignY: opener ? 0 : 0.5)
             let scale = min(W / cv.width, H / cv.height)
             let used = cv.width * scale
             let offX = align.fraction * (W - used), offY = (H - cv.height * scale) / 2
             let textLeft = offX + (textBox.minX - cv.minX) * scale, textRight = textLeft + textBox.width * scale
             var edgeL = textLeft, edgeR = textRight
             if let f = frame { edgeL = offX + (f.x + f.inset - cv.minX) * scale; edgeR = edgeL + (f.w - 2 * f.inset) * scale }
-            headerPadding = (baseX + edgeL, rowW - baseX - edgeR)
+            // CSS lengths land on a 1/64 grid (rounded down)
+            func q(_ v: CGFloat) -> CGFloat { (v * 64).rounded(.down) / 64 }
+            headerPadding = (q(baseX + edgeL), q(rowW - baseX - edgeR))
 
             // header: two crops, `min(208, 40%)` wide and 26 tall, space-between with the frame, else centred with a gap
             if !opener {
                 let cw = rowW - headerPadding.left - headerPadding.right
                 // the gap holds in both layouts, and the crops shrink to leave it
-                let gap = min(360, 0.3 * cw), w = min(208, 0.4 * cw, (cw - gap) / 2)
+                let gap = q(min(360, 0.3 * cw)), w = q(min(208, 0.4 * cw, (cw - gap) / 2))
                 let x1: CGFloat, x2: CGFloat
                 if frame != nil { x1 = headerPadding.left; x2 = rowW - headerPadding.right - w }
                 else { x1 = headerPadding.left + (cw - (2 * w + gap)) / 2; x2 = x1 + w + gap }
-                if let sur { surah = Crop(viewBox: sur.view, box: CGRect(x: x1, y: 2, width: w, height: 26)) }
-                if let juzR { juz = Crop(viewBox: juzR.view, box: CGRect(x: x2, y: 2, width: w, height: 26)) }
+                if let sur { surah = Crop(viewBox: sur.view, box: snapped(CGRect(x: x1, y: 2, width: w, height: 26))) }
+                if let juzR { juz = Crop(viewBox: juzR.view, box: snapped(CGRect(x: x2, y: 2, width: w, height: 26))) }
             }
             // footer: the page number, 22 x 12, centred between the text's edges; opener pages a numeral at one end instead
-            let fl = baseX + textLeft, fr = rowW - baseX - textRight, top = size.height - footerH
+            let fl = q(baseX + textLeft), fr = q(rowW - baseX - textRight), top = size.height - footerH
             if opener {
                 let leading = page != 1
                 let area = CGRect(x: fl, y: top, width: max(rowW - fl - fr, 0), height: footerH - 2)
                 openerNumber = OpenerNumber(text: page == 1 ? "١" : "٢", rect: area, leading: leading)
             } else if let num {
-                footer = Crop(viewBox: num.view, box: CGRect(x: fl + (rowW - fl - fr - 22) / 2, y: top, width: 22, height: 12))
+                footer = Crop(viewBox: num.view, box: snapped(CGRect(x: fl + (rowW - fl - fr - 22) / 2, y: top, width: 22, height: 12)))
             }
 
             // hizb marker: in the margin outside the frame, drawn at page scale if it fits, hidden if there is no room
@@ -193,7 +205,7 @@ nonisolated struct PageGeometry {
                     let size = min(70, margin - 4)
                     if size >= 16 { host = CGRect(x: onLeft ? 2 : W - 2 - size, y: yPx - size / 2, width: size, height: size) }
                 }
-                if let host { hizb = Crop(viewBox: hv, box: host.offsetBy(dx: 0, dy: headerH)) }
+                if let host { hizb = Crop(viewBox: hv, box: snapped(host.offsetBy(dx: 0, dy: headerH))) }
             }
         }
     }

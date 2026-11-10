@@ -37,13 +37,15 @@ final class NativePageParityTests: XCTestCase {
 
     func cases() throws -> [Case] {
         let st = try states()
-        var c: [Case] = [1, 2, 49, 50, 415, 440, 604].map { Case(name: "p\($0)", page: $0) }
+        var c: [Case] = [1, 2, 3, 17, 49, 50, 100, 201, 415, 440, 522, 604].map { Case(name: "p\($0)", page: $0) }
         c += [Case(name: "p415-states", page: 415, states: st), Case(name: "p415-states-narrow", page: 415, size: CGSize(width: 360, height: 700), states: st),
               Case(name: "p415-lead", page: 415, size: CGSize(width: 450, height: 760), align: .leading),
               Case(name: "p416-trail", page: 416, size: CGSize(width: 450, height: 760), align: .trailing),
               Case(name: "p1-lead", page: 1, size: CGSize(width: 450, height: 760), align: .leading),
               Case(name: "p2-trail", page: 2, size: CGSize(width: 450, height: 760), align: .trailing),
-              Case(name: "p415-wide", page: 415, size: CGSize(width: 900, height: 600))]
+              Case(name: "p415-wide", page: 415, size: CGSize(width: 900, height: 600)),
+              Case(name: "p17-small", page: 17, size: CGSize(width: 300, height: 420)), Case(name: "p2-small", page: 2, size: CGSize(width: 300, height: 420)),
+              Case(name: "p522-tall", page: 522, size: CGSize(width: 420, height: 900), align: .leading), Case(name: "p523-tall", page: 523, size: CGSize(width: 420, height: 900), align: .trailing)]
         return c
     }
 
@@ -65,7 +67,7 @@ final class NativePageParityTests: XCTestCase {
 
     func testParity() async throws {
         try FileManager.default.createDirectory(at: Self.out, withIntermediateDirectories: true)
-        var summary = "case  size  differing% (of inked px)  worst-cell\n"
+        var summary = "case  size  differing% >64 (of inked px)  >16  worst-cell\n"
         for c in try cases() {
             let web = try await loadOld(page: c.page, states: c.states, size: c.size, align: c.align)
             let old = try await PageWeb.snapshot(web)
@@ -78,7 +80,7 @@ final class NativePageParityTests: XCTestCase {
             let new = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
             XCTAssertEqual(new.pixelsWide, w, c.name)
             let a = flatten(old, w, h), b = flatten(new, w, h)
-            var diff = [UInt8](repeating: 0, count: w * h * 4), inked = 0, bad = 0
+            var diff = [UInt8](repeating: 0, count: w * h * 4), inked = 0, bad = 0, faint = 0
             let bgR: UInt8 = 23
             var cells = [Int](repeating: 0, count: 64)
             for i in 0..<(w * h) {
@@ -86,10 +88,12 @@ final class NativePageParityTests: XCTestCase {
                 let ink = abs(Int(a[o]) - Int(bgR)) > 24 || abs(Int(b[o]) - Int(bgR)) > 24
                 let d = max(abs(Int(a[o]) - Int(b[o])), abs(Int(a[o + 1]) - Int(b[o + 1])), abs(Int(a[o + 2]) - Int(b[o + 2])))
                 if ink { inked += 1 }
+                if d > 16 { faint += 1 }
                 if d > 64 { bad += 1; cells[(i / w * 8 / h) * 8 + (i % w * 8 / w)] += 1; diff[o] = 255; diff[o + 3] = 255 } else { diff[o] = a[o] / 3; diff[o + 1] = a[o + 1] / 3; diff[o + 2] = a[o + 2] / 3; diff[o + 3] = 255 }
             }
+            XCTAssertLessThan(Double(bad) / Double(max(inked, 1)), 0.0005, "\(c.name): native page differs from the web page")
             let worst = cells.enumerated().max { $0.element < $1.element }!
-            summary += String(format: "%@  %dx%d  %.2f%%  cell(row %d,col %d)=%d px\n", c.name, Int(c.size.width), Int(c.size.height), 100 * Double(bad) / Double(max(inked, 1)), worst.offset / 8, worst.offset % 8, worst.element)
+            summary += String(format: "%@  %dx%d  %.2f%%  %.2f%%  cell(row %d,col %d)=%d px\n", c.name, Int(c.size.width), Int(c.size.height), 100 * Double(bad) / Double(max(inked, 1)), 100 * Double(faint) / Double(max(inked, 1)), worst.offset / 8, worst.offset % 8, worst.element)
             try png(a, w, h, "\(c.name)-old.png"); try png(b, w, h, "\(c.name)-new.png"); try png(diff, w, h, "\(c.name)-diff.png")
         }
         try summary.write(to: Self.out.appendingPathComponent("summary.txt"), atomically: true, encoding: .utf8)
@@ -99,8 +103,8 @@ final class NativePageParityTests: XCTestCase {
     /// The page's own numbers (viewBoxes, boxes), from the web view and from `PageGeometry`.
     func testGeometryNumbers() async throws {
         var report = ""
-        for (page, align): (Int, MushafPageView.TextAlign) in [(415, .center), (50, .center), (1, .center), (2, .trailing), (604, .leading), (17, .center)] {
-            let size = CGSize(width: 520, height: 760)
+        for (page, align, width): (Int, MushafPageView.TextAlign, CGFloat) in [(440, .center, 520), (416, .trailing, 450), (415, .leading, 450)] {
+            let size = CGSize(width: width, height: 760)
             let web = try await loadOld(page: page, size: size, align: align)
             let js = try await web.evaluateJavaScript("""
             JSON.stringify({ crops: ['crop-surahNameHeader','crop-juzNameHeader','crop-content','crop-hizbMarker','crop-pageNumberFooter'].map(function(id) { var e = document.getElementById(id), r = e.getBoundingClientRect(); return [id, e.getAttribute('viewBox'), [r.x, r.y, r.width, r.height].map(function(v) { return Math.round(v * 100) / 100; }).join(' '), e.style.visibility]; }), rows: ['.header-row', '.content-row', '.footer-row', '.opener-text'].map(function(q) { var e = document.querySelector(q); if (!e) return q; var r = e.getBoundingClientRect(); return q + ' ' + [r.x, r.y, r.width, r.height].map(function(v) { return Math.round(v * 100) / 100; }).join(' '); }),
@@ -124,6 +128,13 @@ final class NativePageParityTests: XCTestCase {
             let b = scene.bbox(of: id)
             let loose = scene.groups[id].map { g in g.ops.reduce(CGRect.null) { $0.union(scene.ops[$1].path.boundingBoxOfPath.applying(scene.ops[$1].ctm.concatenating(g.ctm.inverted()))) } }
             out += "\(id)\n  web   \(js ?? "")\n  tight \(b.map { "\($0.minX) \($0.minY) \($0.width) \($0.height)" } ?? "-")\n  loose \(loose.map { "\($0.minX) \($0.minY) \($0.width) \($0.height)" } ?? "-")\n"
+        }
+        for page in [1, 2] {
+            let web = try await loadOld(page: page, size: CGSize(width: 520, height: 760), align: .center)
+            let js = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('.source [id^=\"md-line-\"]')).map(function(l) { var b = l.getBBox(); return l.id + ' ' + l.getAttribute('transform') + ' bb ' + [b.y, b.height].map(function(v){return Math.round(v*100)/100}).join(' '); }).join('\\n')") as? String
+            let sc = try XCTUnwrap(PageScenes.scene(page: page))
+            let geo = PageGeometry(scene: sc, art: PageScenes.art, page: page, opener: true, align: .xMid, size: CGSize(width: 520, height: 760))
+            out += "page \(page) web lines:\n\(js ?? "")\nnative shifts: " + sc.lines.map { "\($0) \(geo.lineShift[$0] ?? 0)" }.joined(separator: "; ") + "\n"
         }
         try out.write(to: Self.out.appendingPathComponent("bbox.txt"), atomically: true, encoding: .utf8)
     }

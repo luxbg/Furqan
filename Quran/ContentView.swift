@@ -456,7 +456,17 @@ struct ContentView: View {
 
     @ViewBuilder
     private func pageView(for page: Int) -> some View {
-        if let url = store.svgURL(for: page) {
+        if let url = store.svgURL(for: page), NativePageFlag.enabled {
+            // Step B1 of the native reading page: drawing only, behind a flag (tap, VoiceOver and the reveal animation follow in B2 and B3).
+            NativeMushafPage(
+                svgURL: url,
+                isOpenerPage: page <= 2,
+                textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
+                wordStates: recitationBar.wordStates(page: page),
+                accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let url = store.svgURL(for: page) {
             MushafPageView(
                 svgURL: url,
                 isOpenerPage: page <= 2,
