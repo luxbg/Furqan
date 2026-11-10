@@ -15,6 +15,17 @@ struct BarLayoutTests {
 
     private func isolatedSettings() -> AppSettings { AppSettings(defaults: UserDefaults(suiteName: "BarLayoutTests.\(UUID().uuidString)")!) }
 
+    /// The frame trials only ever narrow a page: full is the cell, A and B trim what the page fills (cell or height-limited), C caps at 420.
+    @Test func frameVariantsOnlyNarrow() {
+        for (cell, height) in [(CGFloat(438), CGFloat(876)), (736, 856), (1100, 900)] {
+            let natural = min(cell, height * 0.64)
+            #expect(FrameVariant.full.width(cell: cell, height: height) == cell)
+            #expect(FrameVariant.trim.width(cell: cell, height: height) == natural * 0.9)
+            #expect(FrameVariant.narrow.width(cell: cell, height: height) == natural * 0.8)
+            #expect(FrameVariant.capped.width(cell: cell, height: height) == min(cell, 420))
+        }
+    }
+
     /// Every part fits inside the pill's 12 pt padding with a few points to spare, in every language and digit style, long numbers too.
     @Test func partsFitThePillWidth() {
         let inner = RecordingPill.width - 24

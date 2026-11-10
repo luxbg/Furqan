@@ -143,10 +143,14 @@ def corner(c):
     """Corner cell: D x D with the outer corner at the origin; the arms' tiles start at its far edges."""
     r = RULE * D / D0
     # outline only along the two outer edges: the arms' tiles continue the other two
-    body = ('<path d="M1.3 %sV5.3Q1.3 1.3 5.3 1.3H%sV%sZ" fill="%s"/><path d="M%s 1.3H5.3Q1.3 1.3 1.3 5.3V%s" %s/>'
-            % (f(D), f(D), f(D), c['body'], f(D), f(D), stroke(c, .4, 'petal2')))
-    ground = '<path d="M3.1 5.1Q3.1 3.1 5.1 3.1H%sV%sH%sV%sH3.1Z" fill="%s"/>' % (f(D), f(D - r), f(D - r), f(D), c['ground'])
-    rule = '<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>' % (f(D - r), f(D - r), f(r), f(r), c['edge'])
+    # the arms' tiles are drawn at scale D/D0, so their outline and ground start at 1.3 and 3.1 times that; match it or the joins step
+    k = D / D0
+    o, g = 1.3 * k, 3.1 * k
+    body = ('<path d="M%s %sV5.3Q%s %s 5.3 %sH%sV%sZ" fill="%s"/><path d="M%s %sH5.3Q%s %s %s 5.3V%s" %s/>'
+            % (f(o), f(D), f(o), f(o), f(o), f(D), f(D), c['body'], f(D), f(o), f(o), f(o), f(o), f(D), stroke(c, .4, 'petal2')))
+    ground = '<path d="M%s 5.1Q%s %s 5.1 %sH%sV%sH%sV%sH%sZ" fill="%s"/>' % (f(g), f(g), f(g), f(g), f(D), f(D - r), f(D - r), f(D), f(g), c['ground'])
+    rule = ('<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/><path d="M%s %sH%sV%s M%s %sH%sV%s" %s/>'
+            % (f(D - r), f(D - r), f(r), f(r), c['edge'], f(D), f(D - r), f(D - r), f(D), f(D), f(D - r / 2), f(D - r / 2), f(D), stroke(c, .3)))
     mid = (3.1 + D - r) / 2
     deco = leaf(mid + 3.6, mid, 0, 3.4, 1.2, c) + leaf(mid, mid + 3.6, 90, 3.4, 1.2, c) + rosette(mid, mid, 6.4, 8, c)
     return '<g id="pf-c">%s%s%s%s</g>' % (body, ground, deco, rule)
