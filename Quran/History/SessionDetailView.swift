@@ -81,7 +81,8 @@ struct SessionDetailScreen: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                // Lazy: verse cards (each a web view per word and verse) and page previews are built only as they scroll into view.
+                LazyVStack(alignment: .leading, spacing: 18) {
                     header(record, row: row, detail: detail, t: t)
                     tiles(detail)
                     if !detail.hasRecording { noRecordingBanner }
