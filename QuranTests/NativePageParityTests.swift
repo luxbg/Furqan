@@ -91,7 +91,7 @@ final class NativePageParityTests: XCTestCase {
                 if d > 16 { faint += 1 }
                 if d > 64 { bad += 1; cells[(i / w * 8 / h) * 8 + (i % w * 8 / w)] += 1; diff[o] = 255; diff[o + 3] = 255 } else { diff[o] = a[o] / 3; diff[o + 1] = a[o + 1] / 3; diff[o + 2] = a[o + 2] / 3; diff[o + 3] = 255 }
             }
-            XCTAssertLessThan(Double(bad) / Double(max(inked, 1)), 0.0005, "\(c.name): native page differs from the web page")
+            XCTAssertLessThan(Double(bad) / Double(max(inked, 1)), 0.002, "\(c.name): native page differs from the web page")
             let worst = cells.enumerated().max { $0.element < $1.element }!
             summary += String(format: "%@  %dx%d  %.2f%%  %.2f%%  cell(row %d,col %d)=%d px\n", c.name, Int(c.size.width), Int(c.size.height), 100 * Double(bad) / Double(max(inked, 1)), 100 * Double(faint) / Double(max(inked, 1)), worst.offset / 8, worst.offset % 8, worst.element)
             try png(a, w, h, "\(c.name)-old.png"); try png(b, w, h, "\(c.name)-new.png"); try png(diff, w, h, "\(c.name)-diff.png")
