@@ -1,6 +1,5 @@
 import SwiftUI
 
-@main
 struct QuranApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
