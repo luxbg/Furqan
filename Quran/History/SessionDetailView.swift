@@ -11,7 +11,7 @@ nonisolated struct SessionDetailText {
         "Back to page", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "You said", "Nothing", "Another word",
         "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
         "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
-        "Delete session", "Delete this session?", "Delete", "Cancel", "OK", "The score and mistakes will be removed. This can’t be undone.", "The score, mistakes and recording will be removed. This can’t be undone.", "This session could not be deleted.", "Playback controls", "Play, scrubber, speed, previous and next mistake", "No recording, so playback is hidden",
+        "Delete session", "Delete this session?", "Delete", "Cancel", "OK", "The score and mistakes will be removed. This can’t be undone.", "The score, mistakes and recording will be removed. This can’t be undone.", "This session could not be deleted.", "Playback controls", "Play", "Pause", "Playback speed", "Previous mistake", "Next mistake", "Position in the recording",
         "Hear it", "I said it right", "This session could not be opened.", "Wrong word", "Skipped", "Vowel marks",
     ]
 
@@ -19,7 +19,7 @@ nonisolated struct SessionDetailText {
 }
 
 /// Session detail (#37, variant C): one column. Score, counts, the mistakes grouped by verse (the verse as the page draws it, red words
-/// marked), then the page. Playback (#38) and the per-mistake actions (#66) are dashed placeholders.
+/// marked), then the page. "I said it right" (#66) is a dashed placeholder.
 struct SessionDetailScreen: View {
     let router: Binding<OverlayRouter>
     let titleFocused: AccessibilityFocusState<Bool>.Binding
@@ -33,6 +33,8 @@ struct SessionDetailScreen: View {
     @State private var loaded = false
     @State private var confirmDelete = false
     @State private var deleteFailed = false
+    /// nil = no recording, or the file is gone: playback and "Hear it" are then hidden.
+    @State private var player: SessionPlayer?
 
     private static let database = RecitationResources.load().0
     private static let amber = Color(hex: "e0b04a")
@@ -62,6 +64,7 @@ struct SessionDetailScreen: View {
             }
         }
         .environment(\.locale, history.locale)
+        .onDisappear { player?.close() }
         .alert("Delete this session?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { deleteSession() }
             Button("Cancel", role: .cancel) {}
@@ -72,8 +75,24 @@ struct SessionDetailScreen: View {
         .task(id: "\(id)-\(store != nil)") {
             record = try? store?.session(id: id)
             loaded = true
+            if let record, let path = record.audioPath {
+                let plan = PlaybackPlan(record: record, database: Self.database)
+                #if DEBUG
+                // Review screenshots: a silent clip in this folder stands in for the real recordings.
+                if let dir = ProcessInfo.processInfo.environment["QURAN_FIXTURE_AUDIO_DIR"] { player = SessionPlayer.open(audioPath: path, plan: plan, folder: URL(fileURLWithPath: dir)) } else { player = SessionPlayer.open(audioPath: path, plan: plan) }
+                #else
+                player = SessionPlayer.open(audioPath: path, plan: plan)
+                #endif
+            }
             #if DEBUG
             if ProcessInfo.processInfo.environment["QURAN_SESSION_DELETE"] == "confirm", record != nil { confirmDelete = true }  // review screenshots
+            #endif
+            #if DEBUG
+            // Review screenshots: QURAN_SESSION_HEAR=n plays the n-th mistake (a silent clip) once the screen is up.
+            if let n = ProcessInfo.processInfo.environment["QURAN_SESSION_HEAR"].flatMap(Int.init), let record, let player {
+                let flats = record.mistakes.map(\.flat).sorted()
+                if flats.indices.contains(n) { try? await Task.sleep(for: .seconds(1)); player.hear(flat: flats[n]) }
+            }
             #endif
             if let record { let detail = SessionDetail(record: record, database: Self.database); Task.detached(priority: .userInitiated) { Self.warm(detail) } }
         }
@@ -82,6 +101,7 @@ struct SessionDetailScreen: View {
     /// Removes the row and its recording, then goes back (History reads the store again when it appears, so the list is up to date).
     private func deleteSession() {
         guard let store else { return }
+        player?.close()
         do { try SessionDeletion.delete(id: id, store: store, folder: try? RecordingStore.existingFolder()); router.wrappedValue.back() }
         catch { deleteFailed = true }
     }
@@ -107,7 +127,7 @@ struct SessionDetailScreen: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     header(record, row: row, detail: detail, t: t)
                     tiles(detail)
-                    if !detail.hasRecording { noRecordingBanner }
+                    if player == nil { noRecordingBanner }
                     if detail.isEmpty {
                         emptyState
                     } else {
@@ -126,7 +146,10 @@ struct SessionDetailScreen: View {
                 if mode == "bottom" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { SessionScrollBench.bottom() } }
             }
             #endif
-            playbackDock(hasRecording: detail.hasRecording)
+            if let player {
+                PlaybackDock(player: player, history: t, database: Self.database)
+                    .frame(maxWidth: 640).frame(maxWidth: .infinity).padding(.top, 14).padding(.bottom, 4)
+            }
         }
     }
 
@@ -208,7 +231,7 @@ struct SessionDetailScreen: View {
 
     private func groupCard(_ group: SessionDetail.Group, detail: SessionDetail) -> some View {
         let t = history
-        let refs = Self.verseRefs(group)
+        let refs = Self.verseRefs(group, playing: playingFlat(in: group))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("Verse \(t.num(group.ayah))").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
@@ -233,8 +256,10 @@ struct SessionDetailScreen: View {
     }
 
     /// The glyphs of a group's verse: its words, then the verse-end mark if the page draws it.
-    private static func verseRefs(_ group: SessionDetail.Group) -> [GlyphRef] {
-        var refs = GlyphPicker.verse(surah: group.surah, ayah: group.ayah, tones: GlyphPicker.tones(group.mistakes), database: database)
+    private static func verseRefs(_ group: SessionDetail.Group, playing: Int? = nil) -> [GlyphRef] {
+        var tones = GlyphPicker.tones(group.mistakes)
+        if let playing { tones[playing] = .playing }
+        var refs = GlyphPicker.verse(surah: group.surah, ayah: group.ayah, tones: tones, database: database)
         if let page = database.ayahs.first(where: { $0.surah == group.surah && $0.ayahNumber == group.ayah })?.endPage,
            let mark = PageMarkup.endMarkID(surah: group.surah, ayah: group.ayah, page: page) { refs.append(GlyphRef(page: page, id: mark)) }
         return refs
@@ -254,6 +279,13 @@ struct SessionDetailScreen: View {
         GlyphShapes.warm(pages: pages)
     }
 
+    /// The word being played, when it is in this verse.
+    private func playingFlat(in group: SessionDetail.Group) -> Int? {
+        guard let f = player?.playingFlat, Self.database.flatWords.indices.contains(f) else { return nil }
+        let w = Self.database.flatWords[f]
+        return w.surah == group.surah && w.ayahNumber == group.ayah ? f : nil
+    }
+
     private func mistakeRow(_ m: SessionDetail.Mistake, detail: SessionDetail) -> some View {
         let tone: GlyphTone = m.markedCorrect ? .fixed : .red
         let word = Self.database.flatWords[m.flat].rawWord
@@ -264,12 +296,12 @@ struct SessionDetailScreen: View {
                 if m.markedCorrect { Text("Marked correct").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good) }
             }
             HStack(spacing: 12) {
-                GlyphText(refs: GlyphPicker.word(flat: m.flat, tone: m.markedCorrect ? .fixed : .normal, database: Self.database), px: 48, wraps: false, accessibilityText: word)
+                GlyphText(refs: GlyphPicker.word(flat: m.flat, tone: player?.isPlaying == true && player?.playingFlat == m.flat ? .playing : m.markedCorrect ? .fixed : .normal, database: Self.database), px: 48, wraps: false, accessibilityText: word)
                 Text("You said").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 heard(m, tone: tone)
                 Spacer(minLength: 0)
             }
-            actions(hasRecording: detail.hasRecording, marked: m.markedCorrect)
+            actions(m)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .accessibilityElement(children: .contain)
@@ -284,17 +316,25 @@ struct SessionDetailScreen: View {
         }
     }
 
-    /// #66 goes here: "Hear it" and "I said it right". Dashed, and not wired.
-    private func actions(hasRecording: Bool, marked: Bool) -> some View {
-        placeholder("#66") {
-            HStack(spacing: 8) {
-                placeholderButton("Hear it", systemImage: "play.fill").disabled(true)
-                if !marked { placeholderButton("I said it right", systemImage: nil).disabled(true) }
-                Spacer(minLength: 0)
+    /// "Hear it" plays the word from just before it; "I said it right" is #66 (dashed, not wired yet).
+    private func actions(_ m: SessionDetail.Mistake) -> some View {
+        HStack(spacing: 8) {
+            if let player, player.plan.start(of: m.flat) != nil {
+                Button { player.hear(flat: m.flat) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill").font(.system(size: 10))
+                        Text("Hear it").font(.system(size: 13))
+                    }
+                    .foregroundStyle(Theme.text).padding(.horizontal, 12).frame(height: 34)
+                    .overlay(Capsule().strokeBorder(Theme.line))
+                }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            if !m.markedCorrect {
+                placeholder("#66") { placeholderButton("I said it right", systemImage: nil).disabled(true) }.accessibilityHidden(true)
+            }
+            Spacer(minLength: 0)
         }
-        .accessibilityHidden(true)
     }
 
     private func placeholderButton(_ key: LocalizedStringKey, systemImage: String?) -> some View {
@@ -316,24 +356,6 @@ struct SessionDetailScreen: View {
                 Text(verbatim: tag).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.gold).padding(.horizontal, 5)
                     .background(Theme.surface).offset(x: 10, y: -8)
             }
-    }
-
-    private func playbackDock(hasRecording: Bool) -> some View {
-        placeholder("#38") {
-            VStack(alignment: .leading, spacing: 2) {
-                if hasRecording {
-                    Text("Playback controls").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                    Text("Play, scrubber, speed, previous and next mistake").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                } else {
-                    Text("No recording, so playback is hidden").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-        }
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 14).padding(.bottom, 4)
-        .accessibilityHidden(true)
     }
 }
 
