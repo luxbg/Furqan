@@ -59,8 +59,10 @@ final class NativePageContainer: NSView {
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override var acceptsFirstResponder: Bool { true }  // Tab enters the page here, and focus falls back to it when a key goes away
-    override var canBecomeKeyView: Bool { true }
+    // Tab enters the page here, and focus falls back to it when a key goes away: only while the page has keys. Pages mounted off screen
+    // (and pages with no mistakes) have none, so Tab never stops on them.
+    override var acceptsFirstResponder: Bool { !access.words.isEmpty }
+    override var canBecomeKeyView: Bool { !access.words.isEmpty }
     override var focusRingType: NSFocusRingType { get { .none } set {} }
 
     init() {

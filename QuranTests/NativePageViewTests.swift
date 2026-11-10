@@ -70,6 +70,12 @@ final class NativePageAccessTests: XCTestCase {
         XCTAssertEqual(handled, true)
         NativePageRegistry.hitTestMistake(atWindowPoint: container.convert(CGPoint(x: 2, y: 2), to: nil)) { handled = $0 }
         XCTAssertEqual(handled, false)
+        // with keys the page is a Tab stop; with none (not tappable, or no mistakes) it is not
+        XCTAssertTrue(container.canBecomeKeyView)
+        container.mistakeSpeech = nil
+        container.refreshAccessibility()
+        XCTAssertTrue(container.access.words.isEmpty)
+        XCTAssertFalse(container.canBecomeKeyView); XCTAssertFalse(container.acceptsFirstResponder)
     }
 }
 
