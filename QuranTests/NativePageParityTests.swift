@@ -138,4 +138,46 @@ final class NativePageParityTests: XCTestCase {
         }
         try out.write(to: Self.out.appendingPathComponent("bbox.txt"), atomically: true, encoding: .utf8)
     }
+
+    /// Share of inked pixels differing by more than 64/255 (and 16/255) between two pictures.
+    func compare(_ a: [UInt8], _ b: [UInt8]) -> (bad: Double, faint: Double) {
+        var inked = 0, bad = 0, faint = 0
+        for i in 0..<(a.count / 4) {
+            let o = i * 4
+            if abs(Int(a[o]) - 23) > 24 || abs(Int(b[o]) - 23) > 24 { inked += 1 }
+            let d = max(abs(Int(a[o]) - Int(b[o])), abs(Int(a[o + 1]) - Int(b[o + 1])), abs(Int(a[o + 2]) - Int(b[o + 2])))
+            if d > 64 { bad += 1 }
+            if d > 16 { faint += 1 }
+        }
+        return (Double(bad) / Double(max(inked, 1)), Double(faint) / Double(max(inked, 1)))
+    }
+
+    /// The reveal animation, frame by frame: web page on a manual clock against the native page planned at the same instant.
+    func testRevealParity() async throws {
+        try FileManager.default.createDirectory(at: Self.out, withIntermediateDirectories: true)
+        let mid = try PageWeb.midRecitation(page: 415)
+        let scene = try XCTUnwrap(PageScenes.scene(page: 415))
+        let size = CGSize(width: 520, height: 760)
+        let transitions: [(String, [String: Int], [String: Int])] = [("eye-on", mid.off, mid.on), ("eye-off", mid.on, mid.off), ("recited", mid.off, mid.recited)]
+        var summary = "transition  t(ms)  differing% >64  >16\n"
+        for (name, old, new) in transitions {
+            for ms in [40, 120, 200, 320] {
+                let web = try await loadOld(page: 415, states: old, size: size, align: .center)
+                try await PageWeb.useManualClock(web)
+                try await PageWeb.setStates(web, new)
+                _ = try await web.evaluateJavaScript("__seek(\(ms)); 0")
+                let rep = try await PageWeb.snapshot(web)
+                let w = rep.pixelsWide, h = rep.pixelsHigh
+                let reveal = WordReveal.plan(old: old, new: new, now: 0, previous: WordReveal(), reduceMotion: false, has: { scene.groups[$0] != nil }, order: { scene.readingOrder(of: $0) })
+                let r = ImageRenderer(content: PageCanvas(scene: scene, page: 415, states: new, reveal: reveal, now: Double(ms) / 1000).frame(width: size.width, height: size.height))
+                r.scale = Double(w) / size.width
+                let newRep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(r.nsImage?.tiffRepresentation)))
+                let a = flatten(rep, w, h), b = flatten(newRep, w, h)
+                let c = compare(a, b)
+                summary += String(format: "%@  %d  %.2f%%  %.2f%%\n", name, ms, 100 * c.bad, 100 * c.faint)
+                try png(a, w, h, "reveal-\(name)-\(ms)-old.png"); try png(b, w, h, "reveal-\(name)-\(ms)-new.png")
+            }
+        }
+        try summary.write(to: Self.out.appendingPathComponent("reveal-summary.txt"), atomically: true, encoding: .utf8)
+    }
 }
