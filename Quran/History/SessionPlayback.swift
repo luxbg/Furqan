@@ -81,7 +81,8 @@ extension AVAudioPlayer: ClipPlaying {}
 final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     static let speeds: [Float] = [0.75, 1, 1.25, 1.5]
 
-    let plan: PlaybackPlan
+    /// Rebuilt from the record when words are marked correct or unmarked (#66), so the mistake jumps and ticks follow.
+    var plan: PlaybackPlan
     private(set) var isPlaying = false
     /// Seconds into the recording. Never shown as a clock.
     private(set) var position = 0.0

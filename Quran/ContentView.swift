@@ -295,6 +295,7 @@ struct ContentView: View {
         UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
     }
     .onChange(of: recitationBar.isRecording) { MistakePopover.close() }
+    .onChange(of: overlayRouter.isOpen) { _, open in if !open { refreshAfterDone() } }
     .onChange(of: recitationBar.showsWholePage) { MistakePopover.close() }
     .onChange(of: language) { MistakePopover.close() }
     .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
@@ -364,6 +365,15 @@ struct ContentView: View {
         MistakePopover.show(info, relativeTo: rect, of: view)
         if hints.active == .redWord { actedOnHint(.redWord) }
         return true
+    }
+
+    /// The After Done pill shows the score as saved; marking words correct in the session screen (#66) changes it, so re-read it when the overlay closes.
+    private func refreshAfterDone() {
+        guard case .saved(let id, _, _, let hasRecording) = recitationBar.afterDone, let r = try? SessionSaving.defaultStore().session(id: id) else { return }
+        let marked = Set(r.words.filter(\.markedCorrect).map(\.flat))
+        let result = RecitationBarState.AfterDone.saved(id: id, percent: Int((r.accuracy * 100).rounded()),
+                                                        mistakes: r.mistakes.filter { !marked.contains($0.flat) }.count, hasRecording: hasRecording)
+        if recitationBar.afterDone != result { recitationBar.afterDone = result }
     }
 
     /// Mistakes can be tapped (by mouse or VoiceOver) while a session records, with no overlay, on a page that is on screen.

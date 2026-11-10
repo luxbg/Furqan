@@ -41,6 +41,12 @@ nonisolated struct SessionRecord: Equatable {
     var audioPath: String?
     var words: [WordResult] = []
     var mistakes: [MistakeRecord] = []
+
+    /// Accuracy from the words, with every marked-correct red word counted as right (#66): the tracker's clean / attempted, minus the overrides.
+    /// nil when the record has no words (nothing to recompute from).
+    var countedAccuracy: Double? {
+        words.isEmpty ? nil : Double(words.filter { $0.outcome == .correct || $0.markedCorrect }.count) / Double(words.count)
+    }
 }
 
 /// A History list row: the session (no words or mistakes) and how many of its words still end red.
@@ -48,6 +54,8 @@ nonisolated struct SessionListItem: Equatable {
     var record: SessionRecord
     /// Mistakes the reader has not marked correct (#66); the same count the score is built from.
     var mistakeCount: Int
+    /// Red words the reader marked correct (#66), shown as "N marked correct".
+    var markedCount = 0
 }
 
 /// The last row already shown; the next page starts after it.
@@ -145,11 +153,12 @@ nonisolated final class SessionStore {
     /// `cursor`; fewer than `limit` rows back means the end. Offset-free, so a session saved meanwhile cannot shift a page.
     func sessionList(limit: Int, after cursor: SessionCursor? = nil) throws -> [SessionListItem] {
         let count = "(SELECT COUNT(DISTINCT m.flat) FROM mistakes m WHERE m.session_id = sessions.id AND NOT EXISTS (SELECT 1 FROM word_results w WHERE w.session_id = m.session_id AND w.flat = m.flat AND w.marked_correct = 1))"
-        let sql = "SELECT id, date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path, \(count) FROM sessions"
+        let marked = "(SELECT COUNT(*) FROM word_results w WHERE w.session_id = sessions.id AND w.outcome = 1 AND w.marked_correct = 1)"
+        let sql = "SELECT id, date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path, \(count), \(marked) FROM sessions"
             + (cursor == nil ? "" : " WHERE date < ? OR (date = ? AND id < ?)") + " ORDER BY date DESC, id DESC LIMIT ?"
         let when = cursor?.date.timeIntervalSince1970
         let args: [Arg] = (cursor.map { [.d(when!), .d(when!), .i64($0.id)] } ?? []) + [.i(limit)]
-        return try query(sql, args) { SessionListItem(record: row($0), mistakeCount: Int(sqlite3_column_int($0, 9))) }
+        return try query(sql, args) { SessionListItem(record: row($0), mistakeCount: Int(sqlite3_column_int($0, 9)), markedCount: Int(sqlite3_column_int($0, 10))) }
     }
 
     func session(id: Int64) throws -> SessionRecord? {
@@ -177,6 +186,19 @@ nonisolated final class SessionStore {
             try? exec("ROLLBACK")
             throw error
         }
+    }
+
+    /// "I said it right" (#66) and its Undo: flags one red word, stores the accuracy recomputed from all overrides, returns it.
+    /// The mistake row is never touched, so Undo and later engine changes still work.
+    @discardableResult
+    func setMarked(sessionID: Int64, flat: Int, _ marked: Bool) throws -> Double {
+        guard var s = try session(id: sessionID), let i = s.words.firstIndex(where: { $0.flat == flat && $0.outcome == .mistake }) else {
+            throw SessionStoreError(message: "no mistake word \(flat) in session \(sessionID)")
+        }
+        s.words[i].markedCorrect = marked
+        let accuracy = s.countedAccuracy ?? s.accuracy
+        try setMarkedCorrect(sessionID: sessionID, flat: flat, marked, accuracy: accuracy)
+        return accuracy
     }
 
     /// Mistakes, words and results go with it (foreign-key cascade). Caller deletes the audio file.
