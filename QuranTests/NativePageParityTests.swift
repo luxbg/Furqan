@@ -254,3 +254,35 @@ final class NativePageAccessTests: XCTestCase {
         XCTAssertEqual(handled, false)
     }
 }
+
+/// A picture sequence of the eye reveal across a spread (pages 415 right, 416 left): the right page from the current line, then the left.
+@MainActor
+final class SpreadRevealSequenceTests: XCTestCase {
+    func testWriteSequence() throws {
+        let mid = try PageWeb.midRecitation(page: 415)
+        let db = Q.database
+        var hidden: [String: Int] = [:], ahead: [String: Int] = [:]
+        for flat in try XCTUnwrap(db.flatIndicesByPage[416]) { for id in db.slot(atFlatIndex: flat).svgElementIds { hidden[id] = 1; ahead[id] = 6 } }
+        let r = try XCTUnwrap(PageScenes.scene(page: 415)), l = try XCTUnwrap(PageScenes.scene(page: 416))
+        let lead = WordReveal.leadIn(precedingAheadCounts: [mid.on.values.filter { $0 == 6 }.count])
+        let rp = WordReveal.plan(old: mid.off, new: mid.on, now: 0, previous: WordReveal(), reduceMotion: false, has: { r.groups[$0] != nil }, order: { r.readingOrder(of: $0) })
+        let lp = WordReveal.plan(old: hidden, new: ahead, now: 0, previous: WordReveal(), reduceMotion: false, leadIn: lead, has: { l.groups[$0] != nil }, order: { l.readingOrder(of: $0) })
+        let times = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 0.95]
+        let size = CGSize(width: 330, height: 560)
+        var frames: [CGImage] = []
+        for t in times {
+            let view = HStack(spacing: 0) {
+                PageCanvas(scene: l, page: 416, states: ahead, reveal: lp, now: t, memo: GeometryMemo()).frame(width: size.width, height: size.height)
+                PageCanvas(scene: r, page: 415, states: mid.on, reveal: rp, now: t, memo: GeometryMemo()).frame(width: size.width, height: size.height)
+            }.background(Color(hex: "242322"))
+            let renderer = ImageRenderer(content: view); renderer.scale = 1
+            frames.append(try XCTUnwrap(renderer.cgImage))
+        }
+        let cols = 3, rows = 3, w = Int(size.width) * 2, h = Int(size.height)
+        let ctx = CGContext(data: nil, width: w * cols, height: h * rows, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for (i, f) in frames.enumerated() { ctx.draw(f, in: CGRect(x: (i % cols) * w, y: (rows - 1 - i / cols) * h, width: w, height: h)) }
+        let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+        try FileManager.default.createDirectory(at: NativePageParityTests.out, withIntermediateDirectories: true)
+        try rep.representation(using: .png, properties: [:])!.write(to: NativePageParityTests.out.appendingPathComponent("spread-reveal-sequence.png"))
+    }
+}
