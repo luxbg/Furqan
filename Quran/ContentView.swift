@@ -23,7 +23,7 @@ struct ContentView: View {
     @State private var scrollIsHorizontal = false
     @State private var scrollVelocity: CGFloat = 0
     @State private var scrollLastTime: TimeInterval = 0
-    /// Right-page numbers whose WKWebView should stay mounted (and
+    /// Right-page numbers whose page view should stay mounted (and
     /// therefore loaded), oldest-visited first, capped at
     /// `maxMountedSpreads`. Recency-based rather than a fixed distance
     /// from `rightPage`, so paging several spreads out and back still
@@ -46,7 +46,7 @@ struct ContentView: View {
     @State private var previousFirstResponder: NSResponder?
     @FocusState private var overlayFocused: Bool
     @AppStorage(AppLanguage.key) private var language = AppLanguage.systemRawValue
-    private let maxMountedSpreads = 20
+    private let maxMountedSpreads = 6
     /// How many extra spreads beyond the immediate neighbor to
     /// speculatively warm, in whichever direction the user just paged -
     /// see `preload(ahead:direction:count:)`.
@@ -114,9 +114,9 @@ struct ContentView: View {
         ZStack {
             // Keyed by page number rather than a fixed
             // previous/current/next slot, so a spread that's
-            // already loaded keeps the same WKWebView instance as
+            // already loaded keeps the same page view instance as
             // it moves between roles across a commit. Keying by
-            // slot instead would repurpose each slot's WKWebView
+            // slot instead would repurpose each slot's page view
             // to a different page's SVG on every commit, forcing
             // a reload that briefly flashes the outgoing page's
             // stale content back onscreen before it catches up.
@@ -134,7 +134,7 @@ struct ContentView: View {
                     )
             }
 
-            // Sits above the page WKWebViews so the drag is never
+            // Sits above the page page views so the drag is never
             // swallowed by their own event handling.
             Color.clear
                 .contentShape(Rectangle())
@@ -143,8 +143,7 @@ struct ContentView: View {
                     TapGesture().onEnded {
                         // This layer takes every click, so a click on a red word is forwarded to its page.
                         guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
-                        if NativePageFlag.enabled { NativePageRegistry.hitTestMistake { if !$0 { toggleBar() } } }
-                        else { MushafPageView.hitTestMistake { if !$0 { toggleBar() } } }
+                        NativePageRegistry.hitTestMistake { if !$0 { toggleBar() } }
                     }
                 )
         }
@@ -381,7 +380,7 @@ struct ContentView: View {
     /// the drag itself to reveal them), unioned with whatever recency
     /// history `mountedRightPages` has retained. Without the recency
     /// cache, a spread that drops out of the immediate neighbor window
-    /// gets torn down - its WKWebView along with it - and revisiting it
+    /// gets torn down - its page view along with it - and revisiting it
     /// forces a full reload, which briefly shows the background color
     /// where its content should be while the reload's JS is still
     /// repositioning the crops.
@@ -419,7 +418,7 @@ struct ContentView: View {
     /// Speculatively warms a few spreads beyond the immediate neighbor,
     /// in the direction the user just turned, by feeding them through
     /// `registerVisit(_:)` - mounting them off-screen so their
-    /// WKWebViews load in the background. Cheap bet: if the user keeps
+    /// page views load in the background. Cheap bet: if the user keeps
     /// paging the same way, those spreads are already loaded by the
     /// time they're reached; if they reverse instead, the speculative
     /// entries just age out of the recency cache like anything else.
@@ -460,8 +459,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private func pageView(for page: Int) -> some View {
-        if let url = store.svgURL(for: page), NativePageFlag.enabled {
-            // Step B1 of the native reading page: drawing only, behind a flag (tap, VoiceOver and the reveal animation follow in B2 and B3).
+        if let url = store.svgURL(for: page) {
             NativeMushafPage(
                 svgURL: url,
                 isOpenerPage: page <= 2,
@@ -470,21 +468,6 @@ struct ContentView: View {
                 accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
                 priority: page == rightPage || page == rightPage + 1 ? .userInitiated : .utility,
                 revealLeadIn: revealLeadIn(page: page),
-                onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) },
-                mistakeSpeech: mistakesTappable(page: page) ? { id in
-                    guard let snapshot = recitationBar.tracking,
-                          let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return nil }
-                    return (info.reason.title(in: AppLanguage.current), info.expected)
-                } : nil
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let url = store.svgURL(for: page) {
-            MushafPageView(
-                svgURL: url,
-                isOpenerPage: page <= 2,
-                textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
-                wordStates: recitationBar.wordStates(page: page),
-                accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
                 onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) },
                 mistakeSpeech: mistakesTappable(page: page) ? { id in
                     guard let snapshot = recitationBar.tracking,
@@ -634,10 +617,9 @@ struct ContentView: View {
         return WordReveal.leadIn(precedingAheadCounts: [ahead])
     }
 
-    /// With the native page: starts parsing the spread now on screen, ahead of anything mounted to be ready later, and the spreads
+    /// Starts parsing the spread now on screen, ahead of anything mounted to be ready later, and the spreads
     /// either side at a lower priority.
     private func prefetchScenes() {
-        guard NativePageFlag.enabled else { return }
         PageScenes.prefetch(singlePage ? [rightPage] : [rightPage, rightPage + 1])
         let near = [adjacentRightPage(before: rightPage), adjacentRightPage(after: rightPage)].compactMap { $0 }
         PageScenes.prefetch(near.flatMap { singlePage ? [$0] : [$0, $0 + 1] }, priority: .utility)
@@ -790,7 +772,7 @@ extension ContentView {
                 guard target != rightPage else { return }
                 rightPage = target; prefetchScenes(); registerVisit(target); preload(ahead: target, direction: .forward, count: preloadLookahead)
             }
-            var out = "window \(Int(containerWidth)) wide, \(singlePage ? "single page" : "spread"), native=\(NativePageFlag.enabled)\n"
+            var out = "window \(Int(containerWidth)) wide, \(singlePage ? "single page" : "spread")\n"
             for (title, settle, forward) in [("relaxed (800 ms between actions)", 800, 20), ("held arrow (120 ms between turns)", 120, 25)] {
                 var results: [PageBench.Result] = []
                 jump(1); try? await Task.sleep(for: .seconds(2))

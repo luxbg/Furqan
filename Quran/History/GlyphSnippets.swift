@@ -210,7 +210,7 @@ nonisolated struct GlyphRun {
     var size: CGSize
 
     static let textHex = "#f2efe8", fixedHex = "#7fc08a"
-    static let colors = [textHex, fixedHex, MushafPageView.mistakeRedHex].map { Color(hex: $0.replacingOccurrences(of: "#", with: "")) }
+    static let colors = [textHex, fixedHex, MushafPage.mistakeRedHex].map { Color(hex: $0.replacingOccurrences(of: "#", with: "")) }
 
     /// `px` is the height of one line of text. `width`: where a wrapping run breaks; ignored when `wraps` is false.
     init(_ refs: [GlyphRef], px: Double, width: CGFloat, wraps: Bool) {

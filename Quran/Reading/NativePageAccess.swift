@@ -43,14 +43,14 @@ final class NativePageModel {
     private let memo = GeometryMemo()
 
     func spots(size: CGSize, scale: CGFloat) -> [MistakeSpot] {
-        guard let scene, size.width > 0 else { return [] }
+        guard let scene, size.width > 0, states?.values.contains(where: MistakeSpot.isMistake) == true else { return [] }  // no geometry work on a page with no mistakes
         let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: scale)
         return MistakeSpot.spots(scene: scene, geo: geo, states: states)
     }
 }
 
 /// Sits over the page's canvas (click-through): answers taps and holds the VoiceOver / keyboard stops for the page's mistake words, like
-/// the web page's `PageContainer`. Its coordinates are the canvas's (top left origin), which is what the popover anchors to.
+/// the old web page did. Its coordinates are the canvas's (top left origin), which is what the popover anchors to.
 final class NativePageContainer: NSView {
     let access = MistakeAccessLayer()
     var model = NativePageModel()
@@ -59,7 +59,7 @@ final class NativePageContainer: NSView {
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override var acceptsFirstResponder: Bool { false }
+    override var acceptsFirstResponder: Bool { true }  // Tab enters the page here, and focus falls back to it when a key goes away
     override var canBecomeKeyView: Bool { true }
     override var focusRingType: NSFocusRingType { get { .none } set {} }
 
