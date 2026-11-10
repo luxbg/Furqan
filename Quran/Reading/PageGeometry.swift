@@ -1,0 +1,200 @@
+import SwiftUI
+
+/// Where everything of a mushaf page goes in a view of a given size: the same arithmetic the page web view does with its flex rows,
+/// `getBBox` calls and viewBox crops, done on a parsed `SVGScene`. Pure, so it can be tested without drawing.
+nonisolated struct PageGeometry {
+    enum Align: String { case xMin, xMid, xMax
+        var fraction: CGFloat { self == .xMin ? 0 : self == .xMax ? 1 : 0.5 }
+    }
+
+    /// A cropped region: the part of the page (`viewBox`, page units) shown in `box` (view points), fitted like `meet`.
+    struct Crop {
+        var viewBox: CGRect
+        var box: CGRect
+        var alignX: CGFloat = 0.5, alignY: CGFloat = 0.5
+
+        /// Page units -> view points.
+        var transform: CGAffineTransform {
+            let s = min(box.width / viewBox.width, box.height / viewBox.height)
+            let tx = box.minX + alignX * (box.width - viewBox.width * s) - viewBox.minX * s
+            let ty = box.minY + alignY * (box.height - viewBox.height * s) - viewBox.minY * s
+            return CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: tx, ty: ty)
+        }
+    }
+
+    struct Frame { var x, y, w, h, inset: CGFloat }
+    struct OpenerNumber { var text: String; var rect: CGRect; var leading: Bool }
+
+    // Document changes the page makes to itself before measuring: line spacing, and the opener pages' re-pitching.
+    var lineShift: [String: CGFloat] = [:]
+    var nameScale: (range: Range<Int>, transform: CGAffineTransform)?
+    var frame: Frame?
+    var frameTransform = CGAffineTransform.identity
+
+    var surah: Crop?, juz: Crop?, footer: Crop?, content: Crop?, hizb: Crop?
+    /// The hizb marker's art (a group of the frame art) and where its centre sits in page units.
+    var hizbArt: (id: String, centre: CGPoint)?
+    var openerNumber: OpenerNumber?
+    /// Where the page's text sits in page units, and the content crop's box; tests read them.
+    var textBox = CGRect.zero
+    var headerPadding = (left: CGFloat(0), right: CGFloat(0))
+
+    static let frameY: CGFloat = 48.3, frameXOdd: CGFloat = 21.5, frameXEven: CGFloat = 68, bleed: CGFloat = 3
+
+    /// The final transform of shape `i`: its own, the page's line shifts, and the opener's surah-name scale.
+    func transform(of i: Int, in s: SVGScene) -> CGAffineTransform {
+        var t = s.ops[i].ctm
+        if let n = nameScale, n.range.contains(i) { t = t.concatenating(n.transform) }
+        if let l = s.ops[i].line, let dy = lineShift[l], dy != 0 { t = t.concatenating(CGAffineTransform(translationX: 0, y: dy)) }
+        return t
+    }
+
+    init(scene s: SVGScene, art: SVGScene?, page: Int, opener: Bool, align: Align, size: CGSize) {
+        let hasFrame = !opener && art?.groups["pf-frame"] != nil
+        func lineBox(_ id: String) -> CGRect { let b = s.bbox(of: id) ?? .null; return b.isNull ? .zero : b }
+        var centres: [(center: CGFloat, shift: CGFloat)] = []
+
+        // 1. Extra air between lines: each is moved down by its index times 3% of the first line's height.
+        if s.lines.count >= 2 {
+            let gap = lineBox(s.lines[0]).height * 0.03
+            for (i, l) in s.lines.enumerated() {
+                centres.append((lineBox(l).midY, CGFloat(i) * gap))
+                lineShift[l, default: 0] += CGFloat(i) * gap
+            }
+        }
+
+        // 2. The frame follows the line spacing so it still wraps the last line.
+        if hasFrame, let g = art?.groups["pf-frame"], let size = g.attrs["data-size"]?.split(separator: " ").compactMap({ Double($0) }), size.count == 2 {
+            let x = page % 2 == 1 ? Self.frameXOdd : Self.frameXEven
+            let fh = CGFloat(size[1]) + (centres.last?.shift ?? 0)
+            frame = Frame(x: x, y: Self.frameY, w: CGFloat(size[0]), h: fh, inset: CGFloat(Double(g.attrs["data-inset"] ?? "0") ?? 0))
+            frameTransform = CGAffineTransform(scaleX: 1, y: fh / CGFloat(size[1])).concatenating(CGAffineTransform(translationX: x, y: Self.frameY))
+        }
+
+        // 3. Opener pages: one line pitch for both, the surah name set back to a regular page's size, rows on an even pitch.
+        if opener {
+            let nameLine = s.lines.first { s.groups[$0]?.attrs["data-type"] == "surah-name" }
+            let textLines = s.lines.filter { s.groups[$0]?.attrs["data-type"] == "text" }
+            let before = self
+            if let nameLine, textLines.count > 1, let inner = s.bbox(of: "md-page-inner", adjust: { before.transform(of: $0, in: s) }) {
+                let pitch = 0.1028 * inner.width * 1.03
+                lineShift[nameLine, default: 0] += -0.575 * pitch
+                let line = s.groups[nameLine]!
+                if let frameW = s.groups["md-surah-frame"]?.attrs["width"].flatMap(Double.init),
+                   let nameG = s.groups.filter({ $0.key.hasPrefix("md-non-quranic-") && line.ops.contains($0.value.ops.lowerBound) && !$0.value.ops.isEmpty })
+                       .min(by: { $0.value.ops.lowerBound < $1.value.ops.lowerBound }) {
+                    let k = CGFloat(frameW) / 252
+                    let nb = s.bbox(of: nameG.key) ?? .zero
+                    let (cx, cy) = (nb.midX, nb.midY)
+                    nameScale = (nameG.value.ops, CGAffineTransform(translationX: -cx, y: -cy).concatenating(CGAffineTransform(scaleX: k, y: k)).concatenating(CGAffineTransform(translationX: cx, y: cy)))
+                }
+                var c0: CGFloat?
+                for (k, l) in s.lines.filter({ ["text", "bismillah"].contains(s.groups[$0]?.attrs["data-type"]) }).enumerated() {
+                    let center = lineBox(l).midY
+                    if c0 == nil { c0 = center }
+                    lineShift[l, default: 0] += c0! + CGFloat(k) * pitch - center
+                }
+            }
+        }
+
+        // 4. The regions' boxes (padded by 1.5%), and the content crop widened to the frame and its crowns.
+        let settled = self
+        func region(_ id: String) -> (box: CGRect, view: CGRect)? {
+            guard let box = s.bbox(of: id, adjust: { settled.transform(of: $0, in: s) }), !box.isNull else { return nil }
+            let pad = max(box.width, box.height) * 0.015
+            return (box, box.insetBy(dx: -pad, dy: -pad))
+        }
+        let sur = region("md-non-quranic-header-surah-name"), juzR = region("md-non-quranic-header-juz-name"),
+            inner = region("md-page-inner"), num = region("md-non-quranic-page-number")
+        var contentView = inner?.view
+        if let inner, let f = frame {
+            let b = inner.box
+            let x0 = min(b.minX, f.x - Self.bleed), y0 = min(b.minY, f.y - Self.bleed)
+            let x1 = max(b.maxX, f.x + f.w + Self.bleed), y1 = max(b.maxY, f.y + f.h + Self.bleed)
+            contentView = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+        }
+        textBox = inner?.box ?? .zero
+
+        // The hizb marker: art centred on its text, from the frame art (none without the frame).
+        var hizbView: CGRect?, hizbBox: [CGFloat]?, hizbY: CGFloat = 0, onLeft = false
+        if let hbox = s.bbox(of: "md-non-quranic-margin-juz-hisb"), !hbox.isNull, contentView != nil {
+            let artID = hbox.height < 19.5 ? "pf-juz-art" : "pf-hizb-art"
+            hizbBox = hasFrame ? art?.groups[artID]?.attrs["data-box"]?.split(separator: " ").compactMap { Double($0) }.map { CGFloat($0) } : nil
+            let c = CGPoint(x: hbox.midX, y: hbox.midY)
+            if let b = hizbBox, b.count == 4 {
+                hizbArt = (artID, c)
+                hizbView = CGRect(x: c.x + b[0], y: c.y + b[1], width: b[2], height: b[3])
+            } else {
+                let pad = max(hbox.width, hbox.height) * 0.1
+                hizbView = hbox.insetBy(dx: -pad, dy: -pad)
+            }
+            var hy = hbox.midY
+            if let best = centres.min(by: { abs($0.center - hy) < abs($1.center - hy) }) { hy += best.shift }
+            hizbY = hy
+            let pageW = Double(s.rootAttrs["viewBox"]?.split(whereSeparator: { $0 == " " || $0 == "," }).compactMap { Double($0) }.dropFirst(2).first ?? 0)
+            onLeft = hbox.midX < CGFloat(pageW) / 2
+        }
+
+        // 5. The page's rows, as the web view lays them out: header 22 pt (25 on openers), content, footer 12.
+        let headerH: CGFloat = opener ? 25 : 22, footerH: CGFloat = opener ? 25 : 14
+        let rowW = size.width, rowH = max(size.height - headerH - footerH, 0)
+        var W = rowW, H = rowH, baseX: CGFloat = 0
+        var contentBox = CGRect(x: 0, y: headerH, width: W, height: H)
+        if opener {
+            let boxW = min(W, H * 0.61)
+            baseX = align.fraction * (W - boxW)
+            contentBox = CGRect(x: baseX, y: headerH + H * 0.2, width: boxW, height: H * 0.8)
+            W = boxW
+        }
+        if let cv = contentView {
+            content = Crop(viewBox: cv, box: contentBox, alignX: align.fraction, alignY: opener ? 0 : 0.5)
+            let scale = min(W / cv.width, H / cv.height)
+            let used = cv.width * scale
+            let offX = align.fraction * (W - used), offY = (H - cv.height * scale) / 2
+            let textLeft = offX + (textBox.minX - cv.minX) * scale, textRight = textLeft + textBox.width * scale
+            var edgeL = textLeft, edgeR = textRight
+            if let f = frame { edgeL = offX + (f.x + f.inset - cv.minX) * scale; edgeR = edgeL + (f.w - 2 * f.inset) * scale }
+            headerPadding = (baseX + edgeL, rowW - baseX - edgeR)
+
+            // header: two crops, `min(208, 40%)` wide and 26 tall, space-between with the frame, else centred with a gap
+            if !opener {
+                let cw = rowW - headerPadding.left - headerPadding.right
+                // the gap holds in both layouts, and the crops shrink to leave it
+                let gap = min(360, 0.3 * cw), w = min(208, 0.4 * cw, (cw - gap) / 2)
+                let x1: CGFloat, x2: CGFloat
+                if frame != nil { x1 = headerPadding.left; x2 = rowW - headerPadding.right - w }
+                else { x1 = headerPadding.left + (cw - (2 * w + gap)) / 2; x2 = x1 + w + gap }
+                if let sur { surah = Crop(viewBox: sur.view, box: CGRect(x: x1, y: 2, width: w, height: 26)) }
+                if let juzR { juz = Crop(viewBox: juzR.view, box: CGRect(x: x2, y: 2, width: w, height: 26)) }
+            }
+            // footer: the page number, 22 x 12, centred between the text's edges; opener pages a numeral at one end instead
+            let fl = baseX + textLeft, fr = rowW - baseX - textRight, top = size.height - footerH
+            if opener {
+                let leading = page != 1
+                let area = CGRect(x: fl, y: top, width: max(rowW - fl - fr, 0), height: footerH - 2)
+                openerNumber = OpenerNumber(text: page == 1 ? "١" : "٢", rect: area, leading: leading)
+            } else if let num {
+                footer = Crop(viewBox: num.view, box: CGRect(x: fl + (rowW - fl - fr - 22) / 2, y: top, width: 22, height: 12))
+            }
+
+            // hizb marker: in the margin outside the frame, drawn at page scale if it fits, hidden if there is no room
+            if let hv = hizbView {
+                let margin = onLeft ? edgeL : W - edgeR
+                let yPx = offY + (hizbY - cv.minY) * scale
+                let gap = 2 * scale
+                var host: CGRect?
+                if let b = hizbBox, b.count == 4 {
+                    let size = b[2] * min(scale, (margin - gap - 2) / b[2])
+                    if size >= 16 {
+                        let k = size / b[2]
+                        host = CGRect(x: onLeft ? edgeL - gap - size : edgeR + gap, y: yPx + b[1] * k, width: size, height: b[3] * k)
+                    }
+                } else {
+                    let size = min(70, margin - 4)
+                    if size >= 16 { host = CGRect(x: onLeft ? 2 : W - 2 - size, y: yPx - size / 2, width: size, height: size) }
+                }
+                if let host { hizb = Crop(viewBox: hv, box: host.offsetBy(dx: 0, dy: headerH)) }
+            }
+        }
+    }
+}

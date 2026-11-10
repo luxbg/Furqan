@@ -185,7 +185,7 @@ nonisolated enum GlyphShapes {
                 if line == nil, let id, id.hasPrefix("md-line-") { line = (id, stack.count) }
                 stack.append((id, fill))
             } else if line != nil, tag.starts(with: path), let d = attr("d", in: tag) {
-                let p = SVGPath.parse(ArraySlice(Array(d.utf8))), r = p.boundingBox
+                let p = SVGPath.parse(ArraySlice(Array(d.utf8))), r = p.boundingBoxOfPath
                 if !r.isNull { band = band.union(r) }
                 guard let owner = stack.last(where: { $0.id.map { $0.hasPrefix("md-word-") || $0.hasPrefix("md-aya-mark-") } ?? false })?.id else { continue }
                 var m = members[owner] ?? ([], .null)
