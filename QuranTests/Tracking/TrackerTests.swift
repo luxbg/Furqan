@@ -121,6 +121,22 @@ final class TrackerTests: TrackerTestCase {
              status: [c: .mistakeCommitted, c + 1: .hidden], committedCursor: c)
     }
 
+    /// Issue #118, owner recording (27:49): after a wrong «فَاكْفَ» the retries came back as «عَفَعَقَرُوا», «أَمْفَعَقَرُوا»: the
+    /// right word with the tail of the previous attempt glued on. Once the cursor word is red, that counts as the word said.
+    func testRecovery_WrongThenCorrectWithStrayPrefixGlued() {
+        let (t, c) = atKhalaqa()
+        let b = t.block
+        let wrong = word("خَلِ", b)
+        t.on(.asr(final: [wrong], tentative: [word("عَ" + Q.text(c), b + 1)]), cursor: c + 1, mistakes: [c], attempts: [attempt(c, wrong)],
+             status: [c: .correctAfterMistake], committedCursor: c)
+    }
+
+    /// The same prefix before a word that was never wrong stays a mistake: strictness is unchanged.
+    func testRecovery_StrayPrefixOnAFreshWordIsStillRed() {
+        let (t, c) = atKhalaqa()
+        t.on(.asr(tentative: [word("عَ" + Q.text(c), t.block)]), cursor: c, mistakes: [], attempts: [], status: [c: .mistakeLive], committedCursor: c)
+    }
+
     func testRestart_PrefixWhileStartingARepeatIsNotRed() {
         let (t, c) = atKhalaqa()
         let b = t.block
