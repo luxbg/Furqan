@@ -1,5 +1,5 @@
 import SwiftUI
-import WebKit
+
 
 /// Reads glyph groups out of a page's SVG text. A page file is read once and kept (a handful at a time).
 nonisolated enum PageMarkup {
@@ -75,156 +75,215 @@ nonisolated enum PageMarkup {
     }
 }
 
-/// The small web page that draws a run of glyphs. Each glyph is a copy of the group in the page SVG (same paths, same
-/// coordinates), cropped to its own box and laid out like words in a line. The page's own markup is what is drawn.
-nonisolated enum GlyphDocument {
-    static let textHex = "#f2efe8", fixedHex = "#7fc08a"
+/// An SVG path `d` string as a CGPath. The mushaf pages use only M m L l H h V v C c Z z, written compactly (".0-.20" is two numbers).
+nonisolated enum SVGPath {
+    static func parse(_ d: ArraySlice<UInt8>) -> CGPath {
+        let b = Array(d), path = CGMutablePath()
+        var i = 0, cmd: UInt8 = 0, cur = CGPoint.zero, start = CGPoint.zero
+        func skip() { while i < b.count, b[i] == 32 || b[i] == 44 || b[i] == 10 || b[i] == 9 || b[i] == 13 { i += 1 } }
+        func number() -> CGFloat? {
+            skip()
+            let s = i
+            if i < b.count, b[i] == 45 || b[i] == 43 { i += 1 }
+            while i < b.count, b[i] >= 48 && b[i] <= 57 { i += 1 }
+            if i < b.count, b[i] == 46 { i += 1; while i < b.count, b[i] >= 48 && b[i] <= 57 { i += 1 } }
+            guard i > s, let v = Double(String(decoding: b[s..<i], as: UTF8.self)) else { return nil }
+            return CGFloat(v)
+        }
+        func point(_ rel: Bool) -> CGPoint? {
+            guard let x = number(), let y = number() else { return nil }
+            return rel ? CGPoint(x: cur.x + x, y: cur.y + y) : CGPoint(x: x, y: y)
+        }
+        while true {
+            skip()
+            guard i < b.count else { break }
+            if (b[i] >= 65 && b[i] <= 90) || (b[i] >= 97 && b[i] <= 122) { cmd = b[i]; i += 1 }
+            let rel = cmd >= 97
+            switch cmd {
+            case UInt8(ascii: "M"), UInt8(ascii: "m"):
+                guard let p = point(rel) else { return path }
+                path.move(to: p); cur = p; start = p; cmd = rel ? UInt8(ascii: "l") : UInt8(ascii: "L")  // extra pairs are lines
+            case UInt8(ascii: "L"), UInt8(ascii: "l"):
+                guard let p = point(rel) else { return path }
+                path.addLine(to: p); cur = p
+            case UInt8(ascii: "H"), UInt8(ascii: "h"):
+                guard let x = number() else { return path }
+                cur.x = rel ? cur.x + x : x; path.addLine(to: cur)
+            case UInt8(ascii: "V"), UInt8(ascii: "v"):
+                guard let y = number() else { return path }
+                cur.y = rel ? cur.y + y : y; path.addLine(to: cur)
+            case UInt8(ascii: "C"), UInt8(ascii: "c"):
+                // relative control points are all from the start point of the segment
+                let o = cur
+                func q() -> CGPoint? { guard let x = number(), let y = number() else { return nil }; return rel ? CGPoint(x: o.x + x, y: o.y + y) : CGPoint(x: x, y: y) }
+                guard let c1 = q(), let c2 = q(), let p = q() else { return path }
+                path.addCurve(to: p, control1: c1, control2: c2); cur = p
+            case UInt8(ascii: "Z"), UInt8(ascii: "z"):
+                path.closeSubpath(); cur = start; cmd = 0
+            default: return path  // a command the pages do not use
+            }
+        }
+        return path
+    }
+}
 
-    /// `px` is the height of one line of text. `rightToLeft`: where a short run starts (a verse is always read from the right).
-    static func html(_ refs: [GlyphRef], px: Double, rightToLeft: Bool, wraps: Bool) -> String {
-        var sources: [Int: [String]] = [:], seen = Set<String>(), words: [String] = []
-        for ref in refs {
-            guard let line = PageMarkup.line(containing: ref.id, page: ref.page) else { continue }
-            if seen.insert("\(ref.page):\(line.id)").inserted { sources[ref.page, default: []].append(line.markup) }
-            words.append("[\(ref.page),\"\(ref.id)\",\(ref.tone.rawValue)]")
-        }
-        let src = sources.keys.sorted().map { p in #"<svg data-page="\#(p)" width="0" height="0">\#(sources[p]!.joined())</svg>"# }.joined()
-        return """
-        <!doctype html><html><head><meta charset="utf-8"><style>
-        html, body { margin: 0; background: transparent; overflow: hidden; }
-        #src { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; }
-        #flow { display: flex; flex-wrap: \(wraps ? "wrap" : "nowrap"); direction: \(rightToLeft ? "rtl" : "ltr"); justify-content: flex-start; align-items: center; gap: \(px * 0.2)px 0; }
-        #flow svg { display: block; flex: none; overflow: visible; fill: \(textHex); }
-        </style></head><body><div id="src">\(src)</div><div id="flow"></div>
-        <script>
-        var WORDS = [\(words.joined(separator: ","))], PX = \(px), FILL = ['\(textHex)', '\(fixedHex)', '\(MushafPageView.mistakeRedHex)'];
-        var NS = 'http://www.w3.org/2000/svg', flow = document.getElementById('flow'), lineBox = {}, items = [];
-        function find(p, id) { return document.querySelector('svg[data-page="' + p + '"] [id="' + id + '"]'); }
-        // The line's own box sets the vertical band, so words from one line sit on the same baseline.
-        function band(el) {
-            var line = el.closest('[id^="md-line-"]'), key = el.ownerSVGElement.dataset.page + line.id;
-            if (!lineBox[key]) lineBox[key] = line.getBBox();
-            return lineBox[key];
-        }
-        WORDS.forEach(function(w) {
-            var el = find(w[0], w[1]);
-            if (!el) return;
-            var b = el.getBBox(), l = band(el);
-            items.push({ el: el, b: b, cy: l.y + l.height / 2, h: l.height, tone: w[2], line: el.ownerSVGElement.dataset.page + l.id });
-        });
-        var H = Math.max.apply(null, items.map(function(i) { return i.h; }).concat([1])), k = PX / H;
-        items.forEach(function(i, n) {
-            var svg = document.createElementNS(NS, 'svg'), pad = 0.8;
-            svg.setAttribute('viewBox', [i.b.x - pad, i.cy - H / 2, i.b.width + 2 * pad, H].join(' '));
-            svg.setAttribute('width', (i.b.width + 2 * pad) * k);
-            svg.setAttribute('height', PX);
-            var c = i.el.cloneNode(true);
-            c.removeAttribute('id');
-            if (i.tone) c.style.fill = FILL[i.tone];
-            svg.appendChild(c);
-            // The verse-end mark stays on the line of the word before it: they travel as one item.
-            var prev = flow.lastElementChild;
-            if (i.el.id.indexOf('md-aya-mark') === 0 && prev) {
-                if (prev.tagName !== 'SPAN') {
-                    var span = document.createElement('span');
-                    span.style.cssText = 'display:flex;flex:none;gap:' + (PX * 0.3) + 'px';
-                    flow.replaceChild(span, prev); span.appendChild(prev); prev = span;
+/// The paths of one glyph of a page (a word, or a verse-end mark), as the page draws them. `fill` is the colour the page gives a part
+/// itself (the end mark's ornament and number); nil takes the run's colour.
+nonisolated struct GlyphShape {
+    var pieces: [(path: CGPath, fill: String?)]
+    var box: CGRect
+    /// The glyph's line on its page: words of one line share one vertical band, so they sit on one baseline.
+    var line: String
+    var band: CGRect
+}
+
+/// Glyph shapes parsed from the page SVGs, kept for the session: a glyph is parsed once, and drawn from its paths after that.
+nonisolated enum GlyphShapes {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: GlyphShape] = [:]
+
+    static func shape(page: Int, id: String) -> GlyphShape? {
+        let key = "\(page):\(id)"
+        lock.lock(); defer { lock.unlock() }
+        if let hit = cache[key] { return hit }
+        guard let line = PageMarkup.line(containing: id, page: page), let s = parse(line: line.markup, id: id, key: "\(page):\(line.id)") else { return nil }
+        cache[key] = s
+        return s
+    }
+
+    private static func attr(_ name: String, in tag: ArraySlice<UInt8>) -> String? {
+        let n = Array(" \(name)=\"".utf8)
+        guard let at = PageMarkup.find(String(decoding: n, as: UTF8.self), in: Array(tag)) else { return nil }
+        let from = tag.startIndex + at + n.count
+        guard let end = tag[from...].firstIndex(of: UInt8(ascii: "\"")) else { return nil }
+        return String(decoding: tag[from..<end], as: UTF8.self)
+    }
+
+    /// Walks the line's tags: a stack of open groups (id, fill); every path takes the nearest fill and belongs to each open group.
+    private static func parse(line: String, id: String, key: String) -> GlyphShape? {
+        let b = Array(line.utf8)
+        var stack: [(id: String?, fill: String?)] = [], pieces: [(CGPath, String?)] = [], all = CGRect.null, mine = CGRect.null
+        var i = 0
+        while i < b.count {
+            guard b[i] == UInt8(ascii: "<"), let close = b[i...].firstIndex(of: UInt8(ascii: ">")) else { i += 1; continue }
+            let tag = b[i...close]
+            if tag.starts(with: Array("<g ".utf8)) || tag.starts(with: Array("<g>".utf8)) {
+                stack.append((attr("id", in: tag), attr("fill", in: tag)))
+            } else if tag.starts(with: Array("</g".utf8)) {
+                _ = stack.popLast()
+            } else if tag.starts(with: Array("<path".utf8)), let d = attr("d", in: tag) {
+                let path = SVGPath.parse(ArraySlice(Array(d.utf8)))
+                let r = path.boundingBox
+                if !r.isNull { all = all.union(r) }
+                if stack.contains(where: { $0.id == id }) {
+                    pieces.append((path, stack.last(where: { $0.fill != nil })?.fill))
+                    if !r.isNull { mine = mine.union(r) }
                 }
-                prev.appendChild(svg);
-            } else flow.appendChild(svg);
-            i.svg = svg;
-        });
-        // Words keep the spacing the page gives them (a joined waw touches its word); a jump between lines gets an ordinary gap. The
-        // space trails the word before, so a wrapped line's ragged end takes it, not its start.
-        items.forEach(function(i, n) {
-            if (!n) return;
-            var p = items[n - 1], node = p.svg.parentNode.tagName === 'SPAN' ? p.svg.parentNode : p.svg;
-            if (i.svg.parentNode === node) return;
-            var nat = Math.max(p.b.x - (i.b.x + i.b.width), 0) * k;
-            // a one-letter prefix (the waw) stays joined to its word; other words are never closer than a small gap
-            var sp = i.line === p.line ? Math.min(p.b.width * k < PX * 0.45 ? nat : Math.max(nat, PX * 0.2), PX * 0.5) : PX * 0.3;
-            node.style.marginInlineEnd = sp + 'px';
-            p.gap = sp;
-        });
-        // Height of the run, and its natural width (what a lone word needs).
-        function report() {
-            var w = 0, n = 0;
-            for (var c = flow.firstElementChild; c; c = c.nextElementSibling) { w += c.getBoundingClientRect().width + (parseFloat(c.style.marginInlineEnd) || 0); n++; }
-            webkit.messageHandlers.size.postMessage([Math.ceil(w), Math.ceil(flow.getBoundingClientRect().height)]);
+            }
+            i = close + 1
         }
-        new ResizeObserver(report).observe(flow);
-        report();
-        </script></body></html>
-        """
+        guard !pieces.isEmpty, !all.isNull else { return nil }
+        return GlyphShape(pieces: pieces, box: mine, line: key, band: all)
     }
 }
 
-/// A web view that never takes the scroll wheel: the page's own scroll view above it does.
-private final class PassiveWebView: WKWebView {
-    override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
-}
+/// One run of glyphs laid out like words in a line: a verse (wrapping, read from the right) or one word. Pure arithmetic over the
+/// shapes, so it can be tested without drawing. Spacing follows the page: a joined waw touches its word, a jump between lines gets an
+/// ordinary gap, and a verse-end mark stays on the line of the word before it.
+nonisolated struct GlyphRun {
+    struct Item { var shape: GlyphShape; var tone: GlyphTone; var rect: CGRect }
+    var items: [Item]
+    var size: CGSize
 
-/// Glyphs from the mushaf pages drawn as a run of words: a verse, or one word. Vector, not text: the paths of the page SVG.
-struct GlyphFlow: NSViewRepresentable {
-    var refs: [GlyphRef]
-    var px: Double
-    var wraps = true
-    /// What VoiceOver reads (the web view's own content is a drawing).
-    var accessibilityText = ""
-    @Binding var size: CGSize
-    @Environment(\.layoutDirection) private var layoutDirection
+    static let textHex = "#f2efe8", fixedHex = "#7fc08a"
+    static func hex(_ tone: GlyphTone) -> String { [textHex, fixedHex, MushafPageView.mistakeRedHex][tone.rawValue] }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.userContentController.add(context.coordinator, name: "size")
-        let web = PassiveWebView(frame: .zero, configuration: config)
-        web.setValue(false, forKey: "drawsBackground")
-        context.coordinator.size = $size
-        return web
-    }
-
-    func updateNSView(_ web: WKWebView, context: Context) {
-        context.coordinator.size = $size
-        web.setAccessibilityLabel(accessibilityText)
-        // A verse is read from the right whatever the app's direction; a lone word sits at the start of its row.
-        let key = "\(refs.map { "\($0.page):\($0.id):\($0.tone.rawValue)" }.joined(separator: ","))|\(px)|\(wraps)|\(layoutDirection == .rightToLeft)"
-        guard context.coordinator.loaded != key else { return }
-        context.coordinator.loaded = key
-        web.loadHTMLString(GlyphDocument.html(refs, px: px, rightToLeft: wraps || layoutDirection == .rightToLeft, wraps: wraps),
-                           baseURL: nil)
-    }
-
-    static func dismantleNSView(_ web: WKWebView, coordinator: Coordinator) {
-        web.configuration.userContentController.removeScriptMessageHandler(forName: "size")
-    }
-
-    final class Coordinator: NSObject, WKScriptMessageHandler {
-        var loaded = ""
-        var size: Binding<CGSize>?
-        func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard let v = message.body as? [NSNumber], v.count == 2 else { return }
-            let next = CGSize(width: CGFloat(truncating: v[0]), height: CGFloat(truncating: v[1]))
-            guard next.height > 0, let current = size?.wrappedValue, abs(next.height - current.height) > 0.5 || abs(next.width - current.width) > 0.5 else { return }
-            DispatchQueue.main.async { self.size?.wrappedValue = next }
+    /// `px` is the height of one line of text. `width`: where a wrapping run breaks; ignored when `wraps` is false.
+    init(_ refs: [GlyphRef], px: Double, width: CGFloat, wraps: Bool) {
+        let glyphs = refs.compactMap { r in GlyphShapes.shape(page: r.page, id: r.id).map { (r, $0) } }
+        let H = max(glyphs.map { $0.1.band.height }.max() ?? 1, 1), k = px / H, pad = 0.8, gap = px * 0.2
+        // A unit is one glyph, or a glyph with the verse-end mark that follows it.
+        struct Unit { var parts: [Int]; var width: CGFloat; var after: CGFloat = 0 }
+        var units: [Unit] = []
+        func w(_ g: GlyphShape) -> CGFloat { (g.box.width + 2 * pad) * k }
+        for (n, g) in glyphs.enumerated() {
+            if g.0.id.hasPrefix("md-aya-mark"), !units.isEmpty {
+                units[units.count - 1].parts.append(n); units[units.count - 1].width += px * 0.3 + w(g.1)
+            } else { units.append(Unit(parts: [n], width: w(g.1))) }
         }
+        for u in units.indices where u > 0 {
+            let p = glyphs[units[u - 1].parts.last!].1, g = glyphs[units[u].parts[0]].1
+            let nat = max(p.box.minX - g.box.maxX, 0) * k
+            units[u - 1].after = p.line == g.line ? min(w(p) - 2 * pad * k < px * 0.45 ? nat : max(nat, px * 0.2), px * 0.5) : px * 0.3
+        }
+        var out: [Item] = [], x: CGFloat = 0, row = 0, widest: CGFloat = 0
+        let limit = wraps ? width : .infinity
+        func place(_ u: Unit, at left: CGFloat) {
+            var cursor = left + u.width   // right to left: the word first, its end mark to its left
+            for n in u.parts {
+                let g = glyphs[n].1, gw = w(g)
+                cursor -= gw
+                out.append(Item(shape: g, tone: glyphs[n].0.tone, rect: CGRect(x: cursor, y: CGFloat(row) * (px + gap), width: gw, height: px)))
+                cursor -= px * 0.3
+            }
+        }
+        var rows: [[Unit]] = [[]]
+        for u in units {
+            let rowW = rows[rows.count - 1].reduce(0) { $0 + $1.width + $1.after }
+            if !rows[rows.count - 1].isEmpty, rowW + u.width + u.after > limit { rows.append([]) }
+            rows[rows.count - 1].append(u)
+        }
+        for (r, line) in rows.enumerated() {
+            row = r
+            let natural = line.reduce(0) { $0 + $1.width + $1.after }
+            widest = max(widest, natural)
+            x = wraps ? width : natural   // the run's right edge; units run leftward from it
+            for u in line { place(u, at: x - u.width); x -= u.width + u.after }
+        }
+        items = out
+        size = CGSize(width: wraps ? width : widest, height: units.isEmpty ? 0 : CGFloat(rows.count) * px + CGFloat(rows.count - 1) * gap)
     }
 }
 
-/// `GlyphFlow` that sizes itself to what it draws: a wrapping run fills the width and takes the height it needs; a lone word
-/// takes its own width.
+private struct GlyphRunLayout: Layout {
+    var refs: [GlyphRef], px: Double, wraps: Bool
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 10_000
+        let s = GlyphRun(refs, px: px, width: w, wraps: wraps).size
+        return CGSize(width: wraps && w < 10_000 ? w : s.width, height: s.height == 0 ? px * 1.3 : s.height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// Glyphs from the mushaf pages drawn as a run of words: a verse, or one word. Vector, not text: the paths of the page SVG, drawn
+/// natively. A wrapping run fills the width and takes the height it needs; a lone word takes its own size.
 struct GlyphText: View {
     var refs: [GlyphRef]
     var px: Double
     var wraps = true
+    /// What VoiceOver reads (the drawing itself has no text).
     var accessibilityText = ""
-    @State private var size = CGSize.zero
 
     var body: some View {
-        let flow = GlyphFlow(refs: refs, px: px, wraps: wraps, accessibilityText: accessibilityText, size: $size)
-        if wraps { flow.frame(height: size.height == 0 ? px * 1.3 : size.height) }
-        else { flow.frame(width: size.width == 0 ? px * 2 : size.width, height: size.height == 0 ? px * 1.3 : size.height) }
+        GlyphRunLayout(refs: refs, px: px, wraps: wraps) {
+            Canvas { ctx, size in
+                let run = GlyphRun(refs, px: px, width: size.width, wraps: wraps)
+                let k = px / max(run.items.map { $0.shape.band.height }.max() ?? 1, 1)
+                for item in run.items {
+                    var c = ctx
+                    let g = item.shape
+                    c.translateBy(x: item.rect.minX, y: item.rect.minY)
+                    c.scaleBy(x: k, y: k)
+                    c.translateBy(x: -(g.box.minX - 0.8), y: -(g.band.midY - (item.rect.height / k) / 2))
+                    for piece in g.pieces {
+                        c.fill(Path(piece.path), with: .color(Color(hex: (piece.fill ?? GlyphRun.hex(item.tone)).replacingOccurrences(of: "#", with: ""))))
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityText))
     }
 }

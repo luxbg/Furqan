@@ -81,7 +81,7 @@ struct SessionDetailScreen: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
             ScrollView {
-                // Lazy: verse cards (each a web view per word and verse) and page previews are built only as they scroll into view.
+                // Lazy: verse cards and page previews are built only as they scroll into view.
                 LazyVStack(alignment: .leading, spacing: 18) {
                     header(record, row: row, detail: detail, t: t)
                     tiles(detail)
@@ -101,7 +101,8 @@ struct SessionDetailScreen: View {
             }
             #if DEBUG
             // QURAN_SESSION_SCROLL=page: open scrolled to the page preview (review screenshots).
-            .onAppear { if ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"] == "page" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo("pages", anchor: .top) } } }
+            .onAppear { if ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"] == "page" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo("pages", anchor: .top) } }
+                if ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"] == "bench" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { SessionScrollBench.run() } } }
             #endif
             }
             playbackDock(hasRecording: detail.hasRecording)
@@ -223,7 +224,7 @@ struct SessionDetailScreen: View {
                 if m.markedCorrect { Text("Marked correct").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good) }
             }
             HStack(spacing: 12) {
-                GlyphText(refs: GlyphPicker.word(flat: m.flat, tone: m.markedCorrect ? .fixed : .normal, database: Self.database), px: 28, wraps: false, accessibilityText: word)
+                GlyphText(refs: GlyphPicker.word(flat: m.flat, tone: m.markedCorrect ? .fixed : .normal, database: Self.database), px: 48, wraps: false, accessibilityText: word)
                 Text("You said").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 heard(m, tone: tone)
                 Spacer(minLength: 0)
@@ -236,7 +237,7 @@ struct SessionDetailScreen: View {
 
     @ViewBuilder private func heard(_ m: SessionDetail.Mistake, tone: GlyphTone) -> some View {
         if let h = m.heardFlat {
-            GlyphText(refs: GlyphPicker.word(flat: h, tone: .red, database: Self.database), px: 28, wraps: false, accessibilityText: Self.database.flatWords[h].rawWord)
+            GlyphText(refs: GlyphPicker.word(flat: h, tone: .red, database: Self.database), px: 48, wraps: false, accessibilityText: Self.database.flatWords[h].rawWord)
         } else {
             let key: LocalizedStringKey = m.reason == .skipped ? "Nothing" : m.reason == .vowelMarks ? "Other vowel marks" : "Another word"
             Text(key).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
