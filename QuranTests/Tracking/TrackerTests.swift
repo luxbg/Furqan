@@ -1081,4 +1081,27 @@ final class TrackerTests: TrackerTestCase {
         XCTAssertEqual(clean[2].cursor, c + 3, "the stop form passed")
         XCTAssertEqual(clean.last?.cursor, c + 4)
     }
+
+    /// Gold: the word just recited, moving with the cursor and with a repeat; none once finished.
+    func testCurrentWord() {
+        let start = Q.flat(32, 2)
+        var t = RecitationTracker(reference: Q.reference)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: (0..<3).map { word(Q.text(start + $0), 1 + $0) }, tentative: []))
+        t.clock(20 * blockSamples)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: []))
+        let c = start + 3
+        XCTAssertEqual(t.snapshot.committed.cursor, c)
+        XCTAssertEqual(t.snapshot.currentWord, c - 1)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word(Q.text(c), 30)]))
+        XCTAssertEqual(t.snapshot.currentWord, c)
+
+        // Repeating from the start: gold follows the repeat.
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word(Q.text(c), 30), word(Q.text(start), 31), word(Q.text(start + 1), 32)]))
+        XCTAssertEqual(t.snapshot.currentWord, start + 1)
+        XCTAssertEqual(t.snapshot.cursor, c + 1)
+        XCTAssertEqual(t.snapshot.status(of: start + 1), .correct, "the status itself doesn't change")
+
+        t.end()
+        XCTAssertNil(t.snapshot.currentWord, "none once finished")
+    }
 }
