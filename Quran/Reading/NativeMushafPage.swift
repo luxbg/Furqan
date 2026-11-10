@@ -200,6 +200,8 @@ struct NativeMushafPage: View {
     var accessibilityLabel = ""
     /// How soon this page is needed: the spread on screen (`.userInitiated`), or one mounted ahead of time (`.utility`).
     var priority: TaskPriority = .userInitiated
+    /// Seconds this page's eye reveal waits for the pages before it in the spread (`WordReveal.leadIn`).
+    var revealLeadIn = 0.0
     /// A red word was tapped: its glyph id and its rect in this page's coordinates. Returns whether it was handled (a popover opened).
     var onMistakeTap: (String, CGRect, NSView) -> Bool = { _, _, _ in false }
     /// Names a mistake word for VoiceOver, asked only when VoiceOver reads it. nil = mistakes are not tappable on this page right now.
@@ -225,7 +227,7 @@ struct NativeMushafPage: View {
         }
         .onChange(of: wordStates) { old, new in
             guard let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page) else { return }
-            reveal = WordReveal.plan(old: old ?? [:], new: new ?? [:], now: Date.timeIntervalSinceReferenceDate, previous: reveal, reduceMotion: reduceMotion,
+            reveal = WordReveal.plan(old: old ?? [:], new: new ?? [:], now: Date.timeIntervalSinceReferenceDate, previous: reveal, reduceMotion: reduceMotion, leadIn: revealLeadIn,
                                      has: { scene.groups[$0] != nil }, order: { scene.readingOrder(of: $0) })
         }
         .task(id: reveal.end) {  // the animations are over: stop the timeline

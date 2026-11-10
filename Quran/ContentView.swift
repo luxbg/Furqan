@@ -469,6 +469,7 @@ struct ContentView: View {
                 wordStates: recitationBar.wordStates(page: page),
                 accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
                 priority: page == rightPage || page == rightPage + 1 ? .userInitiated : .utility,
+                revealLeadIn: revealLeadIn(page: page),
                 onMistakeTap: { id, rect, view in showMistake(id: id, page: page, rect: rect, in: view) },
                 mistakeSpeech: mistakesTappable(page: page) ? { id in
                     guard let snapshot = recitationBar.tracking,
@@ -623,6 +624,14 @@ struct ContentView: View {
             registerVisit(target)
             preload(ahead: target, direction: .forward, count: preloadLookahead)
         }
+    }
+
+    /// The eye reveals a spread's pages in reading order: the left page waits for the right one's reveal (nothing to wait for if the
+    /// right page is already fully visible, as when reciting the left page).
+    private func revealLeadIn(page: Int) -> Double {
+        guard !singlePage, page == rightPage + 1 else { return 0 }
+        let ahead = (recitationBar.wordStates(page: rightPage) ?? [:]).values.filter { $0 == WordRenderState.ahead.rawValue }.count
+        return WordReveal.leadIn(precedingAheadCounts: [ahead])
     }
 
     /// With the native page: starts parsing the spread now on screen, ahead of anything mounted to be ready later, and the spreads

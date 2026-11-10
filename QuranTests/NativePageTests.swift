@@ -130,3 +130,50 @@ final class WordRevealTests: XCTestCase {
         XCTAssertTrue(muchLater.isEmpty)
     }
 }
+
+/// Which page of a spread is revealing when, with the eye showing the whole page.
+final class SpreadRevealOrderTests: XCTestCase {
+    func plan(_ words: [String], lead: Double) -> WordReveal {
+        WordReveal.plan(old: Dictionary(uniqueKeysWithValues: words.map { ($0, 1) }), new: Dictionary(uniqueKeysWithValues: words.map { ($0, 6) }),
+                        now: 0, previous: WordReveal(), reduceMotion: false, leadIn: lead, has: { _ in true },
+                        order: { id in let n = Int(id.dropFirst(2)) ?? 0; return (n / 5, Double(100 - n)) })
+    }
+
+    func testLeadInIsTheSumOfTheEarlierPagesRevealsAndNothingForAVisiblePage() {
+        XCTAssertEqual(WordReveal.leadIn(precedingAheadCounts: [12]), RevealTiming.total(count: 12), accuracy: 1e-9)
+        XCTAssertEqual(WordReveal.leadIn(precedingAheadCounts: [0]), 0)   // reciting the left page: the right page is fully visible
+        XCTAssertEqual(WordReveal.leadIn(precedingAheadCounts: [10, 0, 5]), RevealTiming.total(count: 10) + RevealTiming.total(count: 5), accuracy: 1e-9)
+    }
+
+    func testRightPageRevealsFirstThenTheLeftPageFromItsFirstWord() throws {
+        let right = (0..<12).map { "r_\($0)" }, left = (0..<20).map { "l_\($0)" }
+        let rightPlan = plan(right, lead: 0)
+        let leftPlan = plan(left, lead: WordReveal.leadIn(precedingAheadCounts: [right.count]))
+        let handover = RevealTiming.total(count: right.count)
+        // while the right page reveals, no left word has started (all still hidden, opacity 0)
+        for t in stride(from: 0.0, to: handover - 0.01, by: 0.05) {
+            XCTAssertTrue(left.allSatisfy { leftPlan.visual(of: $0, at: t)?.opacity == 0 }, "left page waits at \(t)")
+        }
+        XCTAssertNotNil(rightPlan.visual(of: "r_0", at: 0.01))
+        // the right page is finished at the handover; the left page's first word (reading order: row 0, rightmost) starts then
+        XCTAssertTrue(right.allSatisfy { rightPlan.visual(of: $0, at: handover + 0.001) == nil })
+        XCTAssertEqual(leftPlan.items["l_0"]?.delay ?? -1, handover, accuracy: 1e-9)
+        XCTAssertGreaterThan(try XCTUnwrap(leftPlan.visual(of: "l_0", at: handover + 0.05)).opacity, 0)
+        // and then the left page runs in its own reading order
+        let delays = left.map { leftPlan.items[$0]!.delay }
+        XCTAssertEqual(delays.min(), handover)
+        XCTAssertLessThan(delays[0], delays[19])
+    }
+
+    func testOnTheLeftPageOnlyTheLeftPageReveals() {
+        let leftPlan = plan((0..<20).map { "l_\($0)" }, lead: WordReveal.leadIn(precedingAheadCounts: [0]))
+        XCTAssertEqual(leftPlan.items["l_0"]?.delay, 0)
+    }
+
+    func testReduceMotionStillInstantAndRecitedWordsIgnoreTheLeadIn() {
+        let still = WordReveal.plan(old: ["a": 1], new: ["a": 6], now: 0, previous: WordReveal(), reduceMotion: true, leadIn: 3, has: { _ in true }, order: { _ in (0, 0) })
+        XCTAssertTrue(still.isEmpty)
+        let recited = WordReveal.plan(old: ["a": 1], new: ["a": 5], now: 0, previous: WordReveal(), reduceMotion: false, leadIn: 3, has: { _ in true }, order: { _ in (0, 0) })
+        XCTAssertEqual(recited.items["a"]?.delay, 0)   // a recited word on the page being read does not wait
+    }
+}

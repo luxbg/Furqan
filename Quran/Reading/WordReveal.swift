@@ -43,7 +43,10 @@ nonisolated struct WordReveal: Equatable {
     /// The animations after the page's states go from `old` to `new` at `now`. Words still mid-animation keep going unless their
     /// state changed again (then they continue from where they are). `order` gives a word's row and right edge, for reading order;
     /// `has` says whether the word is on this page. With Reduce Motion nothing animates.
-    static func plan(old: [String: Int], new: [String: Int], now: Double, previous: WordReveal, reduceMotion: Bool,
+    ///
+    /// `leadIn`: seconds the eye's reveal of this page waits (the words of state 6 fading in), for the page before it in the spread to
+    /// finish first. See `leadIn(precedingAheadCounts:)`.
+    static func plan(old: [String: Int], new: [String: Int], now: Double, previous: WordReveal, reduceMotion: Bool, leadIn: Double = 0,
                      has: (String) -> Bool, order: (String) -> (row: Int, x: Double)) -> WordReveal {
         var items = previous.items.filter { $0.value.end > now }
         var ins: [String] = [], outs: [String] = [], settles: [String] = [], carried: [String: (Double, Int)] = [:]
@@ -60,11 +63,18 @@ nonisolated struct WordReveal: Equatable {
         }
         ins.sort { a, b in let (x, y) = (order(a), order(b)); return x.row != y.row ? x.row < y.row : x.x > y.x }
         for (i, id) in ins.enumerated() {
-            items[id] = Item(kind: .fadeIn, to: new[id] ?? 0, start: now, delay: RevealTiming.delay(index: i, count: ins.count), duration: RevealTiming.duration,
+            items[id] = Item(kind: .fadeIn, to: new[id] ?? 0, start: now, delay: RevealTiming.delay(index: i, count: ins.count) + ((new[id] ?? 0) == PageRenderer.aheadState ? leadIn : 0), duration: RevealTiming.duration,
                              o0: carried[id]?.0 ?? 0, o1: 1, k0: carried[id]?.1 ?? 8, k1: 0)
         }
         for id in outs { items[id] = Item(kind: .fadeOut, to: new[id] ?? 0, start: now, delay: 0, duration: RevealTiming.outDuration, o0: carried[id]?.0 ?? 1, o1: 0, k0: carried[id]?.1 ?? 0, k1: 0) }
         for id in settles { items[id] = Item(kind: .settle, to: 0, start: now, delay: 0, duration: RevealTiming.settle) }
         return WordReveal(items: items)
+    }
+
+    /// The eye showing the whole page reveals the spread's pages one after the other, in reading order: the page being recited from
+    /// the current line on, then the next page from its first line. A page waits for the reveals of the pages before it, each as long as
+    /// its own (`counts` = how many words of each earlier page fade in; a page already fully visible has none and costs nothing).
+    static func leadIn(precedingAheadCounts counts: [Int]) -> Double {
+        counts.filter { $0 > 0 }.reduce(0) { $0 + RevealTiming.total(count: $1) }
     }
 }
