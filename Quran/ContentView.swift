@@ -12,6 +12,9 @@ import SwiftUI
 /// velocity - see DragPhysics below.
 struct ContentView: View {
     @State private var rightPage: Int
+    /// "I said it right" toast (#66): the flat word just marked, shown with Undo for a few seconds.
+    @State private var markToast: Int?
+    @State private var reviewPlayer: SessionPlayer?
     @State private var dragOffset: CGFloat = 0
     /// Cached from the GeometryReader for use by keyboard-triggered
     /// page turns, which have no geometry of their own to read.
@@ -142,7 +145,7 @@ struct ContentView: View {
                 .simultaneousGesture(
                     TapGesture().onEnded {
                         // This layer takes every click, so a click on a red word is forwarded to its page.
-                        guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
+                        guard recitationBar.mistakesReachable, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
                         NativePageRegistry.hitTestMistake { if !$0 { toggleBar() } }
                     }
                 )
@@ -242,6 +245,20 @@ struct ContentView: View {
             snapshot.currentWord = flats[n[1]]
             for (i, flat) in flats[..<n[1]].enumerated() { snapshot.statuses[flat] = [3, 11].contains(i) ? .correctAfterMistake : .correct }
             recitationBar.tracking = snapshot
+            // QURAN_REVIEW_SESSION=1 (with QURAN_HISTORY_FIXTURE): that page's session saved in the fixture store, so its red words can be marked (screenshots).
+            if ProcessInfo.processInfo.environment["QURAN_REVIEW_SESSION"] != nil, let store = Self.fixtureStore {
+                let touched = Array(flats[..<n[1]]), red = [3, 11].map { flats[$0] }
+                let at = { (f: Int) in 3 + 2 * Double(touched.firstIndex(of: f) ?? 0) }
+                let record = SessionRecord(date: Date(), firstFlat: touched[0], lastFlat: touched[touched.count - 1], firstPage: n[0], lastPage: n[0], accuracy: 1 - Double(red.count) / Double(touched.count),
+                                           durationSeconds: 60, audioPath: "fixture.m4a",
+                                           words: touched.map { WordResult(flat: $0, outcome: red.contains($0) ? .mistake : .correct, audioOffset: at($0)) },
+                                           mistakes: red.map { MistakeRecord(flat: $0, expected: Self.database.flatWords[$0].rawWord, heard: nil, type: .skipped, audioOffset: at($0)) })
+                if let id = try? store.save(record) {
+                    recitationBar.reviewSession = id
+                    recitationBar.afterDone = .saved(id: id, percent: Int((record.accuracy * 100).rounded()), mistakes: red.count, hasRecording: true)
+                    if ProcessInfo.processInfo.environment["QURAN_REVIEW_MARK"] != nil { markReview(red[0], true) }
+                }
+            }
         }
         // QURAN_AFTER=saving|saved|failed|norec|short: the bar after Done with a fixed 96% / 2 mistakes, no microphone (review screenshots).
         if let after = ProcessInfo.processInfo.environment["QURAN_AFTER"] {
@@ -294,8 +311,14 @@ struct ContentView: View {
         MistakePopover.close()
         UserDefaults.standard.set(newValue, forKey: Self.lastReadPageKey)
     }
-    .onChange(of: recitationBar.isRecording) { MistakePopover.close() }
-    .onChange(of: overlayRouter.isOpen) { _, open in if !open { refreshAfterDone() } }
+    .onChange(of: recitationBar.isRecording) { _, recording in
+        MistakePopover.close()
+        if recording { reviewPlayer?.close(); reviewPlayer = nil; markToast = nil }  // never play while the microphone is open
+    }
+    .onChange(of: overlayRouter.isOpen) { _, open in
+        if open { reviewPlayer?.close() } else { refreshAfterDone() }
+    }
+    .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
     .onChange(of: recitationBar.showsWholePage) { MistakePopover.close() }
     .onChange(of: language) { MistakePopover.close() }
     .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
@@ -362,23 +385,82 @@ struct ContentView: View {
     private func showMistake(id: String, page: Int, rect: CGRect, in view: NSView) -> Bool {
         guard let snapshot = recitationBar.tracking,
               let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
-        MistakePopover.show(info, relativeTo: rect, of: view)
+        MistakePopover.show(info, relativeTo: rect, of: view, actions: reviewActions(flat: info.flat))
         if hints.active == .redWord { actedOnHint(.redWord) }
         return true
     }
 
+    /// The store the saved session is read from and marked in. Review screenshots use the fixture store, never the real one.
+    private static func reviewStore() -> SessionStore? {
+        #if DEBUG
+        if let fixture = fixtureStore { return fixture }
+        #endif
+        return try? SessionSaving.defaultStore()
+    }
+    #if DEBUG
+    private static let fixtureStore: SessionStore? = HistoryFixtures.store()
+    #endif
+
+    /// "I said it right" / "Hear it" for a red word of the saved session; nil while recording or before a session.
+    private func reviewActions(flat: Int) -> MistakeActions? {
+        guard !recitationBar.isRecording, let id = recitationBar.reviewSession else { return nil }
+        var hear: (() -> Void)?
+        if let r = try? Self.reviewStore()?.session(id: id), let path = r.audioPath, PlaybackPlan(record: r, database: Self.database).start(of: flat) != nil {
+            hear = {
+                reviewPlayer?.close()
+                reviewPlayer = SessionPlayer.open(audioPath: path, plan: PlaybackPlan(record: r, database: Self.database), folder: Self.audioFolder())
+                reviewPlayer?.hear(flat: flat)
+            }
+        }
+        return MistakeActions(marked: recitationBar.markedCorrect.contains(flat), set: { markReview(flat, $0) }, hear: hear)
+    }
+
+    private static func audioFolder() -> URL? {
+        #if DEBUG
+        if let dir = ProcessInfo.processInfo.environment["QURAN_FIXTURE_AUDIO_DIR"] { return URL(fileURLWithPath: dir) }
+        #endif
+        return try? RecordingStore.existingFolder()
+    }
+
+    private func markReview(_ flat: Int, _ marked: Bool) {
+        MistakePopover.close()
+        guard !recitationBar.isRecording, let id = recitationBar.reviewSession, (try? Self.reviewStore()?.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
+        if marked { recitationBar.markedCorrect.insert(flat) } else { recitationBar.markedCorrect.remove(flat) }
+        markToast = marked ? flat : nil
+        refreshAfterDone()
+        if marked { AccessibilityNotification.Announcement(String(localized: "Marked correct", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)).post() }
+    }
+
+    private var markToastView: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good).accessibilityHidden(true)
+            Text("Marked correct").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+            Button { if let f = markToast { markReview(f, false) } } label: {
+                Text("Undo").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(hex: "6ea8ff")).padding(.horizontal, 8).frame(minHeight: 36)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14).frame(minHeight: 48)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.raised))
+        .accessibilityElement(children: .contain)
+        .task(id: markToast) { try? await Task.sleep(for: .seconds(6)); markToast = nil }
+    }
+
     /// The After Done pill shows the score as saved; marking words correct in the session screen (#66) changes it, so re-read it when the overlay closes.
     private func refreshAfterDone() {
-        guard case .saved(let id, _, _, let hasRecording) = recitationBar.afterDone, let r = try? SessionSaving.defaultStore().session(id: id) else { return }
+        if let id = recitationBar.reviewSession, let r = try? Self.reviewStore()?.session(id: id) {
+            recitationBar.markedCorrect = Set(r.words.filter(\.markedCorrect).map(\.flat))  // the session screen may have changed them
+        }
+        guard case .saved(let id, _, _, let hasRecording) = recitationBar.afterDone, let r = try? Self.reviewStore()?.session(id: id) else { return }
         let marked = Set(r.words.filter(\.markedCorrect).map(\.flat))
         let result = RecitationBarState.AfterDone.saved(id: id, percent: Int((r.accuracy * 100).rounded()),
                                                         mistakes: r.mistakes.filter { !marked.contains($0.flat) }.count, hasRecording: hasRecording)
         if recitationBar.afterDone != result { recitationBar.afterDone = result }
     }
 
-    /// Mistakes can be tapped (by mouse or VoiceOver) while a session records, with no overlay, on a page that is on screen.
+    /// Mistakes can be tapped (by mouse or VoiceOver) while a session records, and after it is saved (to mark them correct), with no overlay, on a page that is on screen.
     private func mistakesTappable(page: Int) -> Bool {
-        recitationBar.isRecording && !overlayRouter.isOpen && (page == rightPage || (!singlePage && page == rightPage + 1))
+        recitationBar.mistakesReachable && !overlayRouter.isOpen && (page == rightPage || (!singlePage && page == rightPage + 1))
     }
 
     /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.

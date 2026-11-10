@@ -5,6 +5,8 @@ nonisolated enum WordRenderState: Int {
     case visible = 0, masked = 1, red = 2, underlined = 3, current = 5
     /// A masked word drawn dimmed because the eye shows the whole page. Only ever the output of `showAll`; the tracker never sets it.
     case ahead = 6
+    /// A red word the reader marked correct (#66): drawn green, not counted. Only ever set from the saved session, never by the tracker.
+    case fixed = 7
 
     init(_ status: WordStatus) {
         switch status {
@@ -22,6 +24,7 @@ nonisolated enum WordRenderState: Int {
         case .current: return 1
         case .ahead: return 3  // a masked word shown dimmed: ranks as masked. Never merged anyway: `showAll` maps after merging.
         case .red: return 2
+        case .fixed: return 1
         case .masked: return 3
         case .underlined: return 5
         }
@@ -33,10 +36,11 @@ nonisolated enum WordRenderState: Int {
 /// Glyph id -> render state for one page's words and their stop marks. Ayah markers, juz stars and sajda marks stay
 /// visible. `showAll` (the eye) draws masked words dimmed instead of hidden, and a live mistake as a red word instead of a hidden one with an
 /// underline; it changes nothing else, and never the tracker.
-nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database: QuranDatabase, showAll: Bool = false) -> [String: Int] {
+nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database: QuranDatabase, showAll: Bool = false, markedCorrect: Set<Int> = []) -> [String: Int] {
     var states: [String: WordRenderState] = [:]
     for flat in database.flatIndicesByPage[page] ?? [] {
-        let state = flat == snapshot.currentWord ? WordRenderState.current : WordRenderState(snapshot.status(of: flat))
+        var state = flat == snapshot.currentWord ? WordRenderState.current : WordRenderState(snapshot.status(of: flat))
+        if markedCorrect.contains(flat), state == .underlined || state == .red { state = .fixed }
         for id in database.slot(atFlatIndex: flat).svgElementIds {
             states[id] = states[id].map { .merged($0, state) } ?? state
         }

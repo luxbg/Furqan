@@ -34,6 +34,12 @@ final class RecitationBarState {
         case tooShort
     }
     var afterDone: AfterDone?
+    /// The saved session the page now shows (#66): its red words can be marked correct. nil while recording and before any session.
+    var reviewSession: Int64?
+    /// Red words can be tapped: while a session records, and after it is saved (#66).
+    var mistakesReachable: Bool { isRecording || reviewSession != nil }
+    /// Red words of that session marked correct: drawn green on the page.
+    var markedCorrect: Set<Int> = [] { didSet { renderStates = [:] } }
     /// Counts recitations started, so a save that finishes after a new one began does not draw its result over it.
     @ObservationIgnored private(set) var afterDoneEpoch = 0
     /// The session being saved, for History's "Saving…" row.
@@ -104,7 +110,7 @@ final class RecitationBarState {
         guard let tracking else { return nil }
         if let cached = renderStates[page] { return cached }
         let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0,
-                                     showAll: showAll)
+                                     showAll: showAll, markedCorrect: markedCorrect)
         renderStates[page] = states
         return states
     }
@@ -138,6 +144,8 @@ final class RecitationBarState {
         startedAt = Date()
         endedAt = nil
         afterDone = nil
+        reviewSession = nil
+        markedCorrect = []
         afterDoneEpoch += 1
         eyeHintVisible = false
         showsWholePage = !settings.startPageHidden

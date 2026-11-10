@@ -67,6 +67,7 @@ nonisolated enum PageRenderer {
         case 4: return Color(hex: "6FB3F2")
         case 5: return Color(hex: "FFC94A")
         case 6: return Color(hex: ahead)
+        case 7: return Color(hex: "7FC08A")  // marked correct (#66)
         default: return nil
         }
     }

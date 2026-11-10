@@ -108,6 +108,8 @@ final class SessionSaving {
         switch outcome {
         case .saved(let record, let id):
             unsaved = nil
+            state.reviewSession = id
+            state.markedCorrect = []
             state.afterDone = .saved(id: id, percent: Int((record.accuracy * 100).rounded()), mistakes: record.mistakes.count,
                                      hasRecording: record.audioPath != nil)
         case .failed(let record):
