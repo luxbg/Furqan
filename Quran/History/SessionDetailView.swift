@@ -109,6 +109,7 @@ struct SessionDetailScreen: View {
     private func mark(_ flat: Int, _ marked: Bool) {
         guard let store, (try? store.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
         record = try? store.session(id: id)
+        if let record { player?.plan = PlaybackPlan(record: record, database: Self.database) }
         toast = marked ? flat : nil
         if marked { AccessibilityNotification.Announcement(SessionDetailText(language: language).s("Marked correct")).post() }
     }

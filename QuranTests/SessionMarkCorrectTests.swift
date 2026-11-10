@@ -60,3 +60,34 @@ final class SessionMarkCorrectTests: XCTestCase {
         for k: String.LocalizationValue in ["Undo", "I said it right"] { XCTAssertNotEqual(SessionDetailText(language: .english).s(k), SessionDetailText(language: .arabic).s(k)) }
     }
 }
+
+/// The dock's mistake jumps follow the overrides (#66): the plan is rebuilt from the record, and the player uses the new one.
+@MainActor
+final class PlaybackOverrideTests: XCTestCase {
+    final class Clip: ClipPlaying {
+        var currentTime = 0.0, duration = 60.0, rate: Float = 1
+        func play() -> Bool { true }
+        func pause() {}
+        func stop() {}
+    }
+
+    func testMarkedWordIsSkippedByNextAndRestoredByUndo() throws {
+        let db = QuranDatabase()
+        let store = try SessionStore(path: ":memory:")
+        let flats = [12, 15]
+        let words = (10...19).map { WordResult(flat: $0, outcome: flats.contains($0) ? .mistake : .correct, audioOffset: Double($0)) }
+        let id = try store.save(SessionRecord(date: Date(), firstFlat: 10, lastFlat: 19, firstPage: 1, lastPage: 1, accuracy: 0.8, durationSeconds: 20, audioPath: "a.m4a", words: words,
+                                              mistakes: flats.map { MistakeRecord(flat: $0, expected: "x", heard: nil, type: .skipped, audioOffset: Double($0)) }))
+        let player = SessionPlayer(plan: PlaybackPlan(record: try XCTUnwrap(store.session(id: id)), database: db), clip: Clip())
+        XCTAssertEqual(player.plan.ticks.map(\.flat), [12, 15])
+        try store.setMarked(sessionID: id, flat: 12, true)
+        player.plan = PlaybackPlan(record: try XCTUnwrap(store.session(id: id)), database: db)
+        XCTAssertEqual(player.plan.ticks.map(\.flat), [15])
+        player.next()
+        XCTAssertEqual(player.position, 15 - PlaybackPlan.lead, accuracy: 0.001)       // lands on 15, not the cleared 12
+        try store.setMarked(sessionID: id, flat: 12, false)
+        player.plan = PlaybackPlan(record: try XCTUnwrap(store.session(id: id)), database: db)
+        XCTAssertEqual(player.plan.ticks.map(\.flat), [12, 15])
+        player.close()
+    }
+}
