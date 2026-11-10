@@ -120,8 +120,9 @@ struct MushafPageView: NSViewRepresentable {
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
         .source { position: absolute; visibility: hidden; width: 0; height: 0; }
         .page { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; gap: 0; }
-        .header-row { flex: 0 0 20px; display: flex; align-items: center; justify-content: center; gap: min(360px, 30%); padding: 2px 10px 0; box-sizing: border-box; }
-        .header-row svg { width: min(160px, 40%); height: 20px; }
+        .header-row { flex: 0 0 22px; min-height: 0; display: flex; align-items: flex-end; justify-content: center; gap: min(360px, 30%); padding: 2px 10px 0; box-sizing: border-box; }
+        /* 1.3x: the row keeps its 22px (20 art + 2 padding), so the page does not move; the art grows up into the empty space above */
+        .header-row svg { width: min(208px, 40%); height: 26px; }
         .content-row { flex: 1 1 auto; min-height: 0; position: relative; }
         #crop-content { display: block; width: 100%; height: 100%; }
         #crop-hizbMarker { position: absolute; width: 70px; height: 70px; }
@@ -129,7 +130,11 @@ struct MushafPageView: NSViewRepresentable {
         .footer-row svg { width: 22px; height: 12px; }
         .crop { fill: #FFFFFF; visibility: hidden; }
         .opener-text { font: 17px 'Geeza Pro', 'Al Nile', serif; color: #C7C2B8; white-space: nowrap; }
-        .header-row:has(.opener-text) { justify-content: space-between; }
+        .header-row:has(.opener-text) { justify-content: space-between; min-height: auto; flex-basis: 20px; }
+        /* 1.3x by transform: layout (and so the page) stays as it was */
+        .header-row .opener-text { display: inline-block; transform: scale(1.3); }
+        .header-row .opener-text:first-of-type { transform-origin: left bottom; }
+        .header-row .opener-text:last-of-type { transform-origin: right bottom; }
         .header-row:has(.opener-text) svg, .footer-row:has(.opener-text) svg { display: none; }
         .footer-row:has(.opener-text) { justify-content: \(svgURL.lastPathComponent.hasPrefix("001") ? "flex-end" : "flex-start"); }
         </style></head><body>
