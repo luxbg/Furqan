@@ -28,18 +28,20 @@ enum HistoryFixtures {
             // Each kind of mistake in turn: another mushaf word heard, nothing heard, the same letters with other vowels,
             // and a word from far away (heard, but not near this one).
             func strip(_ x: String) -> String { String(String.UnicodeScalarView(x.unicodeScalars.filter { !(0x064B...0x065F).contains($0.value) && $0.value != 0x0670 && !(0x06D6...0x06ED).contains($0.value) })) }
+            // With a recording the words are timed across the 60 s of the fixture clip (QURAN_FIXTURE_AUDIO_DIR).
+            func at(_ n: Int) -> Double? { recording ? 3 + 55 * (Double(n) + 0.5) / Double(max(red.count, 1)) : nil }
             let records = red.enumerated().map { n, f -> MistakeRecord in
                 let w = db.flatWords[f].rawWord
                 switch n % 4 {
-                case 0: return MistakeRecord(flat: f, expected: w, heard: db.flatWords[min(f + 1, db.flatWords.count - 1)].rawWord, type: .wrong)
-                case 1: return MistakeRecord(flat: f, expected: w, heard: nil, type: .skipped)
-                case 2: return MistakeRecord(flat: f, expected: w, heard: strip(w), type: .wrong)
-                default: return MistakeRecord(flat: f, expected: w, heard: db.flatWords[(f + 500) % db.flatWords.count].rawWord, type: .wrong)
+                case 0: return MistakeRecord(flat: f, expected: w, heard: db.flatWords[min(f + 1, db.flatWords.count - 1)].rawWord, type: .wrong, audioOffset: at(n))
+                case 1: return MistakeRecord(flat: f, expected: w, heard: nil, type: .skipped, audioOffset: at(n))
+                case 2: return MistakeRecord(flat: f, expected: w, heard: strip(w), type: .wrong, audioOffset: at(n))
+                default: return MistakeRecord(flat: f, expected: w, heard: db.flatWords[(f + 500) % db.flatWords.count].rawWord, type: .wrong, audioOffset: at(n))
                 }
             }
             _ = try? store.save(SessionRecord(date: date, firstFlat: f1, lastFlat: f2, firstPage: p1, lastPage: p2, accuracy: acc, durationSeconds: 60,
                                               audioPath: recording ? "fixture.m4a" : nil,
-                                              words: red.enumerated().map { WordResult(flat: $1, outcome: .mistake, markedCorrect: $0 % 5 == 1 && $0 / 5 < marked) },
+                                              words: red.enumerated().map { WordResult(flat: $1, outcome: .mistake, markedCorrect: $0 % 5 == 1 && $0 / 5 < marked, audioOffset: at($0)) },
                                               mistakes: records))
         }
         add(day: 0, hour: 18, minute: 5, 36, 1, 36, 12, acc: 0.88, mistakes: 4, recording: true)
