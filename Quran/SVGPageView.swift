@@ -72,14 +72,6 @@ struct MushafPageView: NSViewRepresentable {
         loadFreshPage(into: webView, context: context)
     }
 
-    /// Pages 1-2's SVGs ship without the running header and page number
-    /// the other pages carry, so they're drawn as plain text instead.
-    private var openerHeaderHTML: String {
-        guard isOpenerPage else { return "" }
-        let surah = svgURL.lastPathComponent.hasPrefix("001") ? "الفاتحة" : "البقرة"
-        return #"<span class="opener-text">\#(surah)</span><span class="opener-text">الجزء ١</span>"#
-    }
-
     private var openerFooterHTML: String {
         guard isOpenerPage else { return "" }
         let number = svgURL.lastPathComponent.hasPrefix("001") ? "١" : "٢"
@@ -130,18 +122,16 @@ struct MushafPageView: NSViewRepresentable {
         .footer-row svg { width: 22px; height: 12px; }
         .crop { fill: #FFFFFF; visibility: hidden; }
         .opener-text { font: 17px 'Geeza Pro', 'Al Nile', serif; color: #C7C2B8; white-space: nowrap; }
-        .header-row:has(.opener-text) { justify-content: space-between; min-height: auto; flex-basis: 20px; align-items: flex-end; }
-        /* 22px real font (1.3x); line-height pinned to the old 17px line box so the row, and the page, keep their height */
-        .header-row .opener-text { font-size: 22px; line-height: 23px; }
-        .header-row:has(.opener-text) svg, .footer-row:has(.opener-text) svg { display: none; }
+        /* pages 1-2 show no header; the row keeps the height their old text gave it, so the page does not move */
+        .header-row.opener { flex-basis: 25px; }
+        .header-row.opener svg, .footer-row:has(.opener-text) svg { display: none; }
         .footer-row:has(.opener-text) { justify-content: \(svgURL.lastPathComponent.hasPrefix("001") ? "flex-end" : "flex-start"); }
         </style></head><body>
         <div class="source">\(inlinedSVG)\(frameArtMarkup)</div>
         <div class="page">
-            <div class="header-row">
+            <div class="header-row\(isOpenerPage ? " opener" : "")">
                 <svg class="crop" id="crop-surahNameHeader"><use href="#md-non-quranic-header-surah-name"/></svg>
                 <svg class="crop" id="crop-juzNameHeader"><use href="#md-non-quranic-header-juz-name"/></svg>
-                \(openerHeaderHTML)
             </div>
             <div class="content-row">
                 <svg class="crop" id="crop-content" preserveAspectRatio="\(isOpenerPage ? textAlign.rawValue.replacingOccurrences(of: "YMid", with: "YMin") : textAlign.rawValue) meet">\(frameUse)<use href="#md-page-inner"/></svg>
