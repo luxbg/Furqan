@@ -93,6 +93,10 @@ struct MushafPageView: NSViewRepresentable {
     }
 
     private func loadFreshPage(into webView: WKWebView, context: Context) {
+        #if DEBUG
+        let started = CACurrentMediaTime()
+        defer { PageBench.webSetupMs.append((CACurrentMediaTime() - started) * 1000) }
+        #endif
         guard let svgMarkup = try? String(contentsOf: svgURL, encoding: .utf8) else { return }
         let inlinedSVG = svgMarkup.replacingOccurrences(
             of: #"^\s*<\?xml[^>]*\?>"#,
@@ -573,6 +577,12 @@ struct MushafPageView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    #if DEBUG
+    static func dismantleNSView(_ container: PageContainer, coordinator: Coordinator) {
+        if let page = coordinator.loadedURL.flatMap({ Int($0.lastPathComponent.prefix(3)) }) { PageBench.clear(page) }
+    }
+    #endif
+
     fileprivate static func json(_ states: [String: Int]?) -> String {
         guard let data = try? JSONEncoder().encode(states ?? [:]) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
@@ -643,6 +653,9 @@ struct MushafPageView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isLoaded = true
+            #if DEBUG
+            if let page = loadedURL.flatMap({ Int($0.lastPathComponent.prefix(3)) }) { PageBench.mark(page) }
+            #endif
             apply(latest, to: webView)
             refreshAccessibility()
         }

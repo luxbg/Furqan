@@ -83,12 +83,15 @@ nonisolated enum SVGPath {
         func skip() { while i < b.count, b[i] == 32 || b[i] == 44 || b[i] == 10 || b[i] == 9 || b[i] == 13 { i += 1 } }
         func number() -> CGFloat? {
             skip()
-            let s = i
-            if i < b.count, b[i] == 45 || b[i] == 43 { i += 1 }
-            while i < b.count, b[i] >= 48 && b[i] <= 57 { i += 1 }
-            if i < b.count, b[i] == 46 { i += 1; while i < b.count, b[i] >= 48 && b[i] <= 57 { i += 1 } }
-            guard i > s, let v = Double(String(decoding: b[s..<i], as: UTF8.self)) else { return nil }
-            return CGFloat(v)
+            var neg = false, mantissa = 0.0, scale = 1.0, digits = 0
+            if i < b.count, b[i] == 45 || b[i] == 43 { neg = b[i] == 45; i += 1 }
+            while i < b.count, b[i] >= 48 && b[i] <= 57 { mantissa = mantissa * 10 + Double(b[i] - 48); digits += 1; i += 1 }
+            if i < b.count, b[i] == 46 {
+                i += 1
+                while i < b.count, b[i] >= 48 && b[i] <= 57 { mantissa = mantissa * 10 + Double(b[i] - 48); scale *= 10; digits += 1; i += 1 }
+            }
+            guard digits > 0 else { return nil }
+            return CGFloat((neg ? -mantissa : mantissa) / scale)
         }
         func point(_ rel: Bool) -> CGPoint? {
             guard let x = number(), let y = number() else { return nil }
