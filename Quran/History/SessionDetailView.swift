@@ -1,0 +1,333 @@
+import SwiftUI
+
+/// Every string of the Session detail screen that is not built from the History row text: the language's own bundle, so both languages
+/// are testable. No Quran text is here; the Quran text is drawn from the page SVGs.
+nonisolated struct SessionDetailText {
+    var language: AppLanguage
+    func s(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: language.bundle, locale: language.locale) }
+
+    /// Every key the screen looks up, for the translation test.
+    static let keys: [String.LocalizationValue] = [
+        "Back to page", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "On the page", "You said", "Nothing", "Another word",
+        "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
+        "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
+        "Delete session", "Playback controls", "Play, scrubber, speed, previous and next mistake", "No recording, so playback is hidden",
+        "Hear it", "I said it right", "This session could not be opened.", "Wrong word", "Skipped", "Vowel marks",
+    ]
+
+    func reason(_ r: MistakeInfo.Reason) -> String { s(String.LocalizationValue(r.key)) }
+}
+
+/// Session detail (#37, variant C): one column. Score, counts, the mistakes grouped by verse (the verse as the page draws it, red words
+/// marked), then the page. Playback (#38), delete (#41) and the per-mistake actions (#66) are dashed placeholders.
+struct SessionDetailScreen: View {
+    let router: Binding<OverlayRouter>
+    let titleFocused: AccessibilityFocusState<Bool>.Binding
+    let store: SessionStore?
+    let id: Int64
+    /// Opened from History (back goes there) or from the After Done link (back goes to the page).
+    let fromHistory: Bool
+
+    @Environment(\.locale) private var envLocale
+    @State private var record: SessionRecord?
+    @State private var loaded = false
+
+    private static let database = RecitationResources.load().0
+    private static let amber = Color(hex: "e0b04a")
+
+    private var language: AppLanguage { envLocale.language.languageCode?.identifier == "ar" ? .arabic : .english }
+    private var history: HistoryText { HistoryText(language: language, digits: AppSettings.shared.digitStyle) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                backButton
+                Spacer(minLength: 12)
+                placeholder("#41") { Text("Delete session").font(.system(size: 13)).foregroundStyle(Theme.textSecondary).padding(.horizontal, 14).frame(minHeight: 36) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("Delete session"))
+                RoundIconButton(systemImage: "xmark", label: "Close", style: .plain) { router.wrappedValue.close() }
+            }
+            if let record {
+                content(record)
+            } else if loaded {
+                Text("This session could not be opened.").font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
+                    .accessibilityAddTraits(.isHeader).accessibilityFocused(titleFocused)
+                    .frame(maxWidth: .infinity).padding(.top, 60)
+            }
+        }
+        .environment(\.locale, history.locale)
+        .task(id: "\(id)-\(store != nil)") {
+            record = try? store?.session(id: id)
+            loaded = true
+        }
+    }
+
+    private var backButton: some View {
+        Button { router.wrappedValue.back() } label: {
+            Label(fromHistory ? "History" : "Back to page", systemImage: "chevron.backward").font(.footnote).foregroundStyle(Theme.textSecondary)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(fromHistory ? "Back to history" : "Back to page"))
+    }
+
+    // MARK: Content
+
+    @ViewBuilder private func content(_ record: SessionRecord) -> some View {
+        let detail = SessionDetail(record: record, database: Self.database)
+        let row = HistoryRow(SessionListItem(record: record, mistakeCount: detail.open), locate: Self.locate)
+        let t = history
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header(record, row: row, detail: detail, t: t)
+                    tiles(detail)
+                    if !detail.hasRecording { noRecordingBanner }
+                    if detail.isEmpty {
+                        emptyState
+                    } else {
+                        sectionLabel("Mistakes by verse")
+                        ForEach(detail.groups) { group in groupCard(group, detail: detail) }
+                    }
+                    sectionLabel("On the page").id("pages")
+                    ForEach(detail.pages, id: \.self) { page in pagePreview(page, record: record) }
+                }
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            #if DEBUG
+            // QURAN_SESSION_SCROLL=page: open scrolled to the page preview (review screenshots).
+            .onAppear { if ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"] == "page" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo("pages", anchor: .top) } } }
+            #endif
+            }
+            playbackDock(hasRecording: detail.hasRecording)
+        }
+    }
+
+    private static func locate(_ flat: Int) -> VersePosition {
+        let words = database.flatWords
+        let w = words[min(max(flat, 0), words.count - 1)]
+        return VersePosition(surah: w.surah, ayah: w.ayahNumber)
+    }
+
+    private func header(_ record: SessionRecord, row: HistoryRow, detail: SessionDetail, t: HistoryText) -> some View {
+        let now = Date()
+        let when = t.dayTitle(record.date, now: now).title + ", " + t.time(record.date)
+        let sub = [t.translation(row), t.verses(row)].compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 18) {
+            ScoreRing(percent: detail.percent)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(t.name(row)).font(.system(size: 34, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader).accessibilityFocused(titleFocused)
+                Text(sub).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(2)
+                Text(when + " · " + t.pages(row)).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func tiles(_ d: SessionDetail) -> some View {
+        HStack(spacing: 10) {
+            tile(d.open, "Mistakes", color: d.open == 0 ? Theme.good : Theme.bad)
+            tile(d.markedCorrect, "Marked correct", color: Theme.good)
+            tile(d.words, "Words", color: Theme.text)
+        }
+    }
+
+    private func tile(_ n: Int, _ label: LocalizedStringKey, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(n)").font(.system(size: 24, weight: .semibold)).monospacedDigit().foregroundStyle(color)
+            Text(label).font(.system(size: 12)).foregroundStyle(Theme.textSecondary).lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.raised))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var noRecordingBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "speaker.slash").foregroundStyle(Self.amber).padding(.top, 2).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Saved without audio").font(.system(size: 14, weight: .semibold)).foregroundStyle(Self.amber)
+                Text("There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.")
+                    .font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Self.amber.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Self.amber.opacity(0.35)))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "checkmark").font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.good).accessibilityHidden(true)
+            Text("No mistakes in this session").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.good)
+            Text("Every word matched the page.").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 28)
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func sectionLabel(_ key: LocalizedStringKey) -> some View {
+        Text(key).font(.system(size: 11, weight: .semibold)).tracking(language == .arabic ? 0 : 1).textCase(language == .arabic ? nil : .uppercase)
+            .foregroundStyle(Theme.textSecondary).padding(.top, 4).accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: Verse groups
+
+    private func groupCard(_ group: SessionDetail.Group, detail: SessionDetail) -> some View {
+        let t = history
+        let tones = GlyphPicker.tones(group.mistakes)
+        var refs = GlyphPicker.verse(surah: group.surah, ayah: group.ayah, tones: tones, database: Self.database)
+        if let page = Self.database.ayahs.first(where: { $0.surah == group.surah && $0.ayahNumber == group.ayah })?.endPage,
+           let mark = PageMarkup.endMarkID(surah: group.surah, ayah: group.ayah, page: page) { refs.append(GlyphRef(page: page, id: mark)) }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Verse \(t.num(group.ayah))").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                Text("\(group.mistakes.count) mistakes").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            Divider().overlay(Theme.raised)
+            GlyphText(refs: refs, px: 38, accessibilityText: "")
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .frame(maxWidth: .infinity).background(Theme.background.opacity(0.6))
+                .accessibilityLabel(Text("Verse \(t.num(group.ayah))"))
+            ForEach(group.mistakes) { m in
+                Divider().overlay(Theme.raised)
+                mistakeRow(m, detail: detail)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.surface))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.raised))
+    }
+
+    private func mistakeRow(_ m: SessionDetail.Mistake, detail: SessionDetail) -> some View {
+        let tone: GlyphTone = m.markedCorrect ? .fixed : .red
+        let word = Self.database.flatWords[m.flat].rawWord
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(SessionDetailText(language: language).reason(m.reason)).font(.system(size: 12)).foregroundStyle(Theme.icon)
+                    .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(Theme.raised))
+                if m.markedCorrect { Text("Marked correct").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good) }
+            }
+            HStack(spacing: 12) {
+                GlyphText(refs: GlyphPicker.word(flat: m.flat, tone: m.markedCorrect ? .fixed : .normal, database: Self.database), px: 28, wraps: false, accessibilityText: word)
+                Text("You said").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                heard(m, tone: tone)
+                Spacer(minLength: 0)
+            }
+            actions(hasRecording: detail.hasRecording, marked: m.markedCorrect)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func heard(_ m: SessionDetail.Mistake, tone: GlyphTone) -> some View {
+        if let h = m.heardFlat {
+            GlyphText(refs: GlyphPicker.word(flat: h, tone: .red, database: Self.database), px: 28, wraps: false, accessibilityText: Self.database.flatWords[h].rawWord)
+        } else {
+            let key: LocalizedStringKey = m.reason == .skipped ? "Nothing" : m.reason == .vowelMarks ? "Other vowel marks" : "Another word"
+            Text(key).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    /// #66 goes here: "Hear it" and "I said it right". Dashed, and not wired.
+    private func actions(hasRecording: Bool, marked: Bool) -> some View {
+        placeholder("#66") {
+            HStack(spacing: 8) {
+                placeholderButton("Hear it", systemImage: "play.fill").disabled(true)
+                if !marked { placeholderButton("I said it right", systemImage: nil).disabled(true) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func placeholderButton(_ key: LocalizedStringKey, systemImage: String?) -> some View {
+        HStack(spacing: 6) {
+            if let systemImage { Image(systemName: systemImage).font(.system(size: 10)) }
+            Text(key).font(.system(size: 13))
+        }
+        .foregroundStyle(Theme.textSecondary).padding(.horizontal, 12).frame(height: 34)
+        .overlay(Capsule().strokeBorder(Theme.line))
+    }
+
+    // MARK: Page
+
+    private func pagePreview(_ page: Int, record: SessionRecord) -> some View {
+        let states = SessionDetail.wordStates(page: page, record: record, database: Self.database)
+        return VStack(spacing: 8) {
+            if let url = QuranPageStore().svgURL(for: page) {
+                MushafPageView(svgURL: url, isOpenerPage: page <= 2, textAlign: .center, wordStates: states,
+                               accessibilityLabel: String(localized: "Quran page \(page)", bundle: language.bundle, locale: language.locale))
+                    .aspectRatio(0.62, contentMode: .fit)
+                    .frame(maxWidth: 440)
+            }
+        }
+        .frame(maxWidth: .infinity).padding(16)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.background))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.raised))
+    }
+
+    // MARK: Placeholders
+
+    /// A dashed outline with its card's tag: where a later card puts its part (#38 playback, #41 delete, #66 per-mistake actions).
+    private func placeholder<Content: View>(_ tag: String, @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.textTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+            .overlay(alignment: .topLeading) {
+                Text(verbatim: tag).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.gold).padding(.horizontal, 5)
+                    .background(Theme.surface).offset(x: 10, y: -8)
+            }
+    }
+
+    private func playbackDock(hasRecording: Bool) -> some View {
+        placeholder("#38") {
+            VStack(alignment: .leading, spacing: 2) {
+                if hasRecording {
+                    Text("Playback controls").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    Text("Play, scrubber, speed, previous and next mistake").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                } else {
+                    Text("No recording, so playback is hidden").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        }
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 14).padding(.bottom, 4)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The score as a ring, its colour from the app's score scale; the number is inside, so colour is never the only cue.
+struct ScoreRing: View {
+    var percent: Int
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.raised, lineWidth: 7).padding(3.5)
+            Circle().trim(from: 0, to: CGFloat(min(max(percent, 0), 100)) / 100)
+                .stroke(ScoreCircle.color(percent: percent), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .rotationEffect(.degrees(-90)).padding(3.5)
+            Text(Double(percent) / 100, format: .percent).font(.system(size: 20, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(ScoreCircle.color(percent: percent)).minimumScaleFactor(0.7)
+        }
+        .frame(width: 96, height: 96)
+        .environment(\.layoutDirection, .leftToRight)  // a ring fills clockwise in every language, like a clock
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Score \(percent) percent"))
+    }
+}

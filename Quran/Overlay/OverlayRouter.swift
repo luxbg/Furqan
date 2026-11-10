@@ -13,6 +13,7 @@ enum Overlay: Equatable {
         switch launchValue {
         case "history": self = .history
         case "session": self = .session(Self.placeholderSessionID)
+        case let v? where v.hasPrefix("session:"): self = .session(Int64(v.dropFirst(8)) ?? Self.placeholderSessionID)
         default: return nil
         }
     }
@@ -30,18 +31,27 @@ struct OverlayRouter: Equatable {
         !isOpen || isRecording || isPreparing
     }
 
-    mutating func open(_ overlay: Overlay) { current = overlay }
+    /// Where a Session was opened from, so Back returns there: History (a row) or the page (After Done's link).
+    private(set) var sessionOpenedFromHistory = false
 
-    mutating func close() { current = nil }
+    mutating func open(_ overlay: Overlay) {
+        if case .session = overlay {
+            if case .session? = current {} else { sessionOpenedFromHistory = current == .history }
+        }
+        current = overlay
+    }
+
+    mutating func close() { current = nil; sessionOpenedFromHistory = false }
 
     /// Cmd+Y: History closes if it is what is shown; from the page or a Session it opens.
     mutating func toggleHistory() {
         if current == .history { close() } else { open(.history) }
     }
 
-    /// A session goes back to History; History goes back to the page.
+    /// A session goes back to where it was opened from (History, or the page); History goes back to the page.
     mutating func back() {
-        if case .session = current { current = .history } else { current = nil }
+        if case .session = current, sessionOpenedFromHistory { current = .history } else { current = nil }
+        sessionOpenedFromHistory = false
     }
 
     enum KeyRoute: Equatable {

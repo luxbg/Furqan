@@ -32,13 +32,29 @@ final class OverlayRouterTests: XCTestCase {
         XCTAssertNil(r.current)
     }
 
-    func testBackFromSessionGoesToHistory() {
+    func testBackFromSessionOpenedInHistoryGoesToHistory() {
         var r = OverlayRouter()
+        r.open(.history)
         r.open(.session(7))
         r.back()
         XCTAssertEqual(r.current, .history)
         r.back()
         XCTAssertNil(r.current)
+    }
+
+    /// After Done's link opens the session over the page: Back returns to the page, not to History.
+    func testBackFromSessionOpenedFromPageGoesToPage() {
+        var r = OverlayRouter()
+        r.open(.session(7))
+        XCTAssertFalse(r.sessionOpenedFromHistory)
+        r.back()
+        XCTAssertNil(r.current)
+        r.open(.history)
+        r.open(.session(7))
+        XCTAssertTrue(r.sessionOpenedFromHistory)
+        r.close()
+        r.open(.session(8))
+        XCTAssertFalse(r.sessionOpenedFromHistory)
     }
 
     func testBackWhenClosedStaysClosed() {
@@ -51,6 +67,7 @@ final class OverlayRouterTests: XCTestCase {
 
     func testEscapeStepsBackAndIsConsumed() {
         var r = OverlayRouter()
+        r.open(.history)
         r.open(.session(Overlay.placeholderSessionID))
         XCTAssertEqual(r.route(keyCode: esc, inOurWindow: true), .consumed)
         XCTAssertEqual(r.current, .history)
@@ -85,6 +102,7 @@ final class OverlayRouterTests: XCTestCase {
     func testLaunchValues() {
         XCTAssertEqual(Overlay(launchValue: "history"), .history)
         XCTAssertEqual(Overlay(launchValue: "session"), .session(Overlay.placeholderSessionID))
+        XCTAssertEqual(Overlay(launchValue: "session:3"), .session(3))
         XCTAssertNil(Overlay(launchValue: nil))
         XCTAssertNil(Overlay(launchValue: "nope"))
     }
