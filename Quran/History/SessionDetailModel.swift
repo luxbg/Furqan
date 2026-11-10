@@ -71,8 +71,8 @@ nonisolated struct SessionDetail: Equatable {
     var isEmpty: Bool { groups.isEmpty }
 }
 
-/// How a glyph is coloured: the text colour, red (a mistake), or green (a mistake the reader marked correct).
-nonisolated enum GlyphTone: Int, Equatable, Hashable { case normal = 0, fixed = 1, red = 2 }
+/// How a glyph is coloured: the text colour, green (a mistake the reader marked correct), red (a mistake), or gold (the word being played).
+nonisolated enum GlyphTone: Int, Equatable, Hashable { case normal = 0, fixed = 1, red = 2, playing = 3 }
 
 /// A glyph of the page, named by the page it is drawn on and its SVG id (ids repeat from page to page).
 nonisolated struct GlyphRef: Equatable, Hashable {
