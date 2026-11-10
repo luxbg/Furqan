@@ -83,34 +83,15 @@ final class SessionDetailTests: XCTestCase {
         XCTAssertFalse(SessionDetail(record: record([], audio: nil), database: db).hasRecording)
     }
 
-    func testNoMistakesIsEmptyAndShowsTheFirstPage() {
+    func testNoMistakesIsEmpty() {
         let d = SessionDetail(record: record([]), database: db)
         XCTAssertTrue(d.isEmpty)
         XCTAssertEqual(d.open, 0)
-        XCTAssertEqual(d.pages, [415])
-    }
-
-    func testPagesAreThoseWithMistakes() {
-        let a = flat(2, 1, 1), b = flat(2, 40, 1)
-        var r = record([mistake(a, heard: nil, .skipped), mistake(b, heard: nil, .skipped)])
-        r.firstFlat = a; r.lastFlat = b + 3
-        XCTAssertEqual(SessionDetail(record: r, database: db).pages, [db.slot(atFlatIndex: a).page, db.slot(atFlatIndex: b).page])
     }
 
     func testPercentRoundsLikeTheHistoryRow() {
         XCTAssertEqual(SessionDetail(record: record([], accuracy: 0.995), database: db).percent, 100)
         XCTAssertEqual(SessionDetail(record: record([], accuracy: 0.994), database: db).percent, 99)
-    }
-
-    // MARK: Page states
-
-    func testWordStatesRedOnlyForOpenMistakesOnThatPage() {
-        let a = flat(32, 3, 2), b = flat(32, 3, 5)
-        let r = record([mistake(a, heard: nil, .skipped), mistake(b, heard: nil, .skipped)], marked: [b])
-        let s = SessionDetail.wordStates(page: 415, record: r, database: db)
-        XCTAssertEqual(Set(s.keys), Set(db.slot(atFlatIndex: a).svgElementIds))
-        XCTAssertTrue(s.values.allSatisfy { $0 == WordRenderState.red.rawValue })
-        XCTAssertTrue(SessionDetail.wordStates(page: 416, record: r, database: db).isEmpty)
     }
 
     // MARK: Glyph picking

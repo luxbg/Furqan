@@ -4,6 +4,16 @@ import AppKit
 /// QURAN_SESSION_SCROLL=bench: scrolls the session detail top to bottom and back, 20 pt per 16 ms tick, and logs the tick gaps
 /// (main-thread hitches) to /tmp/session-scroll-bench.txt.
 @MainActor enum SessionScrollBench {
+    /// QURAN_SESSION_SCROLL=bottom: open scrolled to the end (review screenshots). Scrolls twice: the lazy stack grows as it builds.
+    static func bottom() {
+        for _ in 0..<10 {
+            guard let scroll = findScroll(NSApp.keyWindow?.contentView ?? NSApp.windows.first?.contentView) else { return }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max((scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height, 0)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        }
+    }
+
     static func run() {
         guard let scroll = findScroll(NSApp.keyWindow?.contentView ?? NSApp.windows.first?.contentView) else { return }
         let doc = scroll.documentView?.frame.height ?? 0

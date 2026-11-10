@@ -8,7 +8,7 @@ nonisolated struct SessionDetailText {
 
     /// Every key the screen looks up, for the translation test.
     static let keys: [String.LocalizationValue] = [
-        "Back to page", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "On the page", "You said", "Nothing", "Another word",
+        "Back to page", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "You said", "Nothing", "Another word",
         "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
         "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
         "Delete session", "Playback controls", "Play, scrubber, speed, previous and next mistake", "No recording, so playback is hidden",
@@ -80,9 +80,8 @@ struct SessionDetailScreen: View {
         let row = HistoryRow(SessionListItem(record: record, mistakeCount: detail.open), locate: Self.locate)
         let t = history
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
             ScrollView {
-                // Lazy: verse cards and page previews are built only as they scroll into view.
+                // Lazy: verse cards are built only as they scroll into view.
                 LazyVStack(alignment: .leading, spacing: 18) {
                     header(record, row: row, detail: detail, t: t)
                     tiles(detail)
@@ -93,19 +92,18 @@ struct SessionDetailScreen: View {
                         sectionLabel("Mistakes by verse")
                         ForEach(detail.groups) { group in groupCard(group, detail: detail) }
                     }
-                    sectionLabel("On the page").id("pages")
-                    ForEach(detail.pages, id: \.self) { page in pagePreview(page, record: record) }
                 }
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
             }
             #if DEBUG
-            // QURAN_SESSION_SCROLL=page: open scrolled to the page preview (review screenshots).
-            .onAppear { if ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"] == "page" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo("pages", anchor: .top) } }
-                if ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"] == "bench" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { SessionScrollBench.run() } } }
-            #endif
+            .onAppear {
+                let mode = ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"]
+                if mode == "bench" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { SessionScrollBench.run() } }
+                if mode == "bottom" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { SessionScrollBench.bottom() } }
             }
+            #endif
             playbackDock(hasRecording: detail.hasRecording)
         }
     }
@@ -284,23 +282,6 @@ struct SessionDetailScreen: View {
         }
         .foregroundStyle(Theme.textSecondary).padding(.horizontal, 12).frame(height: 34)
         .overlay(Capsule().strokeBorder(Theme.line))
-    }
-
-    // MARK: Page
-
-    private func pagePreview(_ page: Int, record: SessionRecord) -> some View {
-        let states = SessionDetail.wordStates(page: page, record: record, database: Self.database)
-        return VStack(spacing: 8) {
-            if let url = QuranPageStore().svgURL(for: page) {
-                MushafPageView(svgURL: url, isOpenerPage: page <= 2, textAlign: .center, wordStates: states,
-                               accessibilityLabel: String(localized: "Quran page \(page)", bundle: language.bundle, locale: language.locale))
-                    .aspectRatio(0.62, contentMode: .fit)
-                    .frame(maxWidth: 440)
-            }
-        }
-        .frame(maxWidth: .infinity).padding(16)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.background))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.raised))
     }
 
     // MARK: Placeholders
