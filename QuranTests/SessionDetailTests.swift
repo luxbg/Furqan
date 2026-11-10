@@ -1,0 +1,191 @@
+import XCTest
+@testable import Quran
+
+/// Session detail (#37): the pure logic (grouping, reasons, states) and the glyph picking, on the real Quran data and the real page SVGs.
+final class SessionDetailTests: XCTestCase {
+    static let db = QuranDatabase()
+    var db: QuranDatabase { Self.db }
+
+    /// Flat index of word `n` (1-based) of surah:ayah.
+    private func flat(_ surah: Int, _ ayah: Int, _ n: Int) -> Int {
+        db.flatStart(ofAyahIndex: db.ayahs.firstIndex { $0.surah == surah && $0.ayahNumber == ayah }!) + n - 1
+    }
+
+    private func strip(_ x: String) -> String {
+        String(String.UnicodeScalarView(x.unicodeScalars.filter { !(0x064B...0x065F).contains($0.value) && $0.value != 0x0670 && !(0x06D6...0x06ED).contains($0.value) }))
+    }
+
+    private func record(_ mistakes: [MistakeRecord], marked: Set<Int> = [], accuracy: Double = 0.876, audio: String? = "a.m4a") -> SessionRecord {
+        SessionRecord(id: 1, date: Date(), firstFlat: flat(32, 1, 1), lastFlat: flat(32, 11, 1), firstPage: 415, lastPage: 415, accuracy: accuracy,
+                      durationSeconds: 600, audioPath: audio,
+                      words: mistakes.map { WordResult(flat: $0.flat, outcome: .mistake, markedCorrect: marked.contains($0.flat)) }, mistakes: mistakes)
+    }
+
+    private func mistake(_ f: Int, heard: String?, _ type: MistakeType = .wrong) -> MistakeRecord {
+        MistakeRecord(flat: f, expected: db.flatWords[f].rawWord, heard: heard, type: type)
+    }
+
+    // MARK: Grouping and reasons
+
+    func testGroupsByVerseInReadingOrder() {
+        // given out of order, two in verse 3, one in verse 7
+        let d = SessionDetail(record: record([mistake(flat(32, 7, 1), heard: nil, .skipped), mistake(flat(32, 3, 5), heard: nil, .skipped), mistake(flat(32, 3, 2), heard: nil, .skipped)]), database: db)
+        XCTAssertEqual(d.groups.map(\.ayah), [3, 7])
+        XCTAssertEqual(d.groups[0].mistakes.map(\.flat), [flat(32, 3, 2), flat(32, 3, 5)])
+        XCTAssertEqual(d.groups.map(\.surah), [32, 32])
+        XCTAssertEqual(d.open, 3)
+        XCTAssertFalse(d.isEmpty)
+    }
+
+    func testReasons() {
+        let f = flat(32, 3, 2), w = db.flatWords[f]
+        let skipped = SessionDetail(record: record([mistake(f, heard: nil, .skipped)]), database: db).groups[0].mistakes[0]
+        XCTAssertEqual(skipped.reason, .skipped)
+        XCTAssertFalse(skipped.heardSomething)
+        // same letters, other vowels
+        let vowel = SessionDetail(record: record([mistake(f, heard: strip(w.rawWord))]), database: db).groups[0].mistakes[0]
+        XCTAssertEqual(vowel.reason, .vowelMarks)
+        XCTAssertNil(vowel.heardFlat)
+        XCTAssertTrue(vowel.heardSomething)
+        // the next word of the verse heard instead: a wrong word that can be drawn from the page
+        let next = SessionDetail(record: record([mistake(f, heard: db.flatWords[f + 1].rawWord)]), database: db).groups[0].mistakes[0]
+        XCTAssertEqual(next.reason, .wrongWord)
+        XCTAssertEqual(next.heardFlat, f + 1)
+        // a word from far away is heard, but is not drawn (never typed)
+        let far = SessionDetail(record: record([mistake(f, heard: db.flatWords[f + 400].rawWord)]), database: db).groups[0].mistakes[0]
+        XCTAssertEqual(far.reason, .wrongWord)
+        XCTAssertNil(far.heardFlat)
+        XCTAssertTrue(far.heardSomething)
+    }
+
+    func testRevealedAndEmptyHeardCountAsSkipped() {
+        let f = flat(32, 3, 2)
+        XCTAssertEqual(SessionDetail(record: record([mistake(f, heard: nil, .revealed)]), database: db).groups[0].mistakes[0].reason, .skipped)
+        XCTAssertEqual(SessionDetail(record: record([mistake(f, heard: "  ")]), database: db).groups[0].mistakes[0].reason, .skipped)
+    }
+
+    func testDuplicateRowsOfOneWordCountOnce() {
+        let f = flat(32, 3, 2)
+        let d = SessionDetail(record: record([mistake(f, heard: nil, .skipped), mistake(f, heard: "x")]), database: db)
+        XCTAssertEqual(d.groups.flatMap(\.mistakes).count, 1)
+        XCTAssertEqual(d.open, 1)
+    }
+
+    func testCountsMarkedCorrectScoreAndWords() {
+        let a = flat(32, 3, 2), b = flat(32, 3, 5)
+        let d = SessionDetail(record: record([mistake(a, heard: nil, .skipped), mistake(b, heard: nil, .skipped)], marked: [b], accuracy: 0.876), database: db)
+        XCTAssertEqual(d.open, 1)
+        XCTAssertEqual(d.markedCorrect, 1)
+        XCTAssertEqual(d.percent, 88)
+        XCTAssertEqual(d.words, flat(32, 11, 1) - flat(32, 1, 1) + 1)
+        XCTAssertTrue(d.hasRecording)
+        XCTAssertTrue(d.groups[0].mistakes[1].markedCorrect)
+        XCTAssertFalse(SessionDetail(record: record([], audio: nil), database: db).hasRecording)
+    }
+
+    func testNoMistakesIsEmptyAndShowsTheFirstPage() {
+        let d = SessionDetail(record: record([]), database: db)
+        XCTAssertTrue(d.isEmpty)
+        XCTAssertEqual(d.open, 0)
+        XCTAssertEqual(d.pages, [415])
+    }
+
+    func testPagesAreThoseWithMistakes() {
+        let a = flat(2, 1, 1), b = flat(2, 40, 1)
+        var r = record([mistake(a, heard: nil, .skipped), mistake(b, heard: nil, .skipped)])
+        r.firstFlat = a; r.lastFlat = b + 3
+        XCTAssertEqual(SessionDetail(record: r, database: db).pages, [db.slot(atFlatIndex: a).page, db.slot(atFlatIndex: b).page])
+    }
+
+    func testPercentRoundsLikeTheHistoryRow() {
+        XCTAssertEqual(SessionDetail(record: record([], accuracy: 0.995), database: db).percent, 100)
+        XCTAssertEqual(SessionDetail(record: record([], accuracy: 0.994), database: db).percent, 99)
+    }
+
+    // MARK: Page states
+
+    func testWordStatesRedOnlyForOpenMistakesOnThatPage() {
+        let a = flat(32, 3, 2), b = flat(32, 3, 5)
+        let r = record([mistake(a, heard: nil, .skipped), mistake(b, heard: nil, .skipped)], marked: [b])
+        let s = SessionDetail.wordStates(page: 415, record: r, database: db)
+        XCTAssertEqual(Set(s.keys), Set(db.slot(atFlatIndex: a).svgElementIds))
+        XCTAssertTrue(s.values.allSatisfy { $0 == WordRenderState.red.rawValue })
+        XCTAssertTrue(SessionDetail.wordStates(page: 416, record: r, database: db).isEmpty)
+    }
+
+    // MARK: Glyph picking
+
+    func testVerseGlyphsCoverEveryWordOnceAndColourTheFlaggedOnes() {
+        let red = flat(32, 3, 2), fixed = flat(32, 3, 5)
+        let refs = GlyphPicker.verse(surah: 32, ayah: 3, tones: [red: .red, fixed: .fixed], database: db)
+        XCTAssertEqual(Set(refs.map { "\($0.page):\($0.id)" }).count, refs.count, "a glyph appears once")
+        for k in 1...db.ayahs.first(where: { $0.surah == 32 && $0.ayahNumber == 3 })!.groundTruthWords.count {
+            for id in db.slot(atFlatIndex: flat(32, 3, k)).svgElementIds { XCTAssertTrue(refs.contains { $0.id == id }, "word \(k) is drawn") }
+        }
+        for id in db.slot(atFlatIndex: red).svgElementIds { XCTAssertEqual(refs.first { $0.id == id }?.tone, .red) }
+        for id in db.slot(atFlatIndex: fixed).svgElementIds { XCTAssertEqual(refs.first { $0.id == id }?.tone, .fixed) }
+        XCTAssertEqual(refs.filter { $0.tone == .normal }.count, refs.count - db.slot(atFlatIndex: red).svgElementIds.count - db.slot(atFlatIndex: fixed).svgElementIds.count)
+    }
+
+    func testFusedGlyphKeepsTheStrongerTone() {
+        // find two neighbouring words sharing a glyph (a fusion)
+        var found = false
+        for (i, a) in db.ayahs.enumerated() where !found {
+            let slots = db.wordMaps[i].slots
+            for k in 1..<slots.count where slots[k].svgElementIds == slots[k - 1].svgElementIds && !slots[k].svgElementIds.isEmpty {
+                let start = db.flatStart(ofAyahIndex: i)
+                let refs = GlyphPicker.verse(surah: a.surah, ayah: a.ayahNumber, tones: [start + k: .red], database: db)
+                XCTAssertEqual(refs.first { $0.id == slots[k].svgElementIds[0] }?.tone, .red)
+                found = true; break
+            }
+        }
+        XCTAssertTrue(found)
+    }
+
+    func testWordGlyphs() {
+        let f = flat(32, 3, 2)
+        let refs = GlyphPicker.word(flat: f, tone: .red, database: db)
+        XCTAssertEqual(refs.map(\.id), db.slot(atFlatIndex: f).svgElementIds)
+        XCTAssertTrue(refs.allSatisfy { $0.page == 415 && $0.tone == .red })
+        XCTAssertTrue(GlyphPicker.word(flat: -1, tone: .red, database: db).isEmpty)
+    }
+
+    // MARK: Page markup
+
+    func testLineGroupIsBalancedAndHoldsTheWord() throws {
+        let id = try XCTUnwrap(db.slot(atFlatIndex: flat(32, 3, 2)).svgElementIds.first)
+        let line = try XCTUnwrap(PageMarkup.line(containing: id, page: 415))
+        XCTAssertTrue(line.id.hasPrefix("md-line-"))
+        XCTAssertTrue(line.markup.hasPrefix("<g id=\"\(line.id)\"") && line.markup.hasSuffix("</g>"))
+        XCTAssertTrue(line.markup.contains("id=\"\(id)\""))
+        XCTAssertEqual(line.markup.components(separatedBy: "<g ").count, line.markup.components(separatedBy: "</g>").count, "groups open and close evenly")
+        XCTAssertNil(PageMarkup.line(containing: "md-word-999", page: 415))
+    }
+
+    func testEndMarkOfAVerseIsFound() throws {
+        let mark = try XCTUnwrap(PageMarkup.endMarkID(surah: 32, ayah: 3, page: 415))
+        XCTAssertTrue(mark.hasPrefix("md-aya-mark-"))
+        XCTAssertNotNil(PageMarkup.line(containing: mark, page: 415))
+        XCTAssertNil(PageMarkup.endMarkID(surah: 99, ayah: 3, page: 415))
+    }
+
+    /// The page the glyphs are drawn on is the only place Arabic comes from: the script part of the document holds ids, never text.
+    func testDocumentScriptHoldsNoTypedArabic() {
+        let refs = GlyphPicker.verse(surah: 32, ayah: 3, tones: [:], database: db)
+        let html = GlyphDocument.html(refs, px: 38, rightToLeft: true, wraps: true)
+        let script = html[html.range(of: "<script>")!.lowerBound...]
+        XCTAssertFalse(script.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) })
+        XCTAssertTrue(html.contains("md-word-"))
+    }
+
+    // MARK: Text
+
+    func testEveryStringHasAnArabicTranslation() {
+        let en = SessionDetailText(language: .english), ar = SessionDetailText(language: .arabic)
+        for key in SessionDetailText.keys {
+            XCTAssertNotEqual(en.s(key), ar.s(key), "\(key) has no Arabic")
+        }
+        XCTAssertEqual(ar.reason(.skipped), ar.s("Skipped"))
+        XCTAssertNotEqual(en.reason(.wrongWord), ar.reason(.wrongWord))
+    }
+}

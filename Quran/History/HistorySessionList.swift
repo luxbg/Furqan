@@ -110,7 +110,7 @@ nonisolated struct HistoryText {
     var pageLocale: Locale { language == .arabic ? Locale(identifier: "ar@numbers=arab") : language.locale }
 
     private func s(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: language.bundle, locale: locale) }
-    private func num(_ n: Int, _ l: Locale? = nil) -> String { n.formatted(.number.grouping(.never).locale(l ?? locale)) }
+    func num(_ n: Int, _ l: Locale? = nil) -> String { n.formatted(.number.grouping(.never).locale(l ?? locale)) }
 
     // Days
     func dayTitle(_ day: Date, now: Date) -> (title: String, detail: String?) {

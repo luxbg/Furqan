@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Hosts the overlays: History is the shell (#31); Session is still a placeholder until #37.
+/// Hosts the overlays: History is the shell (#31); Session is the detail screen (#37).
 struct OverlayHost: View {
     let overlay: Overlay
     let router: Binding<OverlayRouter>
@@ -29,7 +29,16 @@ struct OverlayHost: View {
         #endif
     }
 
+    private static func openStore() -> SessionStore? {
+        #if DEBUG
+        HistoryFixtures.store() ?? (try? SessionStore())
+        #else
+        try? SessionStore()
+        #endif
+    }
+
     private func refreshHasSessions() {
+        if case .session = overlay, store == nil { store = Self.openStore() }
         guard overlay == .history else { return }
         #if DEBUG
         store = HistoryFixtures.store() ?? (try? SessionStore())
@@ -44,7 +53,8 @@ struct OverlayHost: View {
             switch overlay {
             case .history: HistoryShell(router: router, titleFocused: $titleFocused, hasSessions: hasSessions, onStartReciting: onStartReciting,
                                   store: store, pending: pendingSession ?? Self.debugPending, onOpenSession: { router.wrappedValue.open(.session($0)) })
-            case .session: SessionPlaceholder(router: router, titleFocused: $titleFocused)
+            case .session(let id): SessionDetailScreen(router: router, titleFocused: $titleFocused, store: store, id: id,
+                                                       fromHistory: router.wrappedValue.sessionOpenedFromHistory)
             }
         }
         .padding(.top, 40).padding(.leading, 48).padding(.trailing, Self.trailingPadding(sideInset: sideInset)).padding(.bottom, 24)
@@ -80,24 +90,6 @@ struct OverlayHeader: View {
                 .accessibilityFocused(titleFocused)
             Spacer()
             RoundIconButton(systemImage: "xmark", label: "Close", style: .plain) { router.wrappedValue.close() }
-        }
-    }
-}
-
-private struct SessionPlaceholder: View {
-    let router: Binding<OverlayRouter>
-    let titleFocused: AccessibilityFocusState<Bool>.Binding
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Button { router.wrappedValue.back() } label: {
-                Label("History", systemImage: "chevron.backward").font(.footnote).foregroundStyle(Theme.textSecondary)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Back to history"))
-            OverlayHeader(title: "Session", router: router, titleFocused: titleFocused)
-            Spacer()
         }
     }
 }
