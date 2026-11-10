@@ -159,24 +159,8 @@ def corner(c):
     return '<g id="pf-c">%s%s%s%s</g>' % (body, ground, deco, rule)
 
 
-def frame(c=APP, thin=1.0):
-    """Frame at the origin, W x H: tiles along the four sides and a cell in each corner.
-
-    thin < 1 draws a thinner band: depth D*thin with proportionally more tiles. The inner rule stays where it is (the text area and
-    the data-size do not change); the outer edge moves in by the difference, so the frame sits inset in its W x H box."""
-    if thin != 1.0:
-        global W, H, D, P, NH, NV
-        saved = W, H, D, P, NH, NV
-        inset = D * (1 - thin)
-        try:
-            W, H, D = W - 2 * inset, H - 2 * inset, D * thin
-            NH, NV = round(NH / thin), round(NV / thin)
-            P = (W - 2 * D) / NH
-            inner = frame(c)
-        finally:
-            W, H, D, P, NH, NV = saved
-        return inner.replace('<g id="pf-frame" data-size="%s %s">' % (f(W - 2 * inset), f(H - 2 * inset)),
-                             '<g id="pf-frame" data-size="%s %s"><g transform="translate(%s %s)">' % (f(W), f(H), f(inset), f(inset)), 1)[:-4] + '</g></g>'
+def frame(c=APP):
+    """Ornate band frame at the origin, W x H: tiles along the four sides and a cell in each corner (not the app's default now, see art)."""
     items = []
     for i in range(NH):
         x = D + i * P
@@ -195,7 +179,7 @@ def frame(c=APP, thin=1.0):
 
 
 def hairline_frame(c=APP):
-    """Thinnest trial: the inner rule, one gold hairline 2.2 units outside it, and a small rosette on each corner."""
+    """The app's frame: the inner rule, one gold hairline 2.2 units outside it, and a small rosette on each corner."""
     r = RULE * D / D0
     gap = 2.2
     o = D - r - gap                      # the gold line's offset from the box edge
@@ -205,7 +189,8 @@ def hairline_frame(c=APP):
              + '<path d="M%s %sH%sV%sH%sZ" %s/>' % (f(D), f(D), f(W - D), f(H - D), f(D), stroke(c, .3)))
     gold = '<rect x="%s" y="%s" width="%s" height="%s" rx="1.2" %s/>' % (f(o), f(o), f(W - 2 * o), f(H - 2 * o), stroke(c, .4, 'petal2'))
     dots = ''.join(rosette(x, y, 6.0, 8, c) for x, y in ((o, o), (W - o, o), (o, H - o), (W - o, H - o)))
-    return '<g id="pf-frame" data-size="%s %s">%s%s%s%s</g>' % (f(W), f(H), rule, lines, gold, dots)
+    # data-inset: the visible edge sits that far inside the W x H box (which fixes the text area), so the page's headers and marker follow it
+    return '<g id="pf-frame" data-size="%s %s" data-inset="%s">%s%s%s%s</g>' % (f(W), f(H), f(o), rule, lines, gold, dots)
 
 
 def hizb_art(c=APP):
@@ -260,17 +245,10 @@ def juz_art(c=APP):
 def art(c=APP, frame_art=None):
     """Shared art for the app: the frame and the two hizb markers as one hidden <svg>."""
     # zero-size and explicitly visible: the app hides its art container, and clip paths inherit that
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" visibility="visible">%s%s%s</svg>' % (frame_art or frame(c), hizb_art(c), juz_art(c))
-
-# DEBUG trials (QURAN_FRAME=a|b|c): band 25% / 45% thinner, then a gold hairline with minimal ornament
-VARIANTS = {'a': lambda: frame(thin=.75), 'b': lambda: frame(thin=.55), 'c': hairline_frame}
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" visibility="visible">%s%s%s</svg>' % (frame_art or hairline_frame(c), hizb_art(c), juz_art(c))
 
 
 if __name__ == '__main__':
     out = Path(sys.argv[1] if len(sys.argv) > 1 else HERE.parent.parent / 'Quran/Resources/PageFrameArt.svg')
     out.write_text(art(), encoding='utf-8')
     print(out, len(art()) // 1024, 'KB')
-    for k, make in VARIANTS.items():
-        v = out.with_name('%s-%s%s' % (out.stem, k, out.suffix))
-        v.write_text(art(frame_art=make()), encoding='utf-8')
-        print(v, len(v.read_text()) // 1024, 'KB')

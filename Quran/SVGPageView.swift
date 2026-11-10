@@ -88,13 +88,8 @@ struct MushafPageView: NSViewRepresentable {
 
     /// Frame and hizb-marker art shared by every page (scripts/page_frame/build.py writes it), read once.
     private static let frameArt: String = {
-        var name = "PageFrameArt"
-        #if DEBUG
-        // QURAN_FRAME=a|b|c: thinner-border trials (25% thinner, 45% thinner, gold hairline), see scripts/page_frame/build.py
-        if let v = ProcessInfo.processInfo.environment["QURAN_FRAME"]?.lowercased(), ["a", "b", "c"].contains(v) { name += "-" + v }
-        #endif
-        let url = Bundle.main.url(forResource: name, withExtension: "svg")
-            ?? Bundle.main.url(forResource: name, withExtension: "svg", subdirectory: "Resources")
+        let url = Bundle.main.url(forResource: "PageFrameArt", withExtension: "svg")
+            ?? Bundle.main.url(forResource: "PageFrameArt", withExtension: "svg", subdirectory: "Resources")
         return url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
     }()
 
@@ -204,7 +199,7 @@ struct MushafPageView: NSViewRepresentable {
             var textRight = textLeft + __page.textWidth * scale;
             // With the frame, the headers hug its outer edges and the marker sits in the margin outside it.
             var edgeL = textLeft, edgeR = textRight;
-            if (__frame) { edgeL = offX + (__frame.x - cb.x) * scale; edgeR = edgeL + __frame.w * scale; }
+            if (__frame) { edgeL = offX + (__frame.x + __frame.inset - cb.x) * scale; edgeR = edgeL + (__frame.w - 2 * __frame.inset) * scale; }
             var hrow = document.querySelector('.header-row'), frow = document.querySelector('.footer-row');
             hrow.style.paddingLeft = (baseX + edgeL) + 'px';
             hrow.style.paddingRight = (fullW - baseX - edgeR) + 'px';
@@ -248,7 +243,8 @@ struct MushafPageView: NSViewRepresentable {
                 var fh = sz[1] + shift;
                 document.getElementById('pf-frame-use').setAttribute('transform',
                     'translate(\(frameX) \(FrameLayout.y)) scale(1 ' + (fh / sz[1]) + ')');
-                __frame = { x: \(frameX), y: \(FrameLayout.y), w: sz[0], h: fh };
+                // the art may sit inset in its box (data-inset): the headers and marker follow the visible edge
+                __frame = { x: \(frameX), y: \(FrameLayout.y), w: sz[0], h: fh, inset: parseFloat(art.getAttribute('data-inset') || 0) };
             }
             if (\(isOpenerPage)) {
                 // Open the gap between the surah-name frame and the first
