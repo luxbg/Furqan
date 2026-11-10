@@ -512,9 +512,14 @@ nonisolated struct RecitationTracker {
             }
         }
 
-        // 6. Glued restart: a fragment and the whole word with no space.
+        // 6. Glued restart: a fragment and the whole word with no space. Once the cursor word is red, any stray leftover
+        // of the failed attempt may also come glued on: the tail must still be exactly the cursor word (#118). The
+        // leftover must not itself be one of the next words, which would be a skip.
         if w.count > 1 {
-            for k in 1..<w.count where refs(s.cursor).contains(where: { ArabicMatch.isFragment(Array(w[..<k]), of: $0) && $0.count == w.count - k }) {
+            let retry = s.mistakeWords.contains(s.cursor)
+            let ahead = (1...3).map { s.cursor + $0 }.filter { $0 < ref.count }
+            for k in 1..<w.count where (retry && !ahead.contains(where: { sameLetters(Array(w[..<k]), $0) }))
+                || refs(s.cursor).contains(where: { ArabicMatch.isFragment(Array(w[..<k]), of: $0) && $0.count == w.count - k }) {
                 let rest = Array(w[k...])
                 guard sameLetters(rest, s.cursor) else { continue }
                 switch judge(rest, s.cursor, stop: stop, isLast: isLast) {
