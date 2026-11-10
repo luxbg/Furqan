@@ -1,0 +1,62 @@
+import XCTest
+@testable import Quran
+
+/// "I said it right" (#66): the override on the mistake row, the recomputed score, and every number that reads it. Temp in-memory store only.
+final class SessionMarkCorrectTests: XCTestCase {
+    private func save(_ store: SessionStore) throws -> Int64 {
+        // 10 words: 8 right, 2 red (flat 12 and 15)
+        let words = (10...19).map { WordResult(flat: $0, outcome: $0 == 12 || $0 == 15 ? .mistake : .correct) }
+        let mistakes = [12, 15].map { MistakeRecord(flat: $0, expected: "x", heard: "y", type: .wrong) }
+        return try store.save(SessionRecord(date: Date(), firstFlat: 10, lastFlat: 19, firstPage: 1, lastPage: 1, accuracy: 0.8, durationSeconds: 9,
+                                            audioPath: nil, words: words, mistakes: mistakes))
+    }
+
+    func testMarkRecomputesAccuracyAndUndoRestoresIt() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try save(store)
+        XCTAssertEqual(try store.setMarked(sessionID: id, flat: 12, true), 0.9, accuracy: 1e-9)
+        var s = try XCTUnwrap(store.session(id: id))
+        XCTAssertEqual(s.accuracy, 0.9, accuracy: 1e-9)
+        XCTAssertEqual(s.mistakes.map(\.flat), [12, 15])                       // the original rows are never deleted
+        XCTAssertTrue(s.words.first { $0.flat == 12 }!.markedCorrect)
+        XCTAssertEqual(try store.setMarked(sessionID: id, flat: 15, true), 1.0, accuracy: 1e-9)
+        XCTAssertEqual(try store.setMarked(sessionID: id, flat: 12, false), 0.9, accuracy: 1e-9)
+        XCTAssertEqual(try store.setMarked(sessionID: id, flat: 15, false), 0.8, accuracy: 1e-9)
+        s = try XCTUnwrap(store.session(id: id))
+        XCTAssertEqual(s.accuracy, 0.8, accuracy: 1e-9)
+        XCTAssertFalse(s.words.contains { $0.markedCorrect })
+    }
+
+    func testOnlyRedWordsOfThatSessionCanBeMarked() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try save(store)
+        XCTAssertThrowsError(try store.setMarked(sessionID: id, flat: 11, true))      // a right word
+        XCTAssertThrowsError(try store.setMarked(sessionID: id, flat: 99, true))
+        XCTAssertThrowsError(try store.setMarked(sessionID: id + 1, flat: 12, true))
+        XCTAssertEqual(try XCTUnwrap(store.session(id: id)).accuracy, 0.8, accuracy: 1e-9)
+    }
+
+    func testHistoryListCountsMistakesAndMarked() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try save(store)
+        var item = try XCTUnwrap(store.sessionList(limit: 10).first)
+        XCTAssertEqual(item.mistakeCount, 2); XCTAssertEqual(item.markedCount, 0)
+        try store.setMarked(sessionID: id, flat: 12, true)
+        item = try XCTUnwrap(store.sessionList(limit: 10).first)
+        XCTAssertEqual(item.mistakeCount, 1); XCTAssertEqual(item.markedCount, 1)
+        XCTAssertEqual(item.record.accuracy, 0.9, accuracy: 1e-9)
+    }
+
+    func testDetailAndHistoryTextFollowTheOverride() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try save(store)
+        try store.setMarked(sessionID: id, flat: 12, true)
+        let d = SessionDetail(record: try XCTUnwrap(store.session(id: id)), database: QuranDatabase())
+        XCTAssertEqual(d.open, 1); XCTAssertEqual(d.markedCorrect, 1); XCTAssertEqual(d.percent, 90)
+        let en = HistoryText(language: .english, digits: .western), ar = HistoryText(language: .arabic, digits: .western)
+        XCTAssertEqual(en.marked(1), "1 marked correct")
+        XCTAssertNil(en.marked(0))
+        XCTAssertNotEqual(ar.marked(1), en.marked(1))
+        for k: String.LocalizationValue in ["Undo", "I said it right"] { XCTAssertNotEqual(SessionDetailText(language: .english).s(k), SessionDetailText(language: .arabic).s(k)) }
+    }
+}

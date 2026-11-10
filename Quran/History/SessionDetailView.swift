@@ -12,14 +12,14 @@ nonisolated struct SessionDetailText {
         "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
         "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
         "Delete session", "Delete this session?", "Delete", "Cancel", "OK", "The score and mistakes will be removed. This can’t be undone.", "The score, mistakes and recording will be removed. This can’t be undone.", "This session could not be deleted.", "Playback controls", "Play", "Pause", "Playback speed", "Previous mistake", "Next mistake", "Position in the recording",
-        "Hear it", "I said it right", "This session could not be opened.", "Wrong word", "Skipped", "Vowel marks",
+        "Hear it", "I said it right", "Undo", "This session could not be opened.", "Wrong word", "Skipped", "Vowel marks",
     ]
 
     func reason(_ r: MistakeInfo.Reason) -> String { s(String.LocalizationValue(r.key)) }
 }
 
 /// Session detail (#37, variant C): one column. Score, counts, the mistakes grouped by verse (the verse as the page draws it, red words
-/// marked), then the page. "I said it right" (#66) is a dashed placeholder.
+/// marked), then the page.
 struct SessionDetailScreen: View {
     let router: Binding<OverlayRouter>
     let titleFocused: AccessibilityFocusState<Bool>.Binding
@@ -33,11 +33,14 @@ struct SessionDetailScreen: View {
     @State private var loaded = false
     @State private var confirmDelete = false
     @State private var deleteFailed = false
+    /// The word just marked correct: the toast with Undo shows until it is undone, replaced, or a few seconds pass.
+    @State private var toast: Int?
     /// nil = no recording, or the file is gone: playback and "Hear it" are then hidden.
     @State private var player: SessionPlayer?
 
     private static let database = RecitationResources.load().0
     private static let amber = Color(hex: "e0b04a")
+    private static let undoBlue = Color(hex: "6ea8ff")
 
     private var language: AppLanguage { envLocale.language.languageCode?.identifier == "ar" ? .arabic : .english }
     private var history: HistoryText { HistoryText(language: language, digits: AppSettings.shared.digitStyle) }
@@ -85,6 +88,10 @@ struct SessionDetailScreen: View {
                 #endif
             }
             #if DEBUG
+            if let n = ProcessInfo.processInfo.environment["QURAN_SESSION_MARK"].flatMap(Int.init), let record {  // review screenshots: marks the n-th mistake
+                let flats = record.mistakes.map(\.flat).sorted()
+                if flats.indices.contains(n) { mark(flats[n], true) }
+            }
             if ProcessInfo.processInfo.environment["QURAN_SESSION_DELETE"] == "confirm", record != nil { confirmDelete = true }  // review screenshots
             #endif
             #if DEBUG
@@ -96,6 +103,29 @@ struct SessionDetailScreen: View {
             #endif
             if let record { let detail = SessionDetail(record: record, database: Self.database); Task.detached(priority: .userInitiated) { Self.warm(detail) } }
         }
+    }
+
+    /// "I said it right" / Undo (#66): stores the override, recomputes the score, reloads the record so every number on the screen follows.
+    private func mark(_ flat: Int, _ marked: Bool) {
+        guard let store, (try? store.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
+        record = try? store.session(id: id)
+        toast = marked ? flat : nil
+        if marked { AccessibilityNotification.Announcement(SessionDetailText(language: language).s("Marked correct")).post() }
+    }
+
+    private var undoToast: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good).accessibilityHidden(true)
+            Text("Marked correct").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+            Spacer(minLength: 8)
+            Button { if let f = toast { mark(f, false) } } label: { Text("Undo").font(.system(size: 14, weight: .semibold)).foregroundStyle(Self.undoBlue).padding(.horizontal, 8).frame(minHeight: 36) }
+                .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14).frame(minHeight: 48)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.raised))
+        .frame(maxWidth: 640).frame(maxWidth: .infinity).padding(.top, 10)
+        .accessibilityElement(children: .contain)
+        .task(id: toast) { try? await Task.sleep(for: .seconds(6)); toast = nil }
     }
 
     /// Removes the row and its recording, then goes back (History reads the store again when it appears, so the list is up to date).
@@ -146,6 +176,7 @@ struct SessionDetailScreen: View {
                 if mode == "bottom" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { SessionScrollBench.bottom() } }
             }
             #endif
+            if toast != nil { undoToast }
             if let player {
                 PlaybackDock(player: player, history: t, database: Self.database)
                     .frame(maxWidth: 640).frame(maxWidth: .infinity).padding(.top, 14).padding(.bottom, 4)
@@ -330,32 +361,18 @@ struct SessionDetailScreen: View {
                 }
                 .buttonStyle(.plain)
             }
-            if !m.markedCorrect {
-                placeholder("#66") { placeholderButton("I said it right", systemImage: nil).disabled(true) }.accessibilityHidden(true)
+            if m.markedCorrect {
+                Button { mark(m.flat, false) } label: { Text("Undo").font(.system(size: 13, weight: .semibold)).foregroundStyle(Self.undoBlue).padding(.horizontal, 8).frame(height: 34) }
+                    .buttonStyle(.plain)
+            } else {
+                Button { mark(m.flat, true) } label: {
+                    Text("I said it right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good).padding(.horizontal, 12).frame(height: 34)
+                        .overlay(Capsule().strokeBorder(Theme.line))
+                }
+                .buttonStyle(.plain)
             }
             Spacer(minLength: 0)
         }
-    }
-
-    private func placeholderButton(_ key: LocalizedStringKey, systemImage: String?) -> some View {
-        HStack(spacing: 6) {
-            if let systemImage { Image(systemName: systemImage).font(.system(size: 10)) }
-            Text(key).font(.system(size: 13))
-        }
-        .foregroundStyle(Theme.textSecondary).padding(.horizontal, 12).frame(height: 34)
-        .overlay(Capsule().strokeBorder(Theme.line))
-    }
-
-    // MARK: Placeholders
-
-    /// A dashed outline with its card's tag: where a later card puts its part (#38 playback, #41 delete, #66 per-mistake actions).
-    private func placeholder<Content: View>(_ tag: String, @ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.textTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
-            .overlay(alignment: .topLeading) {
-                Text(verbatim: tag).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.gold).padding(.horizontal, 5)
-                    .background(Theme.surface).offset(x: 10, y: -8)
-            }
     }
 }
 

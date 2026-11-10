@@ -53,6 +53,7 @@ nonisolated struct HistoryRow: Identifiable, Equatable {
 
     var record: SessionRecord
     var mistakeCount: Int
+    var markedCount = 0
     var isSaving = false
     var first: VersePosition
     var last: VersePosition
@@ -63,7 +64,7 @@ nonisolated struct HistoryRow: Identifiable, Equatable {
     var isOneSurah: Bool { first.surah == last.surah }
 
     init(_ item: SessionListItem, locate: (Int) -> VersePosition) {
-        record = item.record; mistakeCount = item.mistakeCount
+        record = item.record; mistakeCount = item.mistakeCount; markedCount = item.markedCount
         first = locate(item.record.firstFlat); last = locate(item.record.lastFlat)
     }
 
@@ -160,6 +161,7 @@ nonisolated struct HistoryText {
         return s("Pages \(num(a, pageLocale))–\(num(b, pageLocale))")
     }
 
+    func marked(_ n: Int) -> String? { n == 0 ? nil : s("\(n) marked correct") }
     func mistakes(_ n: Int) -> String { n == 0 ? s("No mistakes") : s("\(n) mistakes") }
 
     var saving: String { s("Saving…") }
@@ -174,7 +176,7 @@ nonisolated struct HistoryText {
         let title = [name(r), translation(r), verses(r)].compactMap { $0 }.joined(separator: ", ")
         if r.isSaving { return title + ". " + s("Saving, not available yet") }
         let day = dayTitle(r.record.date, now: now).title
-        return [title, pages(r), s("Score \(r.percent) percent"), mistakes(r.mistakeCount), time(r.record.date) + ", " + day,
+        return [title, pages(r), s("Score \(r.percent) percent"), [mistakes(r.mistakeCount), marked(r.markedCount)].compactMap { $0 }.joined(separator: ", "), time(r.record.date) + ", " + day,
                 r.hasRecording ? nil : noRecording].compactMap { $0 }.joined(separator: ". ")
     }
 }
@@ -390,6 +392,7 @@ struct HistorySessionList: View {
         } else {
             parts.append(Text(text.pages(r)))
             parts.append(Text(text.mistakes(r.mistakeCount)).foregroundStyle(r.mistakeCount == 0 ? Theme.good : Theme.bad))
+            if let m = text.marked(r.markedCount) { parts.append(Text(m)) }
             if !r.hasRecording { parts.append(Text(text.noRecording)) }
         }
         return parts.dropFirst().reduce(parts[0]) { $0 + Text("  ·  ") + $1 }
