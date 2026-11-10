@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0B6E0AEA9106B98E93895247 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 044592F2C4724E64AEDCEFD7 /* WebKit.framework */; };
 		5B01A9E66EB045439D27B7C5 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3FF94B0BF01D49A69DBE31AC /* XCTest.framework */; };
 		A1B2C3D4E5F60718293A4B5C /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* libsqlite3.tbd */; };
 /* End PBXBuildFile section */
@@ -23,7 +22,6 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		044592F2C4724E64AEDCEFD7 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		3FF94B0BF01D49A69DBE31AC /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR; };
 		76C16DD7491C4999A36D8125 /* QuranTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = QuranTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D4E5F60718293A4B5D /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
@@ -61,7 +59,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0B6E0AEA9106B98E93895247 /* WebKit.framework in Frameworks */,
 				A1B2C3D4E5F60718293A4B5C /* libsqlite3.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -72,7 +69,6 @@
 		18DE5053302EF73700250CED /* Recovered References */ = {
 			isa = PBXGroup;
 			children = (
-				044592F2C4724E64AEDCEFD7 /* WebKit.framework */,
 				A1B2C3D4E5F60718293A4B5D /* libsqlite3.tbd */,
 				3FF94B0BF01D49A69DBE31AC /* XCTest.framework */,
 			);

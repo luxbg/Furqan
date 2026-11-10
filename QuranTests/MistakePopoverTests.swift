@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import Testing
-import WebKit
 import XCTest
 @testable import Quran
 
@@ -188,151 +187,11 @@ struct MistakePopoverTests {
 /// Loads a real mushaf page with one red word and checks the word's hit box is where it is drawn, at several sizes.
 @MainActor
 final class MistakeTapHitTests: XCTestCase {
-    func testRedWordHitBoxMatchesDrawnWord() async throws {
-        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
-        let redID = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
-        for size in [CGSize(width: 700, height: 1000), CGSize(width: 420, height: 640)] {
-            let web = try await PageWeb.load(page: 3, states: [redID: WordRenderState.red.rawValue], size: size)
-            let image = try await web.takeSnapshot(configuration: WKSnapshotConfiguration())
-            let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
-            let scale = Double(rep.pixelsWide) / Double(web.bounds.width)
-            var minX = Int.max, maxX = 0, minY = Int.max, maxY = 0, n = 0
-            for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
-                for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
-                    guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                          c.redComponent > 0.7, c.greenComponent < 0.5, c.blueComponent < 0.5, c.alphaComponent > 0.5 else { continue }
-                    n += 1; minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
-                }
-            }
-            XCTAssertGreaterThan(n, 5, "no red word drawn at \(size)")
-            let cx = Double(minX + maxX) / 2 / scale, cy = Double(minY + maxY) / 2 / scale
-            let hit = try await web.evaluateJavaScript("__hitMistake(\(cx), \(cy))") as? [String: Any]
-            XCTAssertEqual(hit?["id"] as? String, redID, "no hit on the red word's centre at \(size)")
-            let x = try XCTUnwrap(hit?["x"] as? Double), y = try XCTUnwrap(hit?["y"] as? Double)
-            let w = try XCTUnwrap(hit?["w"] as? Double), h = try XCTUnwrap(hit?["h"] as? Double)
-            XCTAssertLessThanOrEqual(x, Double(minX) / scale + 2)
-            XCTAssertLessThanOrEqual(y, Double(minY) / scale + 2)
-            XCTAssertGreaterThanOrEqual(x + w, Double(maxX) / scale - 2)
-            XCTAssertGreaterThanOrEqual(y + h, Double(maxY) / scale - 2)
-            XCTAssertLessThan(w, Double(maxX - minX) / scale * 1.6 + 10)
-            let miss = try await web.evaluateJavaScript("__hitMistake(5, 5)")
-            XCTAssertTrue(miss is NSNull || miss == nil)
-        }
-    }
-
     /// Red and underlined words answer (a mistake with the eye on or off); gold, masked and plain words do not.
-    func testOnlyRedWordsAreHit() async throws {
-        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
-        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
-        let web = try await PageWeb.load(page: 3, states: [id: WordRenderState.red.rawValue])
-        func hitsAnywhere() async throws -> Bool {
-            try await web.evaluateJavaScript("(function() { for (var y = 0; y < innerHeight; y += 4) for (var x = 0; x < innerWidth; x += 4) if (__hitMistake(x, y)) return true; return false; })()") as? Bool ?? false
-        }
-        let red = try await hitsAnywhere()
-        XCTAssertTrue(red)
-        _ = try await web.evaluateJavaScript("setWordStates({'\(id)': \(WordRenderState.underlined.rawValue)})")
-        let underlined = try await hitsAnywhere()
-        XCTAssertTrue(underlined, "an underlined mistake (eye off) is tappable")
-        for state in [WordRenderState.current, .masked, .ahead] {
-            _ = try await web.evaluateJavaScript("setWordStates({'\(id)': \(state.rawValue)})")
-            let hit = try await hitsAnywhere()
-            XCTAssertFalse(hit, "\(state) must not be tappable")
-        }
-    }
-
-    private func container(page: Int, states: [String: Int], speech: ((String) -> (title: String, word: String)?)?, onTap: @escaping (String, CGRect, NSView) -> Bool = { _, _, _ in true }) async throws -> (PageContainer, NSHostingView<AnyView>) {
-        let url = try XCTUnwrap(QuranPageStore().svgURL(for: page))
-        let size = CGSize(width: 520, height: 760)
-        let host = NSHostingView(rootView: AnyView(MushafPageView(svgURL: url, wordStates: states, onMistakeTap: onTap, mistakeSpeech: speech).frame(width: size.width, height: size.height)))
-        host.frame = NSRect(origin: .zero, size: size)
-        host.layoutSubtreeIfNeeded()
-        func find(_ v: NSView) -> PageContainer? { (v as? PageContainer) ?? v.subviews.lazy.compactMap(find).first }
-        let c = try XCTUnwrap(find(host))
-        for _ in 0..<500 {
-            let ready = try? await c.web.evaluateJavaScript("document.readyState === 'complete' && typeof setWordStates === 'function' && document.getElementById('crop-content').style.visibility === 'visible'") as? Bool
-            if ready == true { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        // The elements arrive after a JS round trip.
-        for _ in 0..<100 where c.access.words.isEmpty && speech != nil { try await Task.sleep(for: .milliseconds(20)) }
-        return (c, host)
-    }
-
     /// Each mistake word gets a real control over its drawn rect: VoiceOver button, keyboard stop with a focus ring,
     /// Space/Return and press open the popover. The layer never takes a click, and focus survives a refresh.
-    func testMistakeWordsAreControlsOverTheWords() async throws {
-        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
-        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
-        var taps: [String] = []
-        let (c, host) = try await container(page: 3, states: [id: WordRenderState.underlined.rawValue],
-                                            speech: { $0 == id ? ("Wrong word", "الْحَمْدُ") : nil },
-                                            onTap: { id, _, _ in taps.append(id); return true })
-        defer { _ = host }
-        XCTAssertEqual(c.access.words.count, 1)
-        let key = try XCTUnwrap(c.access.words.first)
-        XCTAssertTrue(key.accessibilityRole() == NSAccessibility.Role.button)
-        XCTAssertEqual(key.accessibilityLabel(), "Wrong word")
-        XCTAssertEqual(key.accessibilityValue() as? String, "الْحَمْدُ")
-        // The frame is the rect the page reports for the word.
-        let rects = try await c.web.evaluateJavaScript("__redRects()") as? [[String: Any]]
-        let r = try XCTUnwrap(rects?.first)
-        XCTAssertEqual(r["id"] as? String, id)
-        for (k, v) in [("x", key.frame.minX), ("y", key.frame.minY), ("w", key.frame.width), ("h", key.frame.height)] {
-            XCTAssertEqual(v, (r[k] as? Double) ?? -1, accuracy: 0.5, k)
-        }
-        XCTAssertGreaterThan(key.frame.width, 4)
-        // Keyboard: a stop with a focus ring; Space and Return press, other keys do not.
-        XCTAssertTrue(key.acceptsFirstResponder && key.canBecomeKeyView)
-        XCTAssertFalse(key.focusRingMaskBounds.isEmpty)
-        XCTAssertNotEqual(key.focusRingType, .none)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        XCTAssertTrue(window.makeFirstResponder(key))
-        func press(_ ch: String, _ code: UInt16) {
-            key.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: code)!)
-        }
-        press(" ", 49); press("\r", 36); press("a", 0)
-        XCTAssertEqual(taps, [id, id])
-        XCTAssertTrue(key.accessibilityPerformPress())
-        XCTAssertEqual(taps.count, 3)
-        // Click-through, and a refresh keeps the same view (so VoiceOver and keyboard focus stay).
-        XCTAssertNil(c.access.hitTest(NSPoint(x: key.frame.midX, y: key.frame.midY)))
-        XCTAssertFalse(c.access.isAccessibilityElement())
-        c.coordinator?.refreshAccessibility()
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertTrue(c.access.words.first === key, "view reused")
-        XCTAssertTrue(window.firstResponder === key, "focus kept")
-    }
-
     /// A new page, through the real update path, clears the old page's controls and ignores a lookup in flight.
-    func testPageChangeClearsControls() async throws {
-        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
-        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
-        let (c, host) = try await container(page: 3, states: [id: WordRenderState.red.rawValue], speech: { _ in ("t", "w") })
-        XCTAssertEqual(c.access.words.count, 1)
-        c.coordinator?.refreshAccessibility()  // a lookup in flight...
-        let next = try XCTUnwrap(QuranPageStore().svgURL(for: 4))
-        let size = host.frame.size
-        host.rootView = AnyView(MushafPageView(svgURL: next, wordStates: [:], mistakeSpeech: { _ in ("t", "w") }).frame(width: size.width, height: size.height))
-        host.layoutSubtreeIfNeeded()  // ...the page changes through updateNSView
-        XCTAssertTrue(c.access.words.isEmpty, "cleared at once")
-        try await Task.sleep(for: .milliseconds(500))
-        XCTAssertTrue(c.access.words.isEmpty, "stale result ignored")
-    }
-
     /// Existing controls announce the current speech (language change), not the one they were made with.
-    func testSpeechFollowsTheCurrentClosure() async throws {
-        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
-        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
-        let (c, host) = try await container(page: 3, states: [id: WordRenderState.red.rawValue], speech: { _ in ("Wrong word", "A") })
-        defer { _ = host }
-        let key = try XCTUnwrap(c.access.words.first)
-        XCTAssertEqual(key.accessibilityLabel(), "Wrong word")
-        c.coordinator?.setMistakeSpeech { _ in ("كلمة خاطئة", "B") }
-        XCTAssertEqual(key.accessibilityLabel(), "كلمة خاطئة")
-        XCTAssertEqual(key.accessibilityValue() as? String, "B")
-    }
-
     // MARK: Keys on their own layer
 
     private func layer(_ words: [(String, CGRect)], taps: @escaping (String, CGRect) -> Void = { _, _ in }) -> (MistakeAccessLayer, NSWindow, NSView) {
@@ -547,12 +406,4 @@ final class MistakeTapHitTests: XCTestCase {
     }
 
     /// Not tappable (no session, overlay open, page off screen): no elements at all, same as the mouse.
-    func testNoElementsWhenNotTappable() async throws {
-        let flats = try XCTUnwrap(Q.database.flatIndicesByPage[3])
-        let id = try XCTUnwrap(Q.database.slot(atFlatIndex: flats[5]).svgElementIds.first)
-        let (c, host) = try await container(page: 3, states: [id: WordRenderState.red.rawValue], speech: nil)
-        defer { _ = host }
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertTrue(c.access.words.isEmpty)
-    }
 }

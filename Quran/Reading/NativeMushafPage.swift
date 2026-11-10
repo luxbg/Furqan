@@ -63,7 +63,7 @@ nonisolated enum PageRenderer {
     /// The colour a word state gives its glyphs (WordRenderState raw values); nil = the page's own.
     static func stateColor(_ state: Int) -> Color? {
         switch state {
-        case 2: return Color(hex: String(MushafPageView.mistakeRedHex.dropFirst()))
+        case 2: return Color(hex: String(MushafPage.mistakeRedHex.dropFirst()))
         case 4: return Color(hex: "6FB3F2")
         case 5: return Color(hex: "FFC94A")
         case 6: return Color(hex: ahead)
@@ -190,12 +190,12 @@ struct PageCanvas: View {
     }
 }
 
-/// The mushaf page, drawn natively. Takes what `MushafPageView` takes for drawing, and animates word changes like it; hit testing and
-/// VoiceOver are the overlay layer's (`NativePageAccessLayer`).
+/// The mushaf page, drawn natively. Draws the page, animates word changes, and answers taps and VoiceOver through the
+/// overlay layer (`NativePageAccessLayer`).
 struct NativeMushafPage: View {
     let svgURL: URL
     var isOpenerPage = false
-    var textAlign: MushafPageView.TextAlign = .center
+    var textAlign: MushafPage.TextAlign = .center
     var wordStates: [String: Int]?
     var accessibilityLabel = ""
     /// How soon this page is needed: the spread on screen (`.userInitiated`), or one mounted ahead of time (`.utility`).
@@ -223,7 +223,7 @@ struct NativeMushafPage: View {
         }
         .task(id: "\(page)-\(priority.rawValue)") {
             let p = page
-            if let s = await PageScenes.request(page: p, priority: priority).value { loaded = (p, s) }
+            if let s = await PageScenes.request(page: p, priority: priority).value, !Task.isCancelled { loaded = (p, s) }
         }
         .onChange(of: wordStates) { old, new in
             guard let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page) else { return }
@@ -267,12 +267,5 @@ final class GeometryMemo: @unchecked Sendable {
         let g = PageGeometry(scene: scene, art: PageScenes.art, page: page, opener: opener, align: align, size: size, scale: scale)
         key = k; value = g
         return g
-    }
-}
-
-/// Draws the reading page natively instead of in the web view: QURAN_NATIVE_PAGE=1, or the `nativeReadingPage` default. Off unless set.
-enum NativePageFlag {
-    static var enabled: Bool {
-        ProcessInfo.processInfo.environment["QURAN_NATIVE_PAGE"] == "1" || UserDefaults.standard.bool(forKey: "nativeReadingPage")
     }
 }

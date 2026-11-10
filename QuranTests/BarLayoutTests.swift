@@ -258,8 +258,7 @@ final class BarRenderTests: XCTestCase {
             var heights: [CGFloat] = []
             for before in [true, false] {
                 let cell = Self.cell(window: size, before: before)
-                let web = try await PageWeb.load(page: 415, size: cell, align: size.width < PageFit.singlePageMaxWidth ? .center : .leading)
-                let rep = try await PageWeb.snapshot(web)
+                let rep = try PageStates.picture(page: 415, size: cell, align: size.width < PageFit.singlePageMaxWidth ? .center : .leading)
                 heights.append(try Self.frameHeight(of: rep, scale: CGFloat(rep.pixelsHigh) / cell.height))
             }
             lines.append("\(Int(size.width))x\(Int(size.height)): before \(String(format: "%.1f", heights[0])), after \(String(format: "%.1f", heights[1]))")
