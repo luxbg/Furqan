@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Parsed pages, kept for the session: a few at a time (a spread, and its neighbours), parsed once.
+/// Parsed pages, kept for the session: a few at a time (a spread, and its neighbours), parsed once. A page being parsed is shared: asking
+/// again (a view mounting after a prefetch) waits for that parse instead of repeating it, and a more urgent ask raises its priority.
 nonisolated enum PageScenes {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [(page: Int, scene: SVGScene)] = []
-    static let limit = 4
+    nonisolated(unsafe) private static var inflight: [Int: Task<SVGScene?, Never>] = [:]
+    static let limit = 8
 
     /// The page's scene if it is already parsed.
     static func cached(page: Int) -> SVGScene? {
@@ -12,13 +14,37 @@ nonisolated enum PageScenes {
         return cache.first { $0.page == page }?.scene
     }
 
-    /// Parses the page if needed (call off the main thread to warm it).
+    /// The page's parse, started if needed at `priority` (never on the calling thread).
+    static func request(page: Int, priority: TaskPriority = .userInitiated) -> Task<SVGScene?, Never> {
+        lock.lock(); defer { lock.unlock() }
+        if let hit = cache.first(where: { $0.page == page }) { return Task { hit.scene } }
+        if let running = inflight[page] { return running }
+        let task = Task.detached(priority: priority) { () -> SVGScene? in
+            let s = parse(page: page)
+            lock.lock(); defer { lock.unlock() }
+            if let s { cache = Array((cache.filter { $0.page != page } + [(page, s)]).suffix(limit)) }
+            inflight[page] = nil
+            return s
+        }
+        inflight[page] = task
+        return task
+    }
+
+    /// Starts parsing these pages in the background (a jump, or the pages a turn will reach).
+    static func prefetch(_ pages: [Int], priority: TaskPriority = .userInitiated) { for p in pages { _ = request(page: p, priority: priority) } }
+
+    /// Parses the page now, on the calling thread (tests, and warming off the main thread).
     static func scene(page: Int) -> SVGScene? {
         if let hit = cached(page: page) { return hit }
-        guard let url = QuranPageStore().svgURL(for: page), let data = try? Data(contentsOf: url), let s = SVGScene(data: data) else { return nil }
+        guard let s = parse(page: page) else { return nil }
         lock.lock(); defer { lock.unlock() }
         cache = Array((cache.filter { $0.page != page } + [(page, s)]).suffix(limit))
         return s
+    }
+
+    private static func parse(page: Int) -> SVGScene? {
+        guard let url = QuranPageStore().svgURL(for: page), let data = try? Data(contentsOf: url) else { return nil }
+        return SVGScene(data: data)
     }
 
     /// Frame and hizb-marker art shared by every page, read once.
@@ -119,6 +145,8 @@ struct NativeMushafPage: View {
     var textAlign: MushafPageView.TextAlign = .center
     var wordStates: [String: Int]?
     var accessibilityLabel = ""
+    /// How soon this page is needed: the spread on screen (`.userInitiated`), or one mounted ahead of time (`.utility`).
+    var priority: TaskPriority = .userInitiated
 
     @State private var loaded: (page: Int, scene: SVGScene)?
     @State private var memo = GeometryMemo()
@@ -129,26 +157,35 @@ struct NativeMushafPage: View {
 
     var body: some View {
         let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page)
-        Canvas { ctx, size in
+        // Drawn off the main thread: a page is ~1000 paths, and drawing one on the main thread costs tens of ms (page turns stalled on it).
+        Canvas(rendersAsynchronously: true) { ctx, size in
             guard let scene else { return }
+            #if DEBUG
+            let drawnPage = page
+            DispatchQueue.main.async { PageBench.mark(drawnPage) }
+            #endif
             let geo = memo.geometry(scene: scene, page: page, opener: isOpenerPage, align: align, size: size, scale: displayScale)
             PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: wordStates)
         }
-        .task(id: page) {
+        .task(id: "\(page)-\(priority.rawValue)") {
             let p = page
-            let s = await Task.detached(priority: .userInitiated) { PageScenes.scene(page: p) }.value
-            if let s { loaded = (p, s) }
+            if let s = await PageScenes.request(page: p, priority: priority).value { loaded = (p, s) }
         }
+        #if DEBUG
+        .onDisappear { PageBench.clear(page) }
+        #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityLabel))
     }
 }
 
 /// The last geometry computed: it depends on the page and the size only, not on word states.
-final class GeometryMemo {
+final class GeometryMemo: @unchecked Sendable {
     private var key = ""
     private var value: PageGeometry?
+    private let lock = NSLock()
     func geometry(scene: SVGScene, page: Int, opener: Bool, align: PageGeometry.Align, size: CGSize, scale: CGFloat) -> PageGeometry {
+        lock.lock(); defer { lock.unlock() }
         let k = "\(page)|\(opener)|\(align)|\(size.width)x\(size.height)|\(scale)"
         if k == key, let value { return value }
         let g = PageGeometry(scene: scene, art: PageScenes.art, page: page, opener: opener, align: align, size: size, scale: scale)

@@ -151,6 +151,9 @@ struct ContentView: View {
         .onAppear {
             containerWidth = size.width
             singlePage = size.width < Self.singlePageMaxWidth
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["QURAN_PAGE_BENCH"] == "1" { runPageBench() }
+            #endif
         }
         .onChange(of: size) { MistakePopover.close() }
         .onChange(of: size.width) { _, newWidth in
@@ -463,7 +466,8 @@ struct ContentView: View {
                 isOpenerPage: page <= 2,
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
                 wordStates: recitationBar.wordStates(page: page),
-                accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)
+                accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
+                priority: page == rightPage || page == rightPage + 1 ? .userInitiated : .utility
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let url = store.svgURL(for: page) {
@@ -590,6 +594,7 @@ struct ContentView: View {
         rightPage =
             direction == .forward
             ? nextRightPage(rightPage) : previousRightPage(rightPage)
+        prefetchScenes()
         registerVisit(rightPage)
         preload(ahead: rightPage, direction: direction, count: preloadLookahead)
         withAnimation(DragPhysics.commitSpring) {
@@ -607,9 +612,19 @@ struct ContentView: View {
             commit(toward: .forward, width: containerWidth)
         } else if target != rightPage {
             rightPage = target
+            prefetchScenes()
             registerVisit(target)
             preload(ahead: target, direction: .forward, count: preloadLookahead)
         }
+    }
+
+    /// With the native page: starts parsing the spread now on screen, ahead of anything mounted to be ready later, and the spreads
+    /// either side at a lower priority.
+    private func prefetchScenes() {
+        guard NativePageFlag.enabled else { return }
+        PageScenes.prefetch(singlePage ? [rightPage] : [rightPage, rightPage + 1])
+        let near = [adjacentRightPage(before: rightPage), adjacentRightPage(after: rightPage)].compactMap { $0 }
+        PageScenes.prefetch(near.flatMap { singlePage ? [$0] : [$0, $0 + 1] }, priority: .utility)
     }
 
     private func snapBack() {
@@ -734,3 +749,50 @@ private struct WindowReader: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {}
 }
+
+#if DEBUG
+extension ContentView {
+    /// QURAN_PAGE_BENCH=1 (see `PageBench`): relaxed turns, far jumps, then a held arrow key.
+    func runPageBench() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            func visible() -> [Int] { singlePage ? [rightPage] : [rightPage, rightPage + 1] }
+            func measure(_ kind: String, _ action: () -> Void) async -> PageBench.Result {
+                let t0 = CACurrentMediaTime()
+                action()
+                var done = t0
+                while true {
+                    let times = visible().map { PageBench.drawn[$0] }
+                    if !times.contains(where: { $0 == nil }) { done = times.compactMap { $0 }.max() ?? t0; break }
+                    if CACurrentMediaTime() - t0 > 8 { done = t0 + 8; break }
+                    try? await Task.sleep(for: .milliseconds(2))
+                }
+                return PageBench.Result(kind: kind, ms: max(0, done - t0) * 1000)
+            }
+            func jump(_ page: Int) {
+                let target = singlePage ? page : oddPageAtOrBelow(page)
+                guard target != rightPage else { return }
+                rightPage = target; prefetchScenes(); registerVisit(target); preload(ahead: target, direction: .forward, count: preloadLookahead)
+            }
+            var out = "window \(Int(containerWidth)) wide, \(singlePage ? "single page" : "spread"), native=\(NativePageFlag.enabled)\n"
+            for (title, settle, forward) in [("relaxed (800 ms between actions)", 800, 20), ("held arrow (120 ms between turns)", 120, 25)] {
+                var results: [PageBench.Result] = []
+                jump(1); try? await Task.sleep(for: .seconds(2))
+                if settle < 500, ProcessInfo.processInfo.environment["QURAN_PAGE_BENCH_SAMPLE"] == "1" {  // profile the held-arrow phase
+                    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+                    p.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "5", "-file", "/tmp/page-bench-sample.txt"]; try? p.run()
+                }
+                let gaps = await PageBench.withTicks {
+                    for _ in 0..<forward { results.append(await measure("turn forward", { commit(toward: .forward, width: containerWidth) })); try? await Task.sleep(for: .milliseconds(settle)) }
+                    for _ in 0..<forward { results.append(await measure("turn back", { commit(toward: .backward, width: containerWidth) })); try? await Task.sleep(for: .milliseconds(settle)) }
+                    if settle > 500 {
+                        for p in [301, 17, 604, 3, 415, 100, 521, 2, 250, 440] { results.append(await measure("far jump", { jump(p) })); try? await Task.sleep(for: .milliseconds(settle)) }
+                    }
+                }
+                out += PageBench.summary(results, gaps: gaps, title: title)
+            }
+            try? out.write(toFile: "/tmp/page-bench.txt", atomically: true, encoding: .utf8)
+        }
+    }
+}
+#endif
