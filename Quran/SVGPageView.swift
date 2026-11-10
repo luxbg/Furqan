@@ -88,8 +88,13 @@ struct MushafPageView: NSViewRepresentable {
 
     /// Frame and hizb-marker art shared by every page (scripts/page_frame/build.py writes it), read once.
     private static let frameArt: String = {
-        let url = Bundle.main.url(forResource: "PageFrameArt", withExtension: "svg")
-            ?? Bundle.main.url(forResource: "PageFrameArt", withExtension: "svg", subdirectory: "Resources")
+        var name = "PageFrameArt"
+        #if DEBUG
+        // QURAN_FRAME=a|b|c: thinner-border trials (25% thinner, 45% thinner, gold hairline), see scripts/page_frame/build.py
+        if let v = ProcessInfo.processInfo.environment["QURAN_FRAME"]?.lowercased(), ["a", "b", "c"].contains(v) { name += "-" + v }
+        #endif
+        let url = Bundle.main.url(forResource: name, withExtension: "svg")
+            ?? Bundle.main.url(forResource: name, withExtension: "svg", subdirectory: "Resources")
         return url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
     }()
 
