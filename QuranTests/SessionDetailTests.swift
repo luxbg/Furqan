@@ -179,3 +179,72 @@ final class SessionDetailTests: XCTestCase {
         XCTAssertNotEqual(en.reason(.wrongWord), ar.reason(.wrongWord))
     }
 }
+
+/// Delete session (#41), on a temp store and temp recordings folder only.
+final class SessionDeletionTests: XCTestCase {
+    private var dir: URL!
+    override func setUpWithError() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("del-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: dir) }
+
+    private func save(_ store: SessionStore, audio: String?) throws -> Int64 {
+        try store.save(SessionRecord(date: Date(), firstFlat: 10, lastFlat: 20, firstPage: 1, lastPage: 1, accuracy: 0.9, durationSeconds: 5, audioPath: audio,
+                                     words: [WordResult(flat: 12, outcome: .mistake)],
+                                     mistakes: [MistakeRecord(flat: 12, expected: "x", heard: nil, type: .skipped)]))
+    }
+    private func touch(_ name: String) throws { try Data("a".utf8).write(to: dir.appendingPathComponent(name)) }
+    private func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) }
+
+    func testRemovesRowAndItsRecordingOnly() throws {
+        let store = try SessionStore(path: ":memory:")
+        try touch("a.m4a"); try touch("b.m4a"); try touch("stranger.txt")
+        let a = try save(store, audio: "a.m4a"), b = try save(store, audio: "b.m4a")
+        XCTAssertTrue(try SessionDeletion.delete(id: a, store: store, folder: dir))
+        XCTAssertNil(try store.session(id: a))
+        XCTAssertNotNil(try store.session(id: b))
+        XCTAssertFalse(exists("a.m4a"))
+        XCTAssertTrue(exists("b.m4a")); XCTAssertTrue(exists("stranger.txt"))
+        XCTAssertEqual(try store.sessions().map(\.id), [b])
+    }
+
+    func testMissingAudioFileStillDeletesTheRow() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try save(store, audio: "gone.m4a")
+        XCTAssertTrue(try SessionDeletion.delete(id: id, store: store, folder: dir))
+        XCTAssertNil(try store.session(id: id))
+    }
+
+    func testNoRecordingAndNoFolder() throws {
+        let store = try SessionStore(path: ":memory:")
+        let a = try save(store, audio: nil), b = try save(store, audio: "b.m4a")
+        try touch("b.m4a")
+        XCTAssertTrue(try SessionDeletion.delete(id: a, store: store, folder: dir))
+        XCTAssertTrue(try SessionDeletion.delete(id: b, store: store, folder: nil))   // no folder: row only
+        XCTAssertTrue(exists("b.m4a"))
+    }
+
+    func testSharedRecordingIsKeptAndBadNamesAreNeverFollowed() throws {
+        let store = try SessionStore(path: ":memory:")
+        try touch("shared.m4a")
+        let a = try save(store, audio: "shared.m4a"), b = try save(store, audio: "shared.m4a")
+        try SessionDeletion.delete(id: a, store: store, folder: dir)
+        XCTAssertTrue(exists("shared.m4a"))               // b still points at it
+        try SessionDeletion.delete(id: b, store: store, folder: dir)
+        XCTAssertFalse(exists("shared.m4a"))
+        let outside = dir.deletingLastPathComponent().appendingPathComponent("outside-\(UUID().uuidString).m4a")
+        try Data("x".utf8).write(to: outside); defer { try? FileManager.default.removeItem(at: outside) }
+        let c = try save(store, audio: "../" + outside.lastPathComponent)
+        try SessionDeletion.delete(id: c, store: store, folder: dir)
+        XCTAssertNil(try store.session(id: c))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))   // a path that leaves the folder is not deleted
+    }
+
+    func testUnknownSessionDeletesNothing() throws {
+        let store = try SessionStore(path: ":memory:")
+        let a = try save(store, audio: nil)
+        XCTAssertFalse(try SessionDeletion.delete(id: a + 99, store: store, folder: dir))
+        XCTAssertNotNil(try store.session(id: a))
+    }
+}
