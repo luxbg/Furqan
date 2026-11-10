@@ -40,6 +40,18 @@ final class MarkCorrectPageTests: XCTestCase {
         XCTAssertTrue(bar.markedCorrect.isEmpty)
     }
 
+    func testRedWordsAreTappableWhileRecordingAndAfterSaveOnly() {
+        let bar = RecitationBarState()
+        XCTAssertFalse(bar.mistakesReachable)          // before any session: a click toggles the bar
+        bar.startRecording()
+        XCTAssertTrue(bar.mistakesReachable)
+        bar.reviewSession = 4
+        bar.isRecording = false
+        XCTAssertTrue(bar.mistakesReachable)           // after Done: the click layer forwards to the red word
+        bar.startRecording(); bar.isRecording = false
+        XCTAssertFalse(bar.mistakesReachable)          // a new session clears it
+    }
+
     func testPopoverCardOffersTheActionsOnlyWhenGiven() {
         var snap = TrackerSnapshot(); let f = db.flatIndicesByPage[3]![3]; snap.statuses[f] = .mistakeCommitted
         let info = MistakeInfo(flat: f, snapshot: snap, database: db)

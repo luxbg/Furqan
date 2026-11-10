@@ -145,7 +145,7 @@ struct ContentView: View {
                 .simultaneousGesture(
                     TapGesture().onEnded {
                         // This layer takes every click, so a click on a red word is forwarded to its page.
-                        guard recitationBar.isRecording, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
+                        guard recitationBar.mistakesReachable, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
                         NativePageRegistry.hitTestMistake { if !$0 { toggleBar() } }
                     }
                 )
@@ -460,7 +460,7 @@ struct ContentView: View {
 
     /// Mistakes can be tapped (by mouse or VoiceOver) while a session records, and after it is saved (to mark them correct), with no overlay, on a page that is on screen.
     private func mistakesTappable(page: Int) -> Bool {
-        (recitationBar.isRecording || recitationBar.reviewSession != nil) && !overlayRouter.isOpen && (page == rightPage || (!singlePage && page == rightPage + 1))
+        recitationBar.mistakesReachable && !overlayRouter.isOpen && (page == rightPage || (!singlePage && page == rightPage + 1))
     }
 
     /// Over an overlay the bar shows only while a session runs, so it can be stopped; idle it would invite an accidental start.

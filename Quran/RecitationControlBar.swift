@@ -36,6 +36,8 @@ final class RecitationBarState {
     var afterDone: AfterDone?
     /// The saved session the page now shows (#66): its red words can be marked correct. nil while recording and before any session.
     var reviewSession: Int64?
+    /// Red words can be tapped: while a session records, and after it is saved (#66).
+    var mistakesReachable: Bool { isRecording || reviewSession != nil }
     /// Red words of that session marked correct: drawn green on the page.
     var markedCorrect: Set<Int> = [] { didSet { renderStates = [:] } }
     /// Counts recitations started, so a save that finishes after a new one began does not draw its result over it.
