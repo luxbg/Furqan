@@ -199,7 +199,7 @@ struct MushafPageView: NSViewRepresentable {
             var textRight = textLeft + __page.textWidth * scale;
             // With the frame, the headers hug its outer edges and the marker sits in the margin outside it.
             var edgeL = textLeft, edgeR = textRight;
-            if (__frame) { edgeL = offX + (__frame.x - cb.x) * scale; edgeR = edgeL + __frame.w * scale; }
+            if (__frame) { edgeL = offX + (__frame.x + __frame.inset - cb.x) * scale; edgeR = edgeL + (__frame.w - 2 * __frame.inset) * scale; }
             var hrow = document.querySelector('.header-row'), frow = document.querySelector('.footer-row');
             hrow.style.paddingLeft = (baseX + edgeL) + 'px';
             hrow.style.paddingRight = (fullW - baseX - edgeR) + 'px';
@@ -243,7 +243,8 @@ struct MushafPageView: NSViewRepresentable {
                 var fh = sz[1] + shift;
                 document.getElementById('pf-frame-use').setAttribute('transform',
                     'translate(\(frameX) \(FrameLayout.y)) scale(1 ' + (fh / sz[1]) + ')');
-                __frame = { x: \(frameX), y: \(FrameLayout.y), w: sz[0], h: fh };
+                // the art may sit inset in its box (data-inset): the headers and marker follow the visible edge
+                __frame = { x: \(frameX), y: \(FrameLayout.y), w: sz[0], h: fh, inset: parseFloat(art.getAttribute('data-inset') || 0) };
             }
             if (\(isOpenerPage)) {
                 // Open the gap between the surah-name frame and the first

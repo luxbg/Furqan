@@ -12,7 +12,7 @@ struct QuranApp: App {
                     KitGallery()
                 } else {
                     ContentView()
-                        .frame(minWidth: 420, idealWidth: 1512, minHeight: 760, idealHeight: 912)
+                        .reviewContentSize()
                 }
                 #else
                 ContentView()

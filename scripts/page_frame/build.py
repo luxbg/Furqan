@@ -143,17 +143,24 @@ def corner(c):
     """Corner cell: D x D with the outer corner at the origin; the arms' tiles start at its far edges."""
     r = RULE * D / D0
     # outline only along the two outer edges: the arms' tiles continue the other two
-    body = ('<path d="M1.3 %sV5.3Q1.3 1.3 5.3 1.3H%sV%sZ" fill="%s"/><path d="M%s 1.3H5.3Q1.3 1.3 1.3 5.3V%s" %s/>'
-            % (f(D), f(D), f(D), c['body'], f(D), f(D), stroke(c, .4, 'petal2')))
-    ground = '<path d="M3.1 5.1Q3.1 3.1 5.1 3.1H%sV%sH%sV%sH3.1Z" fill="%s"/>' % (f(D), f(D - r), f(D - r), f(D), c['ground'])
-    rule = '<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>' % (f(D - r), f(D - r), f(r), f(r), c['edge'])
+    # the arms' tiles are drawn at scale D/D0, so their outline and ground start at 1.3 and 3.1 times that; match it or the joins step
+    k = D / D0
+    z = D / 15.6   # corner ornament scale: 1 at the full band depth
+    o, g = 1.3 * k, 3.1 * k
+    q, q2 = 5.3 * z, 5.1 * z
+    body = ('<path d="M%s %sV%sQ%s %s %s %sH%sV%sZ" fill="%s"/><path d="M%s %sH%sQ%s %s %s %sV%s" %s/>'
+            % (f(o), f(D), f(q), f(o), f(o), f(q), f(o), f(D), f(D), c['body'], f(D), f(o), f(q), f(o), f(o), f(o), f(q), f(D), stroke(c, .4, 'petal2')))
+    ground = ('<path d="M%s %sQ%s %s %s %sH%sV%sH%sV%sH%sZ" fill="%s"/>'
+              % (f(g), f(q2), f(g), f(g), f(q2), f(g), f(D), f(D - r), f(D - r), f(D), f(g), c['ground']))
+    rule = ('<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/><path d="M%s %sH%sV%s M%s %sH%sV%s" %s/>'
+            % (f(D - r), f(D - r), f(r), f(r), c['edge'], f(D), f(D - r), f(D - r), f(D), f(D), f(D - r / 2), f(D - r / 2), f(D), stroke(c, .3)))
     mid = (3.1 + D - r) / 2
-    deco = leaf(mid + 3.6, mid, 0, 3.4, 1.2, c) + leaf(mid, mid + 3.6, 90, 3.4, 1.2, c) + rosette(mid, mid, 6.4, 8, c)
+    deco = leaf(mid + 3.6 * z, mid, 0, 3.4 * z, 1.2 * z, c) + leaf(mid, mid + 3.6 * z, 90, 3.4 * z, 1.2 * z, c) + rosette(mid, mid, 6.4 * z, 8, c)
     return '<g id="pf-c">%s%s%s%s</g>' % (body, ground, deco, rule)
 
 
 def frame(c=APP):
-    """Frame at the origin, W x H: tiles along the four sides and a cell in each corner."""
+    """Ornate band frame at the origin, W x H: tiles along the four sides and a cell in each corner (not the app's default now, see art)."""
     items = []
     for i in range(NH):
         x = D + i * P
@@ -169,6 +176,21 @@ def frame(c=APP):
     for m in ('1 0 0 1 0 0', '-1 0 0 1 %s 0' % f(W), '1 0 0 -1 0 %s' % f(H), '-1 0 0 -1 %s %s' % (f(W), f(H))):
         items.append('<use href="#pf-c" transform="matrix(%s)"/>' % m)
     return '<g id="pf-frame" data-size="%s %s"><defs>%s%s</defs>%s</g>' % (f(W), f(H), tile(c), corner(c), ''.join(items))
+
+
+def hairline_frame(c=APP):
+    """The app's frame: the inner rule, one gold hairline 2.2 units outside it, and a small rosette on each corner."""
+    r = RULE * D / D0
+    gap = 2.2
+    o = D - r - gap                      # the gold line's offset from the box edge
+    rule = ('<path d="M%s %sH%sV%sH%sZ" fill="none" stroke="%s" stroke-width="%s"/>'
+            % (f(D - r / 2), f(D - r / 2), f(W - D + r / 2), f(H - D + r / 2), f(D - r / 2), c['edge'], f(r)))
+    lines = ('<path d="M%s %sH%sV%sH%sZ" %s/>' % (f(D - r), f(D - r), f(W - D + r), f(H - D + r), f(D - r), stroke(c, .3))
+             + '<path d="M%s %sH%sV%sH%sZ" %s/>' % (f(D), f(D), f(W - D), f(H - D), f(D), stroke(c, .3)))
+    gold = '<rect x="%s" y="%s" width="%s" height="%s" rx="1.2" %s/>' % (f(o), f(o), f(W - 2 * o), f(H - 2 * o), stroke(c, .4, 'petal2'))
+    dots = ''.join(rosette(x, y, 6.0, 8, c) for x, y in ((o, o), (W - o, o), (o, H - o), (W - o, H - o)))
+    # data-inset: the visible edge sits that far inside the W x H box (which fixes the text area), so the page's headers and marker follow it
+    return '<g id="pf-frame" data-size="%s %s" data-inset="%s">%s%s%s%s</g>' % (f(W), f(H), f(o), rule, lines, gold, dots)
 
 
 def hizb_art(c=APP):
@@ -220,10 +242,10 @@ def juz_art(c=APP):
     return '<g id="pf-juz-art" data-box="-17.5 -54.5 35 109">%s</g>' % body
 
 
-def art(c=APP):
+def art(c=APP, frame_art=None):
     """Shared art for the app: the frame and the two hizb markers as one hidden <svg>."""
     # zero-size and explicitly visible: the app hides its art container, and clip paths inherit that
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" visibility="visible">%s%s%s</svg>' % (frame(c), hizb_art(c), juz_art(c))
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" visibility="visible">%s%s%s</svg>' % (frame_art or hairline_frame(c), hizb_art(c), juz_art(c))
 
 
 if __name__ == '__main__':

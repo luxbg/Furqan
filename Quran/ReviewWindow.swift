@@ -58,4 +58,13 @@ private struct ReviewPlacer: NSViewRepresentable {
 extension View {
     func reviewWindowPlacement() -> some View { background(ReviewPlacer()) }
 }
+extension View {
+    /// QURAN_REVIEW_SIZE=900x880 pins the content to that size (review screenshots at a given window size); unset leaves the frame alone.
+    func reviewContentSize() -> some View {
+        let want = (ProcessInfo.processInfo.environment["QURAN_REVIEW_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
+        return Group {
+            if want.count == 2 { frame(width: want[0], height: want[1]) } else { frame(minWidth: 420, idealWidth: 1512, minHeight: 760, idealHeight: 912) }
+        }
+    }
+}
 #endif

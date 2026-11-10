@@ -229,14 +229,17 @@ final class BarRenderTests: XCTestCase {
         return before ? CGSize(width: after.width, height: window.height - legacyBottomInset(windowHeight: window.height)) : after
     }
 
-    /// Height of the gold frame in a render, from its first to its last gold row in the middle columns.
+    /// Height of the gold frame hairline in a render, from its first to its last gold row in the middle columns.
     static func frameHeight(of rep: NSBitmapImageRep, scale: CGFloat) throws -> CGFloat {
         let px = try XCTUnwrap(rep.bitmapData)
         let bpp = rep.bitsPerPixel / 8, rowBytes = rep.bytesPerRow
         func gold(_ x: Int, _ y: Int) -> Bool {
             let p = px + y * rowBytes + x * bpp
             let a = bpp > 3 ? Int(p[3]) : 255
-            return a > 128 && Int(p[0]) > 140 && Int(p[2]) < 115 && Int(p[0]) - Int(p[2]) > 60
+            // the hairline frame is under a pixel wide, so its antialiased pixels are mostly transparent: un-premultiply and judge the colour
+            guard a > 20 else { return false }
+            let r = min(255, Int(p[0]) * 255 / a), b = min(255, Int(p[2]) * 255 / a)
+            return r > 140 && b < 115 && r - b > 60
         }
         var top = -1, bottom = -1
         for y in 0..<rep.pixelsHigh where top < 0 {
