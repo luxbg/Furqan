@@ -26,13 +26,13 @@ enum MistakePopover {
     }()
 
     @discardableResult
-    static func show(_ info: MistakeInfo, relativeTo rect: CGRect, of view: NSView) -> NSPopover {
+    static func show(_ info: MistakeInfo, relativeTo rect: CGRect, of view: NSView, actions: MistakeActions? = nil) -> NSPopover {
         close()
         let popover = NSPopover()
         popover.behavior = .transient
         popover.appearance = NSAppearance(named: .darkAqua)  // the app is dark whatever the system is
         popover.delegate = delegate
-        popover.contentViewController = NSHostingController(rootView: MistakeCard(info: info, close: { [weak popover] in popover?.close() }).appLanguage())
+        popover.contentViewController = NSHostingController(rootView: MistakeCard(info: info, actions: actions, close: { [weak popover] in popover?.close() }).appLanguage())
         current = popover
         windowClose = view.window.map { w in
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in MistakePopover.close() }
@@ -55,8 +55,16 @@ enum MistakePopover {
     }
 }
 
+/// What the popover offers once a session is saved (#66). `set(true)` = "I said it right", `set(false)` = Undo. `hear` is nil without a recording.
+struct MistakeActions {
+    var marked: Bool
+    var set: (Bool) -> Void
+    var hear: (() -> Void)?
+}
+
 struct MistakeCard: View {
     let info: MistakeInfo
+    var actions: MistakeActions?
     var close: () -> Void = {}
 
     var heardText: LocalizedStringKey? { info.heard.isEmpty ? "Not recited" : nil }
@@ -88,12 +96,34 @@ struct MistakeCard: View {
                 }
             }
             .font(.callout)
-            // #66 adds "I said it right" and "Hear it" here, as buttons under this row.
+            if let actions {
+                HStack(spacing: 6) {
+                    if let hear = actions.hear { pill("Hear it", Theme.text, systemImage: "play.fill", hear) }
+                    if actions.marked {
+                        pill("Undo", Color(hex: "6ea8ff")) { actions.set(false) }
+                    } else {
+                        pill("I said it right", Theme.good) { actions.set(true) }
+                    }
+                }
+                .padding(.top, 8)
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
         .frame(width: 230)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: actions == nil ? .combine : .contain)
         .onExitCommand(perform: close)
+    }
+
+    private func pill(_ key: LocalizedStringKey, _ color: Color, systemImage: String? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let systemImage { Image(systemName: systemImage).font(.system(size: 9)) }
+                Text(key).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(color).padding(.horizontal, 10).frame(minHeight: 30)
+            .overlay(Capsule().strokeBorder(Theme.line))
+        }
+        .buttonStyle(.plain)
     }
 }
