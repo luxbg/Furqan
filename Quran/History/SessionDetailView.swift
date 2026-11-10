@@ -60,6 +60,7 @@ struct SessionDetailScreen: View {
         .task(id: "\(id)-\(store != nil)") {
             record = try? store?.session(id: id)
             loaded = true
+            if let record { let detail = SessionDetail(record: record, database: Self.database); Task.detached(priority: .userInitiated) { Self.warm(detail) } }
         }
     }
 
@@ -187,10 +188,7 @@ struct SessionDetailScreen: View {
 
     private func groupCard(_ group: SessionDetail.Group, detail: SessionDetail) -> some View {
         let t = history
-        let tones = GlyphPicker.tones(group.mistakes)
-        var refs = GlyphPicker.verse(surah: group.surah, ayah: group.ayah, tones: tones, database: Self.database)
-        if let page = Self.database.ayahs.first(where: { $0.surah == group.surah && $0.ayahNumber == group.ayah })?.endPage,
-           let mark = PageMarkup.endMarkID(surah: group.surah, ayah: group.ayah, page: page) { refs.append(GlyphRef(page: page, id: mark)) }
+        let refs = Self.verseRefs(group)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("Verse \(t.num(group.ayah))").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
@@ -212,6 +210,28 @@ struct SessionDetailScreen: View {
         .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.surface))
         .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.raised))
+    }
+
+    /// The glyphs of a group's verse: its words, then the verse-end mark if the page draws it.
+    private static func verseRefs(_ group: SessionDetail.Group) -> [GlyphRef] {
+        var refs = GlyphPicker.verse(surah: group.surah, ayah: group.ayah, tones: GlyphPicker.tones(group.mistakes), database: database)
+        if let page = database.ayahs.first(where: { $0.surah == group.surah && $0.ayahNumber == group.ayah })?.endPage,
+           let mark = PageMarkup.endMarkID(surah: group.surah, ayah: group.ayah, page: page) { refs.append(GlyphRef(page: page, id: mark)) }
+        return refs
+    }
+
+    /// Parses every page the screen draws glyphs from, in order of appearance, off the main thread, before the first scroll reaches them.
+    private static func warm(_ detail: SessionDetail) {
+        var pages: [Int] = []
+        for group in detail.groups {
+            var refs = verseRefs(group)
+            for m in group.mistakes {
+                refs += GlyphPicker.word(flat: m.flat, tone: .normal, database: database)
+                if let h = m.heardFlat { refs += GlyphPicker.word(flat: h, tone: .red, database: database) }
+            }
+            for r in refs where !pages.contains(r.page) { pages.append(r.page) }
+        }
+        GlyphShapes.warm(pages: pages)
     }
 
     private func mistakeRow(_ m: SessionDetail.Mistake, detail: SessionDetail) -> some View {

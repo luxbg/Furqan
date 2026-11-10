@@ -127,63 +127,74 @@ nonisolated enum SVGPath {
     }
 }
 
-/// The paths of one glyph of a page (a word, or a verse-end mark), as the page draws them. `fill` is the colour the page gives a part
-/// itself (the end mark's ornament and number); nil takes the run's colour.
+/// The paths of one glyph of a page (a word, or a verse-end mark). `fill` is the colour the page gives a part itself (the end
+/// mark's ornament and number); nil takes the run's colour.
 nonisolated struct GlyphShape {
-    var pieces: [(path: CGPath, fill: String?)]
+    var pieces: [(path: CGPath, fill: Color?)]
     var box: CGRect
     /// The glyph's line on its page: words of one line share one vertical band, so they sit on one baseline.
     var line: String
     var band: CGRect
 }
 
-/// Glyph shapes parsed from the page SVGs, kept for the session: a glyph is parsed once, and drawn from its paths after that.
+/// Glyph shapes parsed from the page SVGs. A page is parsed once, whole, and every glyph of it kept (so is a missing one); drawing
+/// after that touches only paths. `warm` does the parsing off the main thread ahead of the first scroll.
 nonisolated enum GlyphShapes {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var cache: [String: GlyphShape] = [:]
+    nonisolated(unsafe) private static var pages: [Int: [String: GlyphShape]] = [:]
 
     static func shape(page: Int, id: String) -> GlyphShape? {
-        let key = "\(page):\(id)"
-        lock.lock(); defer { lock.unlock() }
-        if let hit = cache[key] { return hit }
-        guard let line = PageMarkup.line(containing: id, page: page), let s = parse(line: line.markup, id: id, key: "\(page):\(line.id)") else { return nil }
-        cache[key] = s
-        return s
+        lock.lock(); defer { lock.unlock() }  // held while a page parses: a second caller of the same page waits for it, not repeats it
+        if pages[page] == nil { pages[page] = parse(page: page) }
+        return pages[page]?[id]
     }
+
+    /// Parses these pages now, in order.
+    static func warm(pages: [Int]) { for p in pages { _ = shape(page: p, id: "") } }
+
+    private static let g = Array("<g".utf8), gClose = Array("</g".utf8), path = Array("<path".utf8)
 
     private static func attr(_ name: String, in tag: ArraySlice<UInt8>) -> String? {
-        let n = Array(" \(name)=\"".utf8)
-        guard let at = PageMarkup.find(String(decoding: n, as: UTF8.self), in: Array(tag)) else { return nil }
-        let from = tag.startIndex + at + n.count
-        guard let end = tag[from...].firstIndex(of: UInt8(ascii: "\"")) else { return nil }
-        return String(decoding: tag[from..<end], as: UTF8.self)
+        let t = Array(tag), key = " \(name)=\""
+        guard let at = PageMarkup.find(key, in: t) else { return nil }
+        let from = at + key.utf8.count
+        guard let end = t[from...].firstIndex(of: UInt8(ascii: "\"")) else { return nil }
+        return String(decoding: t[from..<end], as: UTF8.self)
     }
 
-    /// Walks the line's tags: a stack of open groups (id, fill); every path takes the nearest fill and belongs to each open group.
-    private static func parse(line: String, id: String, key: String) -> GlyphShape? {
-        let b = Array(line.utf8)
-        var stack: [(id: String?, fill: String?)] = [], pieces: [(CGPath, String?)] = [], all = CGRect.null, mine = CGRect.null
+    /// Walks the page's tags once. A stack of open groups (id, fill); every path takes the nearest fill, and belongs to the word or
+    /// end mark group it sits in. A line group closes into its glyphs, sharing the line's band.
+    private static func parse(page: Int) -> [String: GlyphShape] {
+        guard let b = PageMarkup.bytes(page: page) else { return [:] }
+        var out: [String: GlyphShape] = [:]
+        var stack: [(id: String?, fill: Color?)] = [], line: (id: String, depth: Int)?
+        var members: [String: (pieces: [(CGPath, Color?)], box: CGRect)] = [:], band = CGRect.null
         var i = 0
         while i < b.count {
             guard b[i] == UInt8(ascii: "<"), let close = b[i...].firstIndex(of: UInt8(ascii: ">")) else { i += 1; continue }
             let tag = b[i...close]
-            if tag.starts(with: Array("<g ".utf8)) || tag.starts(with: Array("<g>".utf8)) {
-                stack.append((attr("id", in: tag), attr("fill", in: tag)))
-            } else if tag.starts(with: Array("</g".utf8)) {
-                _ = stack.popLast()
-            } else if tag.starts(with: Array("<path".utf8)), let d = attr("d", in: tag) {
-                let path = SVGPath.parse(ArraySlice(Array(d.utf8)))
-                let r = path.boundingBox
-                if !r.isNull { all = all.union(r) }
-                if stack.contains(where: { $0.id == id }) {
-                    pieces.append((path, stack.last(where: { $0.fill != nil })?.fill))
-                    if !r.isNull { mine = mine.union(r) }
-                }
-            }
             i = close + 1
+            if tag.starts(with: gClose) {
+                guard let top = stack.popLast() else { continue }
+                if let l = line, stack.count == l.depth, top.id == l.id {
+                    for (gid, m) in members { out[gid] = GlyphShape(pieces: m.pieces, box: m.box, line: "\(page):\(l.id)", band: band) }
+                    members = [:]; band = .null; line = nil
+                }
+            } else if tag.starts(with: g), tag.count > 2, tag[tag.startIndex + 2] == 32 || tag[tag.startIndex + 2] == 62 {
+                let id = attr("id", in: tag), fill = attr("fill", in: tag).map { Color(hex: $0.replacingOccurrences(of: "#", with: "")) }
+                if line == nil, let id, id.hasPrefix("md-line-") { line = (id, stack.count) }
+                stack.append((id, fill))
+            } else if line != nil, tag.starts(with: path), let d = attr("d", in: tag) {
+                let p = SVGPath.parse(ArraySlice(Array(d.utf8))), r = p.boundingBox
+                if !r.isNull { band = band.union(r) }
+                guard let owner = stack.last(where: { $0.id.map { $0.hasPrefix("md-word-") || $0.hasPrefix("md-aya-mark-") } ?? false })?.id else { continue }
+                var m = members[owner] ?? ([], .null)
+                m.pieces.append((p, stack.last(where: { $0.fill != nil })?.fill))
+                if !r.isNull { m.box = m.box.union(r) }
+                members[owner] = m
+            }
         }
-        guard !pieces.isEmpty, !all.isNull else { return nil }
-        return GlyphShape(pieces: pieces, box: mine, line: key, band: all)
+        return out
     }
 }
 
@@ -196,7 +207,7 @@ nonisolated struct GlyphRun {
     var size: CGSize
 
     static let textHex = "#f2efe8", fixedHex = "#7fc08a"
-    static func hex(_ tone: GlyphTone) -> String { [textHex, fixedHex, MushafPageView.mistakeRedHex][tone.rawValue] }
+    static let colors = [textHex, fixedHex, MushafPageView.mistakeRedHex].map { Color(hex: $0.replacingOccurrences(of: "#", with: "")) }
 
     /// `px` is the height of one line of text. `width`: where a wrapping run breaks; ignored when `wraps` is false.
     init(_ refs: [GlyphRef], px: Double, width: CGFloat, wraps: Bool) {
@@ -278,7 +289,7 @@ struct GlyphText: View {
                     c.scaleBy(x: k, y: k)
                     c.translateBy(x: -(g.box.minX - 0.8), y: -(g.band.midY - (item.rect.height / k) / 2))
                     for piece in g.pieces {
-                        c.fill(Path(piece.path), with: .color(Color(hex: (piece.fill ?? GlyphRun.hex(item.tone)).replacingOccurrences(of: "#", with: ""))))
+                        c.fill(Path(piece.path), with: .color(piece.fill ?? GlyphRun.colors[item.tone.rawValue]))
                     }
                 }
             }
