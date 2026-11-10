@@ -11,7 +11,7 @@ nonisolated struct SessionDetailText {
         "Back to page", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "You said", "Nothing", "Another word",
         "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
         "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
-        "Delete session", "Playback controls", "Play", "Pause", "Playback speed", "Previous mistake", "Next mistake", "Position in the recording",
+        "Delete session", "Delete this session?", "Delete", "Cancel", "OK", "The score and mistakes will be removed. This can’t be undone.", "The score, mistakes and recording will be removed. This can’t be undone.", "This session could not be deleted.", "Playback controls", "Play", "Pause", "Playback speed", "Previous mistake", "Next mistake", "Position in the recording",
         "Hear it", "I said it right", "This session could not be opened.", "Wrong word", "Skipped", "Vowel marks",
     ]
 
@@ -19,7 +19,7 @@ nonisolated struct SessionDetailText {
 }
 
 /// Session detail (#37, variant C): one column. Score, counts, the mistakes grouped by verse (the verse as the page draws it, red words
-/// marked), then the page. Delete (#41) and "I said it right" (#66) are dashed placeholders.
+/// marked), then the page. "I said it right" (#66) is a dashed placeholder.
 struct SessionDetailScreen: View {
     let router: Binding<OverlayRouter>
     let titleFocused: AccessibilityFocusState<Bool>.Binding
@@ -31,6 +31,8 @@ struct SessionDetailScreen: View {
     @Environment(\.locale) private var envLocale
     @State private var record: SessionRecord?
     @State private var loaded = false
+    @State private var confirmDelete = false
+    @State private var deleteFailed = false
     /// nil = no recording, or the file is gone: playback and "Hear it" are then hidden.
     @State private var player: SessionPlayer?
 
@@ -45,9 +47,12 @@ struct SessionDetailScreen: View {
             HStack {
                 backButton
                 Spacer(minLength: 12)
-                placeholder("#41") { Text("Delete session").font(.system(size: 13)).foregroundStyle(Theme.textSecondary).padding(.horizontal, 14).frame(minHeight: 36) }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text("Delete session"))
+                if record != nil {
+                    Button { confirmDelete = true } label: {
+                        Text("Delete session").font(.system(size: 13)).foregroundStyle(Theme.textSecondary).padding(.horizontal, 14).frame(minHeight: 36)
+                    }
+                    .buttonStyle(.plain)
+                }
                 RoundIconButton(systemImage: "xmark", label: "Close", style: .plain) { router.wrappedValue.close() }
             }
             if let record {
@@ -60,6 +65,13 @@ struct SessionDetailScreen: View {
         }
         .environment(\.locale, history.locale)
         .onDisappear { player?.close() }
+        .alert("Delete this session?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { deleteSession() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(record?.audioPath == nil ? "The score and mistakes will be removed. This can’t be undone." : "The score, mistakes and recording will be removed. This can’t be undone.")
+        }
+        .alert("This session could not be deleted.", isPresented: $deleteFailed) { Button("OK", role: .cancel) {} }
         .task(id: "\(id)-\(store != nil)") {
             record = try? store?.session(id: id)
             loaded = true
@@ -73,6 +85,9 @@ struct SessionDetailScreen: View {
                 #endif
             }
             #if DEBUG
+            if ProcessInfo.processInfo.environment["QURAN_SESSION_DELETE"] == "confirm", record != nil { confirmDelete = true }  // review screenshots
+            #endif
+            #if DEBUG
             // Review screenshots: QURAN_SESSION_HEAR=n plays the n-th mistake (a silent clip) once the screen is up.
             if let n = ProcessInfo.processInfo.environment["QURAN_SESSION_HEAR"].flatMap(Int.init), let record, let player {
                 let flats = record.mistakes.map(\.flat).sorted()
@@ -81,6 +96,14 @@ struct SessionDetailScreen: View {
             #endif
             if let record { let detail = SessionDetail(record: record, database: Self.database); Task.detached(priority: .userInitiated) { Self.warm(detail) } }
         }
+    }
+
+    /// Removes the row and its recording, then goes back (History reads the store again when it appears, so the list is up to date).
+    private func deleteSession() {
+        guard let store else { return }
+        player?.close()
+        do { try SessionDeletion.delete(id: id, store: store, folder: try? RecordingStore.existingFolder()); router.wrappedValue.back() }
+        catch { deleteFailed = true }
     }
 
     private var backButton: some View {
