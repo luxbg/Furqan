@@ -58,6 +58,8 @@ nonisolated enum PageScenes {
 /// Draws a mushaf page natively from its parsed SVG: the same shapes the page web view shows, laid out by `PageGeometry`.
 nonisolated enum PageRenderer {
     static let ahead = "8A857B"
+    static let aheadState = 6
+    static let goldRGB = (r: 255.0, g: 201.0, b: 74.0)
     /// The colour a word state gives its glyphs (WordRenderState raw values); nil = the page's own.
     static func stateColor(_ state: Int) -> Color? {
         switch state {
@@ -72,21 +74,45 @@ nonisolated enum PageRenderer {
     /// Words with state 1 (masked) or 3 (masked, underlined) are not drawn.
     static func isHidden(_ state: Int) -> Bool { state == 1 || state == 3 }
 
-    static func draw(_ ctx: GraphicsContext, scene s: SVGScene, art: SVGScene?, geo: PageGeometry, states: [String: Int]?) {
+    static func goldToWhite(_ p: Double) -> Color {
+        Color(red: 1, green: (goldRGB.g + (255 - goldRGB.g) * p) / 255, blue: (goldRGB.b + (255 - goldRGB.b) * p) / 255)
+    }
+
+    static func draw(_ ctx: GraphicsContext, scene s: SVGScene, art: SVGScene?, geo: PageGeometry, states: [String: Int]?, reveal: WordReveal = WordReveal(), now: Double = 0) {
         let states = states ?? [:]
         func shapes(_ scene: SVGScene, _ range: Range<Int>, _ ctx: GraphicsContext, _ moved: (Int) -> CGAffineTransform, words: Bool) {
-            for i in range {
+            func one(_ i: Int, _ ctx: GraphicsContext, fill override: Color?) {
                 let op = scene.ops[i]
-                let state = words ? op.word.flatMap { states[$0] } ?? 0 : 0
-                if isHidden(state) { continue }
                 var t = moved(i)
                 if let fill = op.fill, let p = op.path.copy(using: &t) {
-                    ctx.fill(Path(p), with: .color(op.fillExplicit ? fill : stateColor(state) ?? fill))
+                    ctx.fill(Path(p), with: .color(op.fillExplicit ? fill : override ?? fill))
                 }
                 if let stroke = op.stroke {
                     let outline = Path(op.path).strokedPath(StrokeStyle(lineWidth: op.strokeWidth, lineCap: op.cap, lineJoin: op.join)).applying(t)
                     ctx.fill(outline, with: .color(stroke))
                 }
+            }
+            var i = range.lowerBound
+            while i < range.upperBound {
+                let op = scene.ops[i]
+                guard words, let word = op.word else { one(i, ctx, fill: nil); i += 1; continue }
+                var j = i
+                while j < range.upperBound, scene.ops[j].word == word { j += 1 }
+                if let v = reveal.visual(of: word, at: now) {
+                    // an animating word: its own layer, with the fade and blur
+                    let fill: Color? = { switch v.fill { case .state(let s): return stateColor(s); case .gold(let p): return goldToWhite(p) } }()
+                    if v.opacity > 0.004 {
+                        ctx.drawLayer { layer in
+                            layer.opacity = v.opacity
+                            if v.blur > 0 { layer.addFilter(.blur(radius: RevealTiming.blur * Double(v.blur) / 8 * sqrt(abs(moved(i).a * moved(i).d - moved(i).b * moved(i).c)))) }
+                            for k in i..<j { one(k, layer, fill: fill) }
+                        }
+                    }
+                } else {
+                    let state = states[word] ?? 0
+                    if !isHidden(state) { for k in i..<j { one(k, ctx, fill: stateColor(state)) } }
+                }
+                i = j
             }
         }
         func region(_ crop: Crop?, id: String, words: Bool = false, art underlay: (id: String, move: CGAffineTransform)? = nil) {
@@ -101,7 +127,7 @@ nonisolated enum PageRenderer {
             if words { underlines(c, T) }
         }
         func underlines(_ c: GraphicsContext, _ T: CGAffineTransform) {
-            for (word, state) in states where state == 3 {
+            for (word, state) in states where state == 3 && reveal.items[word] == nil {
                 guard let g = s.groups[word], let line = s.ops[safe: g.ops.lowerBound]?.line, let lg = s.groups[line],
                       let b = s.bbox(of: word), let lb = s.bbox(of: line) else { continue }
                 let dy = geo.lineShift[line] ?? 0
@@ -137,8 +163,35 @@ private extension Array {
 
 private typealias Crop = PageGeometry.Crop
 
-/// The mushaf page, drawn natively. Takes what `MushafPageView` takes for drawing; hit testing, VoiceOver and the reveal animation
-/// are still the web view's (steps B2 and B3).
+/// The page's picture at one instant: the canvas, drawn off the main thread. Used by `NativeMushafPage`, and by the parity tests at a
+/// chosen time.
+struct PageCanvas: View {
+    let scene: SVGScene?
+    let page: Int
+    var opener = false
+    var align = PageGeometry.Align.xMid
+    var states: [String: Int]?
+    var reveal = WordReveal()
+    var now = 0.0
+    var memo = GeometryMemo()
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        // Drawn off the main thread: a page is ~1000 paths, and drawing one on the main thread costs tens of ms (page turns stalled on it).
+        Canvas(rendersAsynchronously: true) { ctx, size in
+            guard let scene else { return }
+            #if DEBUG
+            let drawnPage = page
+            DispatchQueue.main.async { PageBench.mark(drawnPage) }
+            #endif
+            let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: displayScale)
+            PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: states, reveal: reveal, now: now)
+        }
+    }
+}
+
+/// The mushaf page, drawn natively. Takes what `MushafPageView` takes for drawing, and animates word changes like it; hit testing and
+/// VoiceOver are still the web view's (step B3).
 struct NativeMushafPage: View {
     let svgURL: URL
     var isOpenerPage = false
@@ -150,32 +203,46 @@ struct NativeMushafPage: View {
 
     @State private var loaded: (page: Int, scene: SVGScene)?
     @State private var memo = GeometryMemo()
-    @Environment(\.displayScale) private var displayScale
+    @State private var reveal = WordReveal()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var page: Int { Int(svgURL.lastPathComponent.prefix(3)) ?? 0 }
     private var align: PageGeometry.Align { textAlign == .leading ? .xMin : textAlign == .trailing ? .xMax : .xMid }
 
     var body: some View {
         let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page)
-        // Drawn off the main thread: a page is ~1000 paths, and drawing one on the main thread costs tens of ms (page turns stalled on it).
-        Canvas(rendersAsynchronously: true) { ctx, size in
-            guard let scene else { return }
-            #if DEBUG
-            let drawnPage = page
-            DispatchQueue.main.async { PageBench.mark(drawnPage) }
-            #endif
-            let geo = memo.geometry(scene: scene, page: page, opener: isOpenerPage, align: align, size: size, scale: displayScale)
-            PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: wordStates)
+        TimelineView(.animation(paused: reveal.isEmpty)) { timeline in
+            PageCanvas(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, reveal: reveal,
+                       now: timeline.date.timeIntervalSinceReferenceDate, memo: memo)
         }
         .task(id: "\(page)-\(priority.rawValue)") {
             let p = page
             if let s = await PageScenes.request(page: p, priority: priority).value { loaded = (p, s) }
+        }
+        .onChange(of: wordStates) { old, new in
+            guard let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page) else { return }
+            reveal = WordReveal.plan(old: old ?? [:], new: new ?? [:], now: Date.timeIntervalSinceReferenceDate, previous: reveal, reduceMotion: reduceMotion,
+                                     has: { scene.groups[$0] != nil }, order: { scene.readingOrder(of: $0) })
+        }
+        .task(id: reveal.end) {  // the animations are over: stop the timeline
+            let wait = reveal.end - Date.timeIntervalSinceReferenceDate
+            guard !reveal.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(max(wait, 0) + 0.02))
+            if !Task.isCancelled { reveal = WordReveal() }
         }
         #if DEBUG
         .onDisappear { PageBench.clear(page) }
         #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityLabel))
+    }
+}
+
+extension SVGScene {
+    /// A word's row (the line's place in the page) and right edge, to order words as they are read: rows top to bottom, right to left.
+    func readingOrder(of word: String) -> (row: Int, x: Double) {
+        guard let g = groups[word], let line = ops[safe: g.ops.lowerBound]?.line, let row = lines.firstIndex(of: line), let b = bbox(of: word) else { return (0, 0) }
+        return (row, Double(b.maxX))
     }
 }
 

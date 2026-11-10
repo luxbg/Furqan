@@ -74,3 +74,59 @@ final class NativePageTests: XCTestCase {
         for s in [0, 2, 4, 5, 6] { XCTAssertFalse(PageRenderer.isHidden(s)) }
     }
 }
+
+/// The reveal plan, the native twin of `setWordStates` in the page script.
+final class WordRevealTests: XCTestCase {
+    func plan(_ old: [String: Int], _ new: [String: Int], now: Double = 10, previous: WordReveal = WordReveal(), still: Bool = false) -> WordReveal {
+        // words "a0"... sit on rows of 3; x falls as the index rises (right to left)
+        WordReveal.plan(old: old, new: new, now: now, previous: previous, reduceMotion: still, has: { _ in true },
+                        order: { id in let n = Int(id.dropFirst()) ?? 0; return (n / 3, Double(100 - n)) })
+    }
+
+    func testHiddenWordsFadeInInReadingOrderWithTheSharedStagger() {
+        let new = Dictionary(uniqueKeysWithValues: (0..<6).map { ("a\($0)", 0) })
+        let p = plan(Dictionary(uniqueKeysWithValues: (0..<6).map { ("a\($0)", 1) }), new)
+        XCTAssertEqual(p.items.count, 6)
+        for i in 0..<6 { XCTAssertEqual(p.items["a\(i)"]?.delay ?? -1, RevealTiming.delay(index: i, count: 6), accuracy: 1e-9) }
+        XCTAssertEqual(p.items["a0"]?.kind, .fadeIn)
+        XCTAssertEqual(p.items["a0"]?.o0, 0); XCTAssertEqual(p.items["a0"]?.k0, 8)
+    }
+
+    func testGoldSettlesAndEyeOffFadesOut() {
+        XCTAssertEqual(plan(["a": 5], ["a": 0]).items["a"]?.kind, .settle)
+        XCTAssertEqual(plan(["a": 6], ["a": 1]).items["a"]?.kind, .fadeOut)
+        XCTAssertTrue(plan(["a": 0], ["a": 1]).isEmpty, "a word going hidden with no eye is instant")
+        XCTAssertTrue(plan(["a": 1], ["a": 3]).isEmpty, "a live mistake just gets its underline")
+    }
+
+    func testReduceMotionAnimatesNothing() {
+        XCTAssertTrue(plan(["a": 1], ["a": 0], still: true).isEmpty)
+    }
+
+    func testVisualRunsFromHiddenBlurredToSharpAndEnds() throws {
+        let p = plan(["a": 1], ["a": 0])
+        let start = try XCTUnwrap(p.visual(of: "a", at: 10)), mid = try XCTUnwrap(p.visual(of: "a", at: 10 + RevealTiming.duration / 2))
+        XCTAssertEqual(start.opacity, 0, accuracy: 1e-9); XCTAssertEqual(start.blur, 8)
+        XCTAssertEqual(mid.opacity, 0.5, accuracy: 1e-9)  // smoothstep is 0.5 at the half
+        XCTAssertNil(p.visual(of: "a", at: 10 + RevealTiming.duration + 0.001))
+        XCTAssertNil(p.visual(of: "b", at: 10))
+    }
+
+    func testChangeOfMindContinuesFromWhereTheWordIs() throws {
+        let first = plan(["a": 1], ["a": 6])
+        let t = 10 + RevealTiming.duration / 2
+        let seen = try XCTUnwrap(first.visual(of: "a", at: t))
+        let back = plan(["a": 6], ["a": 1], now: t, previous: first)
+        XCTAssertEqual(back.items["a"]?.kind, .fadeOut)
+        XCTAssertEqual(try XCTUnwrap(back.items["a"]).o0, seen.opacity, accuracy: 1e-9)
+        XCTAssertEqual(back.items["a"]?.k0, seen.blur)
+    }
+
+    func testUnchangedWordsKeepAnimatingAndFinishedOnesAreDropped() {
+        let first = plan(["a": 1, "b": 1], ["a": 0, "b": 0])
+        let later = plan(["a": 0, "b": 0, "c": 1], ["a": 0, "b": 0, "c": 0], now: 10.1, previous: first)
+        XCTAssertNotNil(later.items["a"]); XCTAssertNotNil(later.items["c"])
+        let muchLater = plan([:], [:], now: 20, previous: first)
+        XCTAssertTrue(muchLater.isEmpty)
+    }
+}
