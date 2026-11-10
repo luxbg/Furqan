@@ -1,0 +1,132 @@
+import SwiftUI
+
+/// One mistake word of a native page: where it is on the page, for tapping and for VoiceOver. A mistake is a word in state 2 (red) or 3
+/// (masked and underlined), whether the eye is on or off.
+nonisolated struct MistakeSpot: Equatable {
+    var id: String
+    /// The word's box in its own space, and the map from there to the view's points (top left origin).
+    var box: CGRect
+    var toView: CGAffineTransform
+
+    /// The word's box in view points.
+    var rect: CGRect { box.applying(toView) }
+
+    static func isMistake(_ state: Int) -> Bool { state == 2 || state == 3 }
+
+    static func spots(scene s: SVGScene, geo: PageGeometry, states: [String: Int]?) -> [MistakeSpot] {
+        guard let crop = geo.content else { return [] }
+        return (states ?? [:]).compactMap { id, state -> MistakeSpot? in
+            guard isMistake(state), let g = s.groups[id], !g.ops.isEmpty, let box = s.bbox(of: id) else { return nil }
+            return MistakeSpot(id: id, box: box, toView: geo.transform(of: g.ops.lowerBound, in: s).concatenating(crop.transform))
+        }
+    }
+
+    /// The mistake nearest the point, if the point is on a word or within 15% of its larger side around it (the web page's rule).
+    static func hit(_ spots: [MistakeSpot], at point: CGPoint) -> MistakeSpot? {
+        var best: (spot: MistakeSpot, d: Double)?
+        for spot in spots {
+            let local = point.applying(spot.toView.inverted())
+            let b = spot.box, pad = max(b.width, b.height) * 0.15
+            guard local.x >= b.minX - pad, local.x <= b.maxX + pad, local.y >= b.minY - pad, local.y <= b.maxY + pad else { continue }
+            let d = hypot(local.x - b.midX, local.y - b.midY)
+            if best == nil || d < best!.d { best = (spot, d) }
+        }
+        return best?.spot
+    }
+}
+
+/// What a native page's view layer needs to know to answer a tap or VoiceOver: the page's current scene, states and size.
+final class NativePageModel {
+    var scene: SVGScene?
+    var page = 0, opener = false, align = PageGeometry.Align.xMid
+    var states: [String: Int]?
+    private let memo = GeometryMemo()
+
+    func spots(size: CGSize, scale: CGFloat) -> [MistakeSpot] {
+        guard let scene, size.width > 0 else { return [] }
+        let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: scale)
+        return MistakeSpot.spots(scene: scene, geo: geo, states: states)
+    }
+}
+
+/// Sits over the page's canvas (click-through): answers taps and holds the VoiceOver / keyboard stops for the page's mistake words, like
+/// the web page's `PageContainer`. Its coordinates are the canvas's (top left origin), which is what the popover anchors to.
+final class NativePageContainer: NSView {
+    let access = MistakeAccessLayer()
+    var model = NativePageModel()
+    var onMistakeTap: (String, CGRect, NSView) -> Bool = { _, _, _ in false }
+    var mistakeSpeech: ((String) -> (title: String, word: String)?)?
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var acceptsFirstResponder: Bool { false }
+    override var canBecomeKeyView: Bool { true }
+    override var focusRingType: NSFocusRingType { get { .none } set {} }
+
+    init() {
+        super.init(frame: .zero)
+        access.autoresizingMask = [.width, .height]
+        addSubview(access)
+        access.fallbackFocus = self
+        access.onLayout = { [weak self] in self?.refreshAccessibility() }
+        NativePageRegistry.live.add(self)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() { super.layout(); access.frame = bounds }
+
+    private var scale: CGFloat { window?.backingScaleFactor ?? 2 }
+
+    func spots() -> [MistakeSpot] { model.spots(size: bounds.size, scale: scale) }
+
+    /// One real, focusable view per mistake word on screen, laid over the word. Views are reused, and VoiceOver is told only when the set
+    /// of words changes.
+    func refreshAccessibility() {
+        guard mistakeSpeech != nil else { access.show([]); return }
+        let words = spots().map { (id: $0.id, rect: $0.rect) }.filter { bounds.intersects($0.rect) }  // never one off screen
+        access.show(words) { [weak self] id, _ in
+            MistakeKey(id: id, speech: { [weak self] in self?.mistakeSpeech?(id) }, press: { [weak self] rect in
+                guard let self else { return false }
+                return self.onMistakeTap(id, rect, self)
+            })
+        }
+    }
+}
+
+/// The live native pages, for the tap layer above them (it takes every click, so a click on a red word is forwarded here).
+enum NativePageRegistry {
+    static let live = NSHashTable<NativePageContainer>.weakObjects()
+
+    /// Is the point (default: the mouse now) over a red word on any page? If so reports it to that page's `onMistakeTap` and calls
+    /// `completion(true)`; otherwise `completion(false)`.
+    @MainActor static func hitTestMistake(atWindowPoint windowPoint: NSPoint? = nil, completion: @escaping (Bool) -> Void) {
+        for view in live.allObjects {
+            guard let window = view.window, !view.isHiddenOrHasHiddenAncestor else { continue }
+            let p = view.convert(windowPoint ?? window.mouseLocationOutsideOfEventStream, from: nil)
+            guard view.bounds.contains(p), let spot = MistakeSpot.hit(view.spots(), at: p), view.onMistakeTap(spot.id, spot.rect, view) else { continue }
+            return completion(true)
+        }
+        completion(false)
+    }
+}
+
+/// Puts a `NativePageContainer` over the canvas and keeps it up to date.
+struct NativePageAccessLayer: NSViewRepresentable {
+    var scene: SVGScene?
+    var page: Int
+    var opener: Bool
+    var align: PageGeometry.Align
+    var states: [String: Int]?
+    var onMistakeTap: (String, CGRect, NSView) -> Bool
+    var mistakeSpeech: ((String) -> (title: String, word: String)?)?
+
+    func makeNSView(context: Context) -> NativePageContainer { NativePageContainer() }
+
+    func updateNSView(_ v: NativePageContainer, context: Context) {
+        let changed = v.model.states != states || v.model.scene == nil && scene != nil || (v.mistakeSpeech == nil) != (mistakeSpeech == nil)
+        v.model.scene = scene; v.model.page = page; v.model.opener = opener; v.model.align = align; v.model.states = states
+        v.onMistakeTap = onMistakeTap
+        v.mistakeSpeech = mistakeSpeech
+        if changed { DispatchQueue.main.async { v.refreshAccessibility() } }  // after this update, which is when the model is current
+    }
+}

@@ -191,7 +191,7 @@ struct PageCanvas: View {
 }
 
 /// The mushaf page, drawn natively. Takes what `MushafPageView` takes for drawing, and animates word changes like it; hit testing and
-/// VoiceOver are still the web view's (step B3).
+/// VoiceOver are the overlay layer's (`NativePageAccessLayer`).
 struct NativeMushafPage: View {
     let svgURL: URL
     var isOpenerPage = false
@@ -200,6 +200,10 @@ struct NativeMushafPage: View {
     var accessibilityLabel = ""
     /// How soon this page is needed: the spread on screen (`.userInitiated`), or one mounted ahead of time (`.utility`).
     var priority: TaskPriority = .userInitiated
+    /// A red word was tapped: its glyph id and its rect in this page's coordinates. Returns whether it was handled (a popover opened).
+    var onMistakeTap: (String, CGRect, NSView) -> Bool = { _, _, _ in false }
+    /// Names a mistake word for VoiceOver, asked only when VoiceOver reads it. nil = mistakes are not tappable on this page right now.
+    var mistakeSpeech: ((String) -> (title: String, word: String)?)?
 
     @State private var loaded: (page: Int, scene: SVGScene)?
     @State private var memo = GeometryMemo()
@@ -233,7 +237,10 @@ struct NativeMushafPage: View {
         #if DEBUG
         .onDisappear { PageBench.clear(page) }
         #endif
-        .accessibilityElement(children: .ignore)
+        .overlay {
+            NativePageAccessLayer(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, onMistakeTap: onMistakeTap, mistakeSpeech: mistakeSpeech)
+        }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(accessibilityLabel))
     }
 }

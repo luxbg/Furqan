@@ -74,7 +74,9 @@ final class NativePageParityTests: XCTestCase {
             let w = old.pixelsWide, h = old.pixelsHigh, scale = Double(w) / c.size.width
             _ = PageScenes.scene(page: c.page)
             let url = try XCTUnwrap(QuranPageStore().svgURL(for: c.page))
-            let renderer = ImageRenderer(content: NativeMushafPage(svgURL: url, isOpenerPage: c.page <= 2, textAlign: c.align, wordStates: c.states).frame(width: c.size.width, height: c.size.height))
+            _ = url
+            let scene = try XCTUnwrap(PageScenes.scene(page: c.page))  // the canvas alone: the view layer over it is an AppKit view, which ImageRenderer cannot draw
+            let renderer = ImageRenderer(content: PageCanvas(scene: scene, page: c.page, opener: c.page <= 2, align: c.align == .leading ? .xMin : c.align == .trailing ? .xMax : .xMid, states: c.states).frame(width: c.size.width, height: c.size.height))
             renderer.scale = scale
             let image = try XCTUnwrap(renderer.nsImage)
             let new = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
@@ -179,5 +181,76 @@ final class NativePageParityTests: XCTestCase {
             }
         }
         try summary.write(to: Self.out.appendingPathComponent("reveal-summary.txt"), atomically: true, encoding: .utf8)
+    }
+
+    /// Mistake rects (VoiceOver) and hit testing (taps): the web page's numbers against the native page's.
+    func testMistakeRectsAndHitsMatchWeb() async throws {
+        let st = try states()
+        let size = CGSize(width: 520, height: 760)
+        for (page, align) in [(415, MushafPageView.TextAlign.center), (415, .leading), (415, .trailing)] {
+            let web = try await loadOld(page: page, states: st, size: size, align: align)
+            let scene = try XCTUnwrap(PageScenes.scene(page: page))
+            let geo = PageGeometry(scene: scene, art: PageScenes.art, page: page, opener: false, align: align == .leading ? .xMin : align == .trailing ? .xMax : .xMid, size: size, scale: 1)
+            let spots = MistakeSpot.spots(scene: scene, geo: geo, states: st)
+            let json = try await web.evaluateJavaScript("JSON.stringify(__redRects())") as? String
+            let rects = try JSONDecoder().decode([WebRect].self, from: Data(try XCTUnwrap(json).utf8))
+            XCTAssertEqual(Set(rects.map(\.id)), Set(spots.map(\.id)), "the same words are mistakes")
+            XCTAssertFalse(spots.isEmpty)
+            for r in rects {
+                let s = try XCTUnwrap(spots.first { $0.id == r.id })
+                XCTAssertEqual(s.rect.minX, r.x, accuracy: 0.6, r.id); XCTAssertEqual(s.rect.minY, r.y, accuracy: 0.6, r.id)
+                XCTAssertEqual(s.rect.width, r.w, accuracy: 0.6, r.id); XCTAssertEqual(s.rect.height, r.h, accuracy: 0.6, r.id)
+                // taps: the centre, a point just outside the word, and one far away
+                for (dx, dy) in [(0.0, 0.0), (Double(r.w) / 2 + 2, 0), (60, 60)] {
+                    let x = r.x + r.w / 2 + dx, y = r.y + r.h / 2 + dy
+                    let hit = try await web.evaluateJavaScript("(function() { var h = __hitMistake(\(x), \(y)); return h ? h.id : null; })()") as? String
+                    XCTAssertEqual(MistakeSpot.hit(spots, at: CGPoint(x: x, y: y))?.id, hit, "\(page) \(align) tap at \(x),\(y)")
+                }
+            }
+        }
+    }
+
+    struct WebRect: Decodable { var id: String; var x: Double; var y: Double; var w: Double; var h: Double }
+}
+
+/// The native page's view layer: VoiceOver stops, keyboard, the tap hit test.
+@MainActor
+final class NativePageAccessTests: XCTestCase {
+    func find<T: NSView>(_ type: T.Type, in v: NSView) -> T? { (v as? T) ?? v.subviews.lazy.compactMap { self.find(type, in: $0) }.first }
+
+    func testOneKeyPerMistakeInReadingOrderAndPressOpensIt() async throws {
+        let db = Q.database, flats = try XCTUnwrap(db.flatIndicesByPage[415])
+        var st: [String: Int] = [:]
+        for (k, v) in [(3, 2), (5, 3), (9, 2), (20, 2)] { for id in db.slot(atFlatIndex: flats[k]).svgElementIds { st[id] = v } }
+        var taps: [(String, CGRect)] = []
+        let url = try XCTUnwrap(QuranPageStore().svgURL(for: 415))
+        let size = CGSize(width: 520, height: 760)
+        let host = NSHostingView(rootView: NativeMushafPage(svgURL: url, wordStates: st,
+            onMistakeTap: { id, rect, _ in taps.append((id, rect)); return true }, mistakeSpeech: { id in ("Wrong word", id) }).frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }  // not close(): closing the last window quits the app under test
+        for _ in 0..<200 where PageScenes.cached(page: 415) == nil || find(NativePageContainer.self, in: host)?.model.scene == nil { try await Task.sleep(for: .milliseconds(25)) }
+        let container = try XCTUnwrap(find(NativePageContainer.self, in: host))
+        host.layoutSubtreeIfNeeded()
+        container.refreshAccessibility()
+        let keys = container.access.words
+        let spots = container.spots()
+        XCTAssertEqual(Set(keys.map(\.wordID)), Set(spots.map(\.id)))
+        XCTAssertEqual(keys.count, spots.count)
+        let ordered = MistakeAccessLayer.readingOrder(spots.map { ($0.id, $0.rect) }).map(\.id)
+        XCTAssertEqual(keys.map(\.wordID), ordered, "Tab order is reading order")
+        let first = try XCTUnwrap(keys.first)
+        XCTAssertEqual(first.accessibilityLabel(), "Wrong word")
+        XCTAssertTrue(first.accessibilityPerformPress())
+        XCTAssertEqual(taps.last?.0, first.wordID)
+        // a click on the first word's centre goes to the page; one in the margin does not
+        var handled: Bool?
+        let centre = try XCTUnwrap(spots.first { $0.id == first.wordID }).rect
+        NativePageRegistry.hitTestMistake(atWindowPoint: container.convert(CGPoint(x: centre.midX, y: centre.midY), to: nil)) { handled = $0 }
+        XCTAssertEqual(handled, true)
+        NativePageRegistry.hitTestMistake(atWindowPoint: container.convert(CGPoint(x: 2, y: 2), to: nil)) { handled = $0 }
+        XCTAssertEqual(handled, false)
     }
 }
