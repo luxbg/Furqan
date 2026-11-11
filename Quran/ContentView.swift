@@ -44,6 +44,7 @@ struct ContentView: View {
     @State private var hints = FirstUseHints(settings: .shared)
     @State private var hintTask: Task<Void, Never>?
     @State private var eventMonitors: [Any] = []
+    @State private var saveTicket = SaveTicket()
     @Environment(\.openSettings) private var openSettingsAction
     /// This view's window: key events from any other window (Settings, later) are not ours.
     @State private var hostWindow: NSWindow?
@@ -189,7 +190,7 @@ struct ContentView: View {
             startReciting()
         } onStopReciting: {
             MistakePopover.close()
-            savingModel.begin()
+            savingModel.begin(saveTicket)
             recitationSession?.stop()
             recitationSession = nil
         } onHistory: {
@@ -244,7 +245,7 @@ struct ContentView: View {
         if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
         // QURAN_START_FAILURE=micDenied|modelMissing|micFailed: the toast for a failed start, for review screenshots.
         if let f = ProcessInfo.processInfo.environment["QURAN_START_FAILURE"] {
-            recitationBar.startFailure = ["micDenied": .micDenied, "modelMissing": .modelMissing, "micFailed": .micFailed][f]
+            recitationBar.startFailure = ["micDenied": .micDenied, "modelMissing": .modelMissing, "micFailed": .micFailed, "saveFailed": .saveFailed][f]
         }
         // QURAN_TRACK=page,n: a page recited up to its n-th word, two red, the rest ahead; no microphone.
         if let n = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").compactMap({ Int($0) }), n.count == 2,
@@ -777,6 +778,7 @@ struct ContentView: View {
         switch failure.action {
         case .openSystemSettings: NSWorkspace.shared.open(MicAccess.settingsURL)
         case .tryAgain: recitationBar.beginPreparing(); startReciting()
+        case .retrySave: Task { await savingModel.retryLateUnsaved() }
         case nil: break
         }
     }
@@ -795,11 +797,13 @@ struct ContentView: View {
         overlayRouter.close()  // reciting needs the page
         let session = RecitationSession(audio: audio, barState: recitationBar)
         let saving = savingModel
+        let ticket = SaveTicket()
+        saveTicket = ticket
         // Saved on the session's own thread, before the session counts as finished: quitting waits for it.
         session.onFinished = { finished in
             let outcome = SessionSaveOutcome.persist(finished, database: RecitationResources.load().0, makeStore: SessionSaving.defaultStore,
                                                      discard: SessionSaving.defaultDiscard)
-            Task { @MainActor in saving.present(outcome) }
+            Task { @MainActor in saving.present(outcome, ticket: ticket) }
         }
         recitationSession = session
         session.start()

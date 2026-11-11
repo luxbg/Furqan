@@ -3,19 +3,28 @@ import SwiftUI
 /// Why a recitation could not begin (#51). Each one shows as a toast above the bar; before this the bar flipped back with no word.
 enum StartFailure: Equatable {
     case micDenied, modelMissing, micFailed
+    /// A save that failed after a newer recitation began (#113): the bar has moved on, so the failure is a toast.
+    case saveFailed
 
     /// What `audio.start()` threw: a refused permission is its own state, anything else is "did not start".
     static func from(audioError error: Error) -> StartFailure {
         (error as? MicrophoneCaptureError) == .permissionDenied ? .micDenied : .micFailed
     }
 
-    var symbol: String { self == .modelMissing ? "shippingbox" : "mic.slash" }
+    var symbol: String {
+        switch self {
+        case .modelMissing: "shippingbox"
+        case .saveFailed: "exclamationmark.triangle"
+        default: "mic.slash"
+        }
+    }
     /// Catalog keys as plain strings, so the toast and the VoiceOver announcement read the same text.
     var titleKey: String {
         switch self {
         case .micDenied: "Microphone is off"
         case .modelMissing: "The recitation model is missing"
         case .micFailed: "The microphone didn't start"
+        case .saveFailed: "Your last session wasn't saved"
         }
     }
     var detailKey: String {
@@ -23,21 +32,23 @@ enum StartFailure: Equatable {
         case .micDenied: "Furqan needs the microphone to hear your recitation. Turn it on in System Settings, then come back."
         case .modelMissing: "Furqan is incomplete and can't follow your recitation. Reinstall the app to get it back."
         case .micFailed: "Another app may be using it, or no input is selected. Nothing was recorded."
+        case .saveFailed: "It is kept until you try again or quit Furqan."
         }
     }
     /// The toast's one button; the bundled model has no way to be fetched, so that one has none.
-    enum Action { case openSystemSettings, tryAgain }
+    enum Action { case openSystemSettings, tryAgain, retrySave }
     var action: Action? {
         switch self {
         case .micDenied: .openSystemSettings
         case .micFailed: .tryAgain
+        case .saveFailed: .retrySave
         case .modelMissing: nil
         }
     }
     var actionKey: String? {
         switch action {
         case .openSystemSettings: "Open System Settings"
-        case .tryAgain: "Try again"
+        case .tryAgain, .retrySave: "Try again"
         case nil: nil
         }
     }

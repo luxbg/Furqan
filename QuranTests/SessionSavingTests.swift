@@ -201,4 +201,76 @@ struct SessionSavingTests {
         #expect(state.afterDone == nil)  // the session is saved, its result is not drawn over the new recitation
         #expect(try box.store.sessions().count == 1)
     }
+
+    // MARK: #113 late saves
+
+    private func late(_ box: Box, state: RecitationBarState, broken: @escaping @Sendable () -> Bool) -> SessionSaving {
+        SessionSaving(state: state, makeStore: { if broken() { throw SessionStoreError(message: "locked") }; return box.store },
+                      database: { Self.database }, discard: { _ in })
+    }
+
+    /// An older save finishing while a newer one is saving must leave the newer row alone and draw nothing.
+    @Test func anOlderSaveNeverClearsANewerRecitationsRow() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot()
+        let saving = make(box, state: state)
+        state.startRecording()
+        let first = saving.begin()
+        state.endRecording(); state.startRecording()  // a second recitation begins
+        let second = saving.begin()
+        state.tracking = snapshot()
+        #expect(state.afterDone == .saving)
+        saving.present(.tooShort, ticket: first)  // the first one finishes late
+        #expect(state.afterDone == .saving, "the newer Saving state stays")
+        saving.present(.failed(try #require(SessionRecordBuilder.build(snapshot: snapshot(), database: Self.database, date: Date(), duration: 3, audioPath: nil))), ticket: first)
+        #expect(state.afterDone == .saving)
+        #expect(state.startFailure == .saveFailed)
+        _ = second
+    }
+
+    @Test func pendingRowSurvivesAnOlderOutcome() async throws {
+        let state = RecitationBarState(), box = try Box()
+        let saving = make(box, state: state)
+        state.tracking = snapshot(); state.startRecording()
+        let first = saving.begin()
+        state.endRecording(); state.startRecording()
+        state.tracking = snapshot()
+        let second = saving.begin()
+        #expect(state.pendingSession != nil)
+        saving.present(.tooShort, ticket: first)
+        #expect(state.pendingSession != nil, "History's Saving row belongs to the newer recitation")
+        saving.present(.tooShort, ticket: second)
+        #expect(state.pendingSession == nil)
+    }
+
+    @Test func lateFailureIsKeptAndRetrySavesIt() async throws {
+        let state = RecitationBarState(), box = try Box()
+        let broken = OSAtomicFlag(true)
+        let saving = late(box, state: state) { broken.value }
+        state.tracking = snapshot(); state.startRecording()
+        let first = saving.begin()
+        state.endRecording(); state.startRecording()  // newer recitation started before the save came back
+        await saving.finished(fin(state, nil), ticket: first)
+        #expect(state.startFailure == .saveFailed && saving.lateUnsaved.count == 1)
+        state.beginPreparing()
+        #expect(state.startFailure == .saveFailed, "starting another recitation keeps the toast")
+        await saving.retryLateUnsaved()
+        #expect(state.startFailure == .saveFailed && saving.lateUnsaved.count == 1, "still failing")
+        broken.value = false
+        state.startFailure = nil
+        await saving.retryLateUnsaved()
+        #expect(saving.lateUnsaved.isEmpty && state.startFailure == nil)
+        #expect(try box.store.sessions().count == 1)
+    }
+
+    @Test func saveFailureToastActionIsRetry() {
+        #expect(StartFailure.saveFailed.action == .retrySave)
+        #expect(StartFailure.saveFailed.announcement(in: .arabic) != StartFailure.saveFailed.announcement(in: .english))
+    }
+}
+
+private final class OSAtomicFlag: @unchecked Sendable {
+    private let lock = NSLock(); private var v: Bool
+    init(_ v: Bool) { self.v = v }
+    var value: Bool { get { lock.withLock { v } } set { lock.withLock { v = newValue } } }
 }
