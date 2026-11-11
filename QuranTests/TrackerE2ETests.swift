@@ -91,7 +91,7 @@ final class TrackerE2ETests: XCTestCase {
     /// What the model invents on room noise and silence, against its confidence on real words: picks `minWordConfidence`.
     func testConfidenceOnNoiseVersusSpeech() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
-        let model = CausalWhisperModel(), shadow = CausalWhisperModel()
+        let model = CausalWhisperModel()!, shadow = CausalWhisperModel()!
         func words(_ samples: [Float]) -> [ASRWord] {
             let asr = Tier0ASR(model: model, shadowModel: shadow)
             var final: [ASRWord] = [], tentative: [ASRWord] = []
@@ -122,7 +122,7 @@ final class TrackerE2ETests: XCTestCase {
 
     func testFixtures() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
-        let model = CausalWhisperModel(), shadow = CausalWhisperModel()
+        let model = CausalWhisperModel()!, shadow = CausalWhisperModel()!
         let range = flat(32, 2)..<flat(32, 5)
 
         // Hard: correct recitations reveal every word. The first has a listed model error (32:3 word 3 heard افْسَرَاهُ,

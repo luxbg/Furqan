@@ -44,6 +44,7 @@ struct ContentView: View {
     @State private var hints = FirstUseHints(settings: .shared)
     @State private var hintTask: Task<Void, Never>?
     @State private var eventMonitors: [Any] = []
+    @Environment(\.openSettings) private var openSettingsAction
     /// This view's window: key events from any other window (Settings, later) are not ours.
     @State private var hostWindow: NSWindow?
     @State private var previousFirstResponder: NSResponder?
@@ -784,10 +785,12 @@ struct ContentView: View {
         overlayRouter.toggleHistory()
     }
 
-    /// Asks the app to open its Settings scene. There is none until #42, so this returns false and nothing happens;
-    /// once #42 adds a `Settings` scene the button and Cmd+, open it with no change here.
+    /// Opens the Settings scene (#42) and brings it forward. `openSettings` is the supported route; the old `showSettingsWindow:`
+    /// selector no longer reaches it on recent macOS.
     @discardableResult private func openSettings() -> Bool {
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        openSettingsAction()
+        NSApp.activate(ignoringOtherApps: true)
+        return true
     }
 
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {

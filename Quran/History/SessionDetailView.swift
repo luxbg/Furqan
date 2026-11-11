@@ -325,6 +325,7 @@ struct SessionDetailScreen: View {
             HStack(spacing: 8) {
                 Text(SessionDetailText(language: language).reason(m.reason)).font(.system(size: 12)).foregroundStyle(Theme.icon)
                     .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(Theme.raised))
+                    .accessibilityHidden(m.markedCorrect)  // a marked word is no longer a mistake: VoiceOver says "Marked correct", not the reason
                 if m.markedCorrect { Text("Marked correct").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good) }
             }
             HStack(spacing: 12) {
