@@ -74,6 +74,7 @@ struct SettingsView: View {
                 switch pane {
                 case .general: GeneralPane()
                 case .reading: ReadingPane()
+                case .recitation: RecitationPane()
                 case .history: HistoryDataPane()
                 case .about: AboutPane()
                 default: PlaceholderPane()

@@ -17,6 +17,12 @@ final class TrackerStandardTests: TrackerTestCase {
 
     private func finals(_ words: [ASRWord]) -> [TrackerEvent] { [.asr(final: words)] }
 
+    /// Nothing changes unless standard is asked for.
+    func testStrictIsTheDefault() {
+        XCTAssertEqual(TrackerConfig().strictness, .strict)
+        XCTAssertEqual(TrackerConfig.live.strictness, .strict)
+    }
+
     func testWrongWordGoesRedAndCursorMovesOn() {
         let s = run(.standard) { b in finals([word(wrong, b), r(c + 1, b + 1), r(c + 2, b + 2)]) }
         XCTAssertEqual(s.committed.mistakeWords, [c])
@@ -52,6 +58,21 @@ final class TrackerStandardTests: TrackerTestCase {
         XCTAssertEqual(s.committed.mistakeWords, [c])
         XCTAssertEqual(s.committed.revealed.intersection([c + 1, c + 2]), [c + 1, c + 2])
         XCTAssertEqual(s.committed.cursor, c + 3)
+    }
+
+    /// Two words left out, then the run continues: both are red, and it lines up again at once (the next token confirms).
+    func testTwoSkippedWordsRealign() {
+        let s = run(.standard) { b in finals([r(c + 2, b), r(c + 3, b + 1), r(c + 4, b + 2)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c, c + 1])
+        XCTAssertEqual(s.committed.revealed.intersection([c + 2, c + 3, c + 4]), [c + 2, c + 3, c + 4])
+        XCTAssertEqual(s.committed.cursor, c + 5)
+    }
+
+    /// Four words left out is too far to trust one token: wrong words, one red per token, no skip-ahead.
+    func testFourSkippedWordsDoNotJump() {
+        let s = run(.standard) { b in finals([r(c + 4, b), r(c + 5, b + 1)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c, c + 1])
+        XCTAssertFalse(s.committed.revealed.contains(c + 4))
     }
 
     /// One wrong word then a right run: exactly one mistake, not a cascade.

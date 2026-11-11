@@ -4192,6 +4192,74 @@
           }
         }
       }
+    },
+    "Strictness": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strictness"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مستوى الدقة"
+          }
+        }
+      }
+    },
+    "A wrong word turns red and you carry on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A wrong word turns red and you carry on"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تظهر الكلمة الخاطئة حمراء وتواصل القراءة"
+          }
+        }
+      }
+    },
+    "Waits on a wrong word until you say it right": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waits on a wrong word until you say it right"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ينتظر عند الكلمة الخاطئة حتى تنطقها صحيحة"
+          }
+        }
+      }
+    },
+    "Applies from your next recitation.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies from your next recitation."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُطبَّق ابتداءً من تلاوتك التالية."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
