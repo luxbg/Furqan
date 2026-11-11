@@ -4193,6 +4193,40 @@
         }
       }
     },
+    "Your last session wasn't saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your last session wasn't saved"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم تُحفظ جلستك الأخيرة"
+          }
+        }
+      }
+    },
+    "It is kept until you try again or quit Furqan.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It is kept until you try again or quit Furqan."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تبقى الجلسة محفوظة مؤقتًا حتى تحاول مرة أخرى أو تغلق فرقان."
+          }
+        }
+      }
+    },
     "Strictness": {
       "extractionState": "manual",
       "localizations": {
