@@ -19,16 +19,17 @@ nonisolated final class CausalWhisperModel {
     private var warmWork: DispatchWorkItem?
     private var closed = false  // guarded by `lock`
 
-    init() {
+    /// nil when the model is not in the bundle or will not load: the app stays up and a session simply cannot start (the error state is #51).
+    init?() {
         guard let modelPath = Bundle.main.path(forResource: "ggml-quran-ep3-q5_1", ofType: "bin"),
               let melURL = Bundle.main.url(forResource: "mel_filters_128", withExtension: "f32"),
               let melData = try? Data(contentsOf: melURL)
-        else { fatalError("streaming ASR model missing from bundle") }
+        else { print("streaming ASR model missing from bundle"); return nil }
         var cparams = whisper_context_default_params()
         cparams.use_gpu = true
         cparams.flash_attn = false  // the decoder's flash cross-attention reads padded rows past the audio
         guard let ctx = whisper_init_from_file_with_params(modelPath, cparams) else {
-            fatalError("failed to load whisper model at \(modelPath)")
+            print("failed to load whisper model at \(modelPath)"); return nil
         }
         context = ctx
         melFilters = melData.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }

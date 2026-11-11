@@ -63,9 +63,12 @@ nonisolated final class RecitationSession {
         loopTask = Task {
             // Models first (the slow part; cached after the first session), then the mic, then flip the UI to
             // recording - so the button shows loading until the pipeline can keep up.
-            let model = RecitationResources.load().1
+            guard let model = RecitationResources.load().1, let shadow = RecitationResources.shadowModel() else {  // no model: fail safely, no recording
+                loopExited.signal(); persisted.signal()
+                await MainActor.run { barState.endRecording() }
+                return
+            }
             guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
-            let shadow = RecitationResources.shadowModel()
             let tracker = RecitationTracker(reference: RecitationResources.reference(), config: .live)
             guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
             do {
@@ -181,9 +184,10 @@ nonisolated final class RecitationSession {
 /// load and Metal warm-up take seconds) and reused by every session.
 nonisolated enum RecitationResources {
     private static let lock = NSLock()
-    private static var cached: (QuranDatabase, CausalWhisperModel)?
+    private static var cached: (QuranDatabase, CausalWhisperModel?)?
 
-    static func load() -> (QuranDatabase, CausalWhisperModel) {
+    /// The model is nil when it is missing from the bundle or fails to load; the database is always there.
+    static func load() -> (QuranDatabase, CausalWhisperModel?) {
         lock.lock()
         defer { lock.unlock() }
         if let cached { return cached }
@@ -196,11 +200,11 @@ nonisolated enum RecitationResources {
     private static var trackerReference: TrackerReference?
 
     /// Second model instance for tier0's shadow window (decodes the next window ahead of a cut).
-    static func shadowModel() -> CausalWhisperModel {
+    static func shadowModel() -> CausalWhisperModel? {
         lock.lock()
         defer { lock.unlock() }
         if let shadow { return shadow }
-        let m = CausalWhisperModel()
+        guard let m = CausalWhisperModel() else { return nil }
         shadow = m
         return m
     }
@@ -209,7 +213,7 @@ nonisolated enum RecitationResources {
     static func shutdown() {
         lock.lock()
         defer { lock.unlock() }
-        cached?.1.close()
+        cached?.1?.close()
         shadow?.close()
     }
 

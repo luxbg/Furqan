@@ -13,8 +13,8 @@ final class Tier0ParityTests: XCTestCase {
     func testMatchesPythonTier0() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        let model = CausalWhisperModel()
-        let shadow = CausalWhisperModel()
+        let model = CausalWhisperModel()!
+        let shadow = CausalWhisperModel()!
         for (name, path) in Self.fixtures {
             let expected = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/\(name).txt"), encoding: .utf8)
                 .split(whereSeparator: \.isWhitespace).map(String.init)

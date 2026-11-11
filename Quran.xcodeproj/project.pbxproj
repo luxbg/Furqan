@@ -28,6 +28,17 @@
 		B4010BF5733C9D64AE98655C /* Quran.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Quran.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		6A1F0C2E9B7D4E58A3C10D42 /* Exceptions for "Quran" folder in "Quran" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Resources/ggml-quran-ep2-q5_1.bin,
+				"Resources/ggml-quran-stream-q5_1.bin",
+			);
+			target = 93BF9874448D1DD7A3030F1D /* Quran */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		4D0BCDAEAB56F2F74E1E2F5C /* MushafPages */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
@@ -36,6 +47,9 @@
 		};
 		82EBEF26A9890E59319B97B3 /* Quran */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				6A1F0C2E9B7D4E58A3C10D42 /* Exceptions for "Quran" folder in "Quran" target */,
+			);
 			path = Quran;
 			sourceTree = "<group>";
 		};
