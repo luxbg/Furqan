@@ -132,8 +132,10 @@ nonisolated enum RecordingStore {
     static func sweepInBackground() {
         guard !underTest else { return }
         Task.detached(priority: .utility) {
-            let (keep, days) = await MainActor.run { (AppSettings.shared.keepRecordings, AppSettings.shared.deleteRecordingsAfterDays) }
+            let (keep, days, historyDays) = await MainActor.run { (AppSettings.shared.keepRecordings, AppSettings.shared.deleteRecordingsAfterDays, AppSettings.shared.keepHistoryDays) }
             do {
+                // History first: its recordings go with it, so the recording sweep has less to do.
+                if historyDays != nil { try HistoryData.applyHistoryRetention(days: historyDays, store: try SessionStore(), folder: try RecordingStore.existingFolder()) }
                 for f in try sweepNow(keep: keep, retentionDays: days, store: { try SessionStore() }) {
                     print("Recording sweep failed on a file: \((f.error as NSError).domain) \((f.error as NSError).code)")
                 }

@@ -73,6 +73,8 @@ struct SettingsView: View {
                     .accessibilityAddTraits(.isHeader)
                 switch pane {
                 case .general: GeneralPane()
+                case .reading: ReadingPane()
+                case .history: HistoryDataPane()
                 case .about: AboutPane()
                 default: PlaceholderPane()
                 }

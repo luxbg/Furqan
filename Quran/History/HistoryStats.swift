@@ -102,7 +102,54 @@ nonisolated enum HistoryData {
         for name in names { try? RecordingStore.delete(name, in: folder) }
     }
 
-    /// Every session with its words and mistakes as pretty-printed JSON (dates ISO 8601, keys sorted), for "Export".
+    /// What History and data shows: how much room recordings and history take, and what is in them.
+    struct Storage: Equatable {
+        var recordingBytes: Int64 = 0, historyBytes: Int64 = 0
+        var recordingCount = 0, sessionCount = 0
+        var since: Date?
+        var totalBytes: Int64 { recordingBytes + historyBytes }
+    }
+
+    /// `databaseURL` is the history file (its -wal and -shm are counted too); nil for an in-memory store.
+    static func storage(store: SessionStore, folder: URL?, databaseURL: URL?) throws -> Storage {
+        let fm = FileManager.default
+        func size(_ url: URL) -> Int64 { ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0 }
+        var out = Storage()
+        let sessions = try store.sessions()
+        out.sessionCount = sessions.count
+        out.since = sessions.map(\.date).min()
+        let names = try store.audioPaths()
+        out.recordingCount = names.count
+        if let folder { out.recordingBytes = names.reduce(0) { $0 + size((try? RecordingStore.resolve($1, in: folder)) ?? folder.appendingPathComponent("-")) } }
+        if let databaseURL { out.historyBytes = ["", "-wal", "-shm"].reduce(0) { $0 + size(URL(fileURLWithPath: databaseURL.path + $1)) } }
+        return out
+    }
+
+    /// Deletes every recording file the sessions point to and forgets the files; scores, mistakes and progress stay.
+    static func deleteAllRecordings(store: SessionStore, folder: URL?) throws {
+        let names = try store.audioPaths()
+        for name in names {
+            if let folder { try RecordingStore.delete(name, in: folder) }
+            try store.clearAudioPath(name)
+        }
+    }
+
+    /// What `deleteOlderThan(days:)` would remove right now: sessions, and how many of them have a recording. Deletes nothing.
+    static func countOlderThan(days: Int, now: Date = Date(), calendar: Calendar = .current, store: SessionStore) throws -> (sessions: Int, recordings: Int) {
+        guard days > 0, let cutoff = calendar.date(byAdding: .day, value: -days, to: now) else { return (0, 0) }
+        let ids = try store.sessionIDs(before: cutoff)
+        return (ids.count, try ids.filter { try store.session(id: $0)?.audioPath != nil }.count)
+    }
+
+    /// Deletes sessions older than the history retention setting (nil = keep forever), at launch. Returns how many went.
+    @discardableResult
+    static func applyHistoryRetention(days: Int?, now: Date = Date(), calendar: Calendar = .current, store: SessionStore, folder: URL?) throws -> Int {
+        guard let days else { return 0 }
+        return try deleteOlderThan(days: days, now: now, calendar: calendar, store: store, folder: folder)
+    }
+
+    /// Every session with its words and mistakes as pretty-printed JSON (dates ISO 8601, keys sorted), for "Export". The file is the person's own data, so it
+    /// includes each session's length (`durationSeconds`); the app never shows it.
     static func exportJSON(store: SessionStore) throws -> Data {
         struct Out: Encodable {
             struct Word: Encodable { var flat: Int; var outcome: String; var markedCorrect: Bool; var audioOffset: Double? }

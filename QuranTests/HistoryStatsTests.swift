@@ -165,4 +165,54 @@ final class HistoryStatsTests: XCTestCase {
         XCTAssertEqual(words.first { $0["flat"] as? Int == 12 }?["markedCorrect"] as? Bool, true)
         XCTAssertEqual(words.count, 10)
     }
+
+    // MARK: History and data pane (#46, #47)
+
+    func testExportIncludesSessionLength() throws {
+        let store = try SessionStore(path: ":memory:")
+        _ = try save(store, Date(), audio: nil)  // saved with durationSeconds 7
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: HistoryData.exportJSON(store: store)) as? [String: Any])
+        let session = try XCTUnwrap((json["sessions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(session["durationSeconds"] as? Double, 7)
+    }
+
+    private func tempFolder() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hd-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return dir
+    }
+
+    func testStorageSummaryCountsRecordingsAndSessions() throws {
+        let dir = try tempFolder(), store = try SessionStore(path: ":memory:")
+        try Data(count: 1000).write(to: dir.appendingPathComponent("a.m4a")); try Data(count: 500).write(to: dir.appendingPathComponent("b.m4a"))
+        try Data(count: 9999).write(to: dir.appendingPathComponent("stranger.txt"))  // not a session's recording: not counted
+        let early = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = try save(store, Date(timeIntervalSince1970: 1_800_000_000), audio: "a.m4a"); _ = try save(store, early, audio: "b.m4a"); _ = try save(store, early.addingTimeInterval(5), audio: nil)
+        let db = dir.appendingPathComponent("h.sqlite"); try Data(count: 70).write(to: db); try Data(count: 30).write(to: URL(fileURLWithPath: db.path + "-wal"))
+        let s = try HistoryData.storage(store: store, folder: dir, databaseURL: db)
+        XCTAssertEqual(s, HistoryData.Storage(recordingBytes: 1500, historyBytes: 100, recordingCount: 2, sessionCount: 3, since: early))
+        XCTAssertEqual(s.totalBytes, 1600)
+        XCTAssertEqual(try HistoryData.storage(store: try SessionStore(path: ":memory:"), folder: nil, databaseURL: nil), HistoryData.Storage())
+    }
+
+    func testDeleteAllRecordingsKeepsScores() throws {
+        let dir = try tempFolder(), store = try SessionStore(path: ":memory:")
+        try Data(count: 10).write(to: dir.appendingPathComponent("a.m4a")); try Data(count: 10).write(to: dir.appendingPathComponent("stranger.txt"))
+        let id = try save(store, Date(), audio: "a.m4a")
+        try HistoryData.deleteAllRecordings(store: store, folder: dir)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("a.m4a").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("stranger.txt").path), "only the sessions' own recordings")
+        let kept = try XCTUnwrap(try store.session(id: id))
+        XCTAssertNil(kept.audioPath); XCTAssertEqual(kept.words.count, 10, "the score and words stay")
+    }
+
+    func testHistoryRetentionAtLaunch() throws {
+        let c = cal(), now = date("2026-03-10 12:00", c), store = try SessionStore(path: ":memory:")
+        _ = try save(store, date("2025-01-01 10:00", c)); _ = try save(store, date("2026-03-01 10:00", c))
+        XCTAssertEqual(try HistoryData.applyHistoryRetention(days: nil, now: now, calendar: c, store: store, folder: nil), 0, "forever deletes nothing")
+        XCTAssertEqual(try store.sessions().count, 2)
+        XCTAssertEqual(try HistoryData.applyHistoryRetention(days: 90, now: now, calendar: c, store: store, folder: nil), 1)
+        XCTAssertEqual(try store.sessions().count, 1)
+    }
 }
