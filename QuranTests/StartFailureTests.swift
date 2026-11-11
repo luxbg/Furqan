@@ -69,4 +69,23 @@ final class StartFailureTests: XCTestCase {
     func testEmptyHistoryShowsTheInvitationNotTheList() {
         XCTAssertFalse(HistoryShell.showsList(hasSessions: false, pending: nil))
     }
+
+    func testToastGoesAfterTenSeconds() {
+        var t = ToastTimer()
+        XCTAssertFalse(t.expired(at: 100))
+        XCTAssertFalse(t.expired(at: 109.9))
+        XCTAssertTrue(t.expired(at: 110))
+    }
+
+    func testPointerFocusAndVoiceOverHoldTheClock() {
+        for hold in [\ToastTimer.hovered, \.focused, \.voiceOver] {
+            var t = ToastTimer()
+            _ = t.expired(at: 0)
+            t[keyPath: hold] = true
+            XCTAssertFalse(t.expired(at: 60), "held, so no time passes")
+            t[keyPath: hold] = false
+            XCTAssertFalse(t.expired(at: 69), "9 s after release")
+            XCTAssertTrue(t.expired(at: 71), "10 s in all")
+        }
+    }
 }

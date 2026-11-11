@@ -326,10 +326,10 @@ struct ContentView: View {
     .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
     .overlay(alignment: .bottom) {
         if let failure = recitationBar.startFailure {
-            StartFailureToast(failure: failure) { actOn(failure) }
+            StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
+                .id(failure)
                 .padding(.bottom, 110)
                 .transition(.opacity)
-                .task(id: failure) { try? await Task.sleep(for: .seconds(20)); if recitationBar.startFailure == failure { recitationBar.startFailure = nil } }
         }
     }
     .onChange(of: recitationBar.startFailure) { _, failure in

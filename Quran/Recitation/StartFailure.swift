@@ -50,12 +50,52 @@ extension StartFailure {
     }
 }
 
+/// When a toast goes by itself (#51): after `duration` of undisturbed showing. The pointer over it, focus inside it, or VoiceOver
+/// running all hold the clock, so a button that needs reaching stays. Time is passed in, so tests need no waiting.
+struct ToastTimer {
+    var duration: TimeInterval = 10
+    var hovered = false, focused = false, voiceOver = false
+    private var remaining: TimeInterval
+    private var last: TimeInterval?
+
+    init(duration: TimeInterval = 10) { self.duration = duration; remaining = duration }
+
+    var isHeld: Bool { hovered || focused || voiceOver }
+
+    /// Call on every tick with the current time; true once the toast should go.
+    mutating func expired(at now: TimeInterval) -> Bool {
+        if let last, !isHeld { remaining -= now - last }
+        last = now
+        return remaining <= 0
+    }
+}
+
 /// Variant A: icon, a title and a sentence, one gold button. Announced to VoiceOver when it appears (see ContentView).
 struct StartFailureToast: View {
     let failure: StartFailure
     let onAction: () -> Void
+    var onExpire: () -> Void = {}
+    /// VoiceOver is read once per toast; tests and screenshots leave it off.
+    var voiceOverRunning: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
+
+    @State private var timer = ToastTimer()
+    @FocusState private var focused: Bool
 
     var body: some View {
+        card
+            .onHover { timer.hovered = $0 }
+            .onChange(of: focused) { _, now in timer.focused = now }
+            .task {
+                timer = ToastTimer()
+                while !Task.isCancelled {
+                    timer.voiceOver = voiceOverRunning()
+                    if timer.expired(at: ProcessInfo.processInfo.systemUptime) { onExpire(); return }
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+            }
+    }
+
+    private var card: some View {
         HStack(spacing: 12) {
             Image(systemName: failure.symbol).font(.system(size: 16)).foregroundStyle(Theme.gold)
                 .frame(width: 36, height: 36).background(Circle().fill(Theme.raised)).accessibilityHidden(true)
@@ -65,7 +105,7 @@ struct StartFailureToast: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let key = failure.actionKey {
-                GoldPillButton(label: LocalizedStringKey(key), action: onAction)
+                GoldPillButton(label: LocalizedStringKey(key), action: onAction).focused($focused)
             }
         }
         .padding(14)
