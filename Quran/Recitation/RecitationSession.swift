@@ -190,8 +190,9 @@ nonisolated enum RecitationResources {
     static func load() -> (QuranDatabase, CausalWhisperModel?) {
         lock.lock()
         defer { lock.unlock() }
-        if let cached { return cached }
-        let loaded = (QuranDatabase(), CausalWhisperModel())
+        if let cached, cached.1 != nil { return cached }
+        // A failed model load is not kept: the next session tries again (the database is reused).
+        let loaded = (cached?.0 ?? QuranDatabase(), CausalWhisperModel())
         cached = loaded
         return loaded
     }

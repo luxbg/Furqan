@@ -410,7 +410,7 @@ struct ContentView: View {
             hear = {
                 reviewPlayer?.close()
                 reviewPlayer = SessionPlayer.open(audioPath: path, plan: PlaybackPlan(record: r, database: Self.database), folder: Self.audioFolder())
-                reviewPlayer?.hear(flat: flat)
+                if reviewPlayer?.hear(flat: flat) != true { SessionPlayer.announceUnplayable() }
             }
         }
         return MistakeActions(marked: recitationBar.markedCorrect.contains(flat), set: { markReview(flat, $0) }, hear: hear)
@@ -428,6 +428,7 @@ struct ContentView: View {
         guard !recitationBar.isRecording, let id = recitationBar.reviewSession, (try? Self.reviewStore()?.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
         if marked { recitationBar.markedCorrect.insert(flat) } else { recitationBar.markedCorrect.remove(flat) }
         markToast = marked ? flat : nil
+        NotificationCenter.default.post(name: .sessionMarksChanged, object: nil)
         refreshAfterDone()
         if marked { AccessibilityNotification.Announcement(String(localized: "Marked correct", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)).post() }
     }

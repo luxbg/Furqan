@@ -107,7 +107,9 @@ struct SessionDetailScreen: View {
 
     /// "I said it right" / Undo (#66): stores the override, recomputes the score, reloads the record so every number on the screen follows.
     private func mark(_ flat: Int, _ marked: Bool) {
-        guard let store, (try? store.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
+        guard let store else { return }
+        guard (try? store.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
+        NotificationCenter.default.post(name: .sessionMarksChanged, object: nil)
         record = try? store.session(id: id)
         if let record { player?.plan = PlaybackPlan(record: record, database: Self.database) }
         toast = marked ? flat : nil
@@ -353,7 +355,7 @@ struct SessionDetailScreen: View {
     private func actions(_ m: SessionDetail.Mistake) -> some View {
         HStack(spacing: 8) {
             if let player, player.plan.start(of: m.flat) != nil {
-                Button { player.hear(flat: m.flat) } label: {
+                Button { if !player.hear(flat: m.flat) { SessionPlayer.announceUnplayable() } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill").font(.system(size: 10))
                         Text("Hear it").font(.system(size: 13))

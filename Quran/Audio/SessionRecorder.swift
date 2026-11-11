@@ -42,7 +42,7 @@ nonisolated enum RecordingStore {
     }
 
     /// A bare file name: no separators, not "." or "..", no NUL.
-    private static func checkName(_ audioPath: String) throws {
+    static func checkName(_ audioPath: String) throws {
         guard !audioPath.isEmpty, audioPath != ".", audioPath != "..", !audioPath.contains("/"), !audioPath.contains("\0") else {
             throw RecordingError(message: "audio path \(audioPath.debugDescription) is not a file name")
         }
