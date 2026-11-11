@@ -3,8 +3,10 @@ import SwiftUI
 struct QuranApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
+    static let mainWindowID = "main"
+
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.mainWindowID) {
             Group {
                 #if DEBUG
                 if UserDefaults.standard.bool(forKey: "kitGallery") || ProcessInfo.processInfo.environment["QURAN_KIT"] != nil {
@@ -24,6 +26,10 @@ struct QuranApp: App {
             #endif
         }
         .windowResizability(.contentSize)
+
+        Settings {
+            SettingsView().appLanguage()
+        }
     }
 }
 
