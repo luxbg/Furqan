@@ -3155,6 +3155,125 @@
           }
         }
       }
+    },
+    "The recitation model is missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recitation model is missing"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نموذج التلاوة غير موجود"
+          }
+        }
+      }
+    },
+    "The microphone didn't start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone didn't start"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تشغيل الميكروفون"
+          }
+        }
+      }
+    },
+    "Furqan needs the microphone to hear your recitation. Turn it on in System Settings, then come back.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furqan needs the microphone to hear your recitation. Turn it on in System Settings, then come back."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحتاج فرقان إلى الميكروفون ليسمع تلاوتك. شغّله من إعدادات النظام ثم عد إلى هنا."
+          }
+        }
+      }
+    },
+    "Furqan is incomplete and can't follow your recitation. Reinstall the app to get it back.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furqan is incomplete and can't follow your recitation. Reinstall the app to get it back."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تطبيق فرقان غير مكتمل ولا يستطيع متابعة تلاوتك. أعد تثبيت التطبيق لاستعادته."
+          }
+        }
+      }
+    },
+    "Another app may be using it, or no input is selected. Nothing was recorded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another app may be using it, or no input is selected. Nothing was recorded."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قد يكون تطبيق آخر يستخدمه، أو لم يُحدَّد مدخل صوت. لم يُسجَّل شيء."
+          }
+        }
+      }
+    },
+    "No recitations yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recitations yet"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد تلاوات بعد"
+          }
+        }
+      }
+    },
+    "After you recite, each session shows up here with its accuracy and the words you missed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After you recite, each session shows up here with its accuracy and the words you missed."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعد أن تتلو، تظهر كل جلسة هنا مع دقتها والكلمات التي أخطأت فيها."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

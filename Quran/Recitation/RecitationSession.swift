@@ -7,6 +7,7 @@ import os
 /// the `barState` writes hop back via `@MainActor`.
 nonisolated final class RecitationSession {
     private let audio: AudioSource
+    private let loadModels: () -> (CausalWhisperModel, CausalWhisperModel)?
     private let barState: RecitationBarState
 
     private var loopTask: Task<Void, Never>?
@@ -49,7 +50,12 @@ nonisolated final class RecitationSession {
     init(audio: AudioSource = MicrophoneCapture(), barState: RecitationBarState,
          recordingFolder: @escaping () async throws -> URL? = {
              try RecordingStore.defaultFolder(keep: await MainActor.run { AppSettings.shared.keepRecordings })
+         },
+         loadModels: @escaping () -> (CausalWhisperModel, CausalWhisperModel)? = {
+             guard let model = RecitationResources.load().1, let shadow = RecitationResources.shadowModel() else { return nil }
+             return (model, shadow)
          }) {
+        self.loadModels = loadModels
         self.audio = audio
         self.recordingFolder = recordingFolder
         self.barState = barState
@@ -63,9 +69,9 @@ nonisolated final class RecitationSession {
         loopTask = Task {
             // Models first (the slow part; cached after the first session), then the mic, then flip the UI to
             // recording - so the button shows loading until the pipeline can keep up.
-            guard let model = RecitationResources.load().1, let shadow = RecitationResources.shadowModel() else {  // no model: fail safely, no recording
+            guard let (model, shadow) = loadModels() else {  // no model: fail safely, no recording, and say so
                 loopExited.signal(); persisted.signal()
-                await MainActor.run { barState.endRecording() }
+                await MainActor.run { barState.failToStart(.modelMissing) }
                 return
             }
             guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
@@ -76,7 +82,7 @@ nonisolated final class RecitationSession {
             } catch {
                 print("MicrophoneCapture failed to start: \(error)")
                 loopExited.signal(); persisted.signal()
-                await MainActor.run { barState.endRecording() }
+                await MainActor.run { barState.failToStart(StartFailure.from(audioError: error)) }
                 return
             }
             guard !Task.isCancelled else {

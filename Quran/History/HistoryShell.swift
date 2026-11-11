@@ -24,11 +24,16 @@ struct HistoryShell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             OverlayHeader(title: "History", router: router, titleFocused: titleFocused)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HistoryDashboardSlot(hasSessions: hasSessions, store: store, pending: pending)
-                    HistorySessionListSlot(hasSessions: Self.showsList(hasSessions: hasSessions, pending: pending), store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession)
+            if Self.showsList(hasSessions: hasSessions, pending: pending) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        HistoryDashboardSlot(hasSessions: hasSessions, store: store, pending: pending)
+                        HistorySessionListSlot(hasSessions: true, store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession)
+                    }
                 }
+            } else {
+                // Nothing to chart yet: just the invitation, centred in the overlay (#51).
+                HistoryEmptyState(onStartReciting: onStartReciting).frame(maxHeight: .infinity)
             }
         }
     }
@@ -63,15 +68,15 @@ struct HistoryEmptyState: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "clock").font(.system(size: 40, weight: .light)).foregroundStyle(Theme.textTertiary)
+            Image(systemName: "waveform").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.gold)
                 .accessibilityHidden(true)
-            Text("No sessions yet").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
-            Text("Recite a few verses and each session will show up here, with a score and your mistakes.")
+            Text("No recitations yet").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
+            Text("After you recite, each session shows up here with its accuracy and the words you missed.")
                 .font(.system(size: 14)).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
                 .frame(maxWidth: 300)
             GoldPillButton(label: "Start reciting", action: onStartReciting).padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 60)
+        .padding(.vertical, 20)
     }
 }
