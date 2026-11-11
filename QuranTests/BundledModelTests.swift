@@ -3,7 +3,13 @@ import XCTest
 
 /// Model delivery (#56): only ep3 ships inside the app; the dev-only models stay in the source folder.
 final class BundledModelTests: XCTestCase {
-    func testOnlyEp3IsInTheAppBundle() {
+    /// The .bin files are gitignored, so a fresh clone has none: these checks need the real model.
+    private func requireModel() throws {
+        try XCTSkipIf(Bundle.main.url(forResource: "ggml-quran-ep3-q5_1", withExtension: "bin") == nil, "ggml-quran-ep3-q5_1.bin not in this checkout")
+    }
+
+    func testOnlyEp3IsInTheAppBundle() throws {
+        try requireModel()
         XCTAssertNotNil(Bundle.main.url(forResource: "ggml-quran-ep3-q5_1", withExtension: "bin"))
         XCTAssertNotNil(Bundle.main.url(forResource: "mel_filters_128", withExtension: "f32"))
         XCTAssertNil(Bundle.main.url(forResource: "ggml-quran-ep2-q5_1", withExtension: "bin"), "ep2 must not ship")
@@ -12,7 +18,8 @@ final class BundledModelTests: XCTestCase {
         XCTAssertEqual(bins, ["ggml-quran-ep3-q5_1.bin"])
     }
 
-    func testModelLoadsAndTheSessionResourcesHaveIt() {
+    func testModelLoadsAndTheSessionResourcesHaveIt() throws {
+        try requireModel()
         XCTAssertNotNil(RecitationResources.load().1)
     }
 }

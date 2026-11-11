@@ -103,16 +103,22 @@ final class RecitationBarState {
         didSet { renderStates = [:] }
     }
     /// Per-page results for `tracking`: SwiftUI asks again for every mounted page on every drag frame.
-    @ObservationIgnored private var renderStates: [Int: [String: Int]] = [:]
+    @ObservationIgnored private var renderStates: [Int: (states: [String: Int], ahead: Int)] = [:]
 
     func wordStates(page: Int) -> [String: Int]? {
         let showAll = showsWholePage  // read before the cache lookup, so the page view depends on the eye even on a hit
         guard let tracking else { return nil }
-        if let cached = renderStates[page] { return cached }
+        if let cached = renderStates[page] { return cached.states }
         let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0,
                                      showAll: showAll, markedCorrect: markedCorrect)
-        renderStates[page] = states
+        renderStates[page] = (states, states.values.filter { $0 == WordRenderState.ahead.rawValue }.count)
         return states
+    }
+
+    /// How many words of the page are shown dimmed (masked, the eye on): counted once per result, not per view update.
+    func aheadCount(page: Int) -> Int {
+        _ = wordStates(page: page)
+        return renderStates[page]?.ahead ?? 0
     }
 
     #if DEBUG

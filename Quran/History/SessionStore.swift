@@ -200,15 +200,16 @@ nonisolated final class SessionStore {
         }
     }
 
-    /// "I said it right" (#66) and its Undo: flags one red word, stores the accuracy recomputed from all overrides, returns it.
-    /// The mistake row is never touched, so Undo and later engine changes still work.
+    /// "I said it right" (#66) and its Undo: flags one red word and moves the stored score by that one word (1 / words), so any
+    /// mark can be undone in any order, even after the screen was closed, and the engine's original score comes back when all are undone.
+    /// The mistake row is never touched. Returns the new score; marking a word that is already in that state changes nothing.
     @discardableResult
     func setMarked(sessionID: Int64, flat: Int, _ marked: Bool) throws -> Double {
-        guard var s = try session(id: sessionID), let i = s.words.firstIndex(where: { $0.flat == flat && $0.outcome == .mistake }) else {
+        guard let s = try session(id: sessionID), let w = s.words.first(where: { $0.flat == flat && $0.outcome == .mistake }) else {
             throw SessionStoreError(message: "no mistake word \(flat) in session \(sessionID)")
         }
-        s.words[i].markedCorrect = marked
-        let accuracy = s.countedAccuracy ?? s.accuracy
+        let step = w.markedCorrect == marked ? 0 : (marked ? 1.0 : -1.0) / Double(s.words.count)
+        let accuracy = min(max(s.accuracy + step, 0), 1)
         try setMarkedCorrect(sessionID: sessionID, flat: flat, marked, accuracy: accuracy)
         return accuracy
     }
@@ -243,6 +244,11 @@ nonisolated final class SessionStore {
 
     /// Every recording name a session row points to.
     func audioPaths() throws -> Set<String> { Set(try query("SELECT audio_path FROM sessions WHERE audio_path IS NOT NULL", []) { text($0, 0) ?? "" }) }
+
+    /// Recording names kept by every session except `id` (the one being deleted).
+    func audioPaths(excluding id: Int64) throws -> Set<String> {
+        Set(try query("SELECT audio_path FROM sessions WHERE audio_path IS NOT NULL AND id != ?", [.i64(id)]) { text($0, 0) ?? "" })
+    }
 
     func deleteAll() throws { try run("DELETE FROM sessions", []) }
 
