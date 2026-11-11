@@ -2,7 +2,6 @@ import Foundation
 import Observation
 
 enum DigitStyle: String, CaseIterable { case western, arabicIndic }
-enum Strictness: String, CaseIterable { case gentle, standard, strict }
 enum MistakeFeedback: String, CaseIterable { case redKeepGoing, redAndPause, none }
 enum PageLayout: String, CaseIterable {
     case auto, onePage, facing
@@ -35,7 +34,7 @@ final class AppSettings {
     var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor") } }
     var brightness: Double { didSet { let c = min(1, max(0, brightness)); if c != brightness { brightness = c; return }; defaults.set(c, forKey: "brightness") } }
     // Recitation
-    var strictness: Strictness { didSet { defaults.set(strictness.rawValue, forKey: "strictness") } }
+    var strictness: StrictnessLevel { didSet { defaults.set(strictness.rawValue, forKey: "strictness") } }
     var mistakeFeedback: MistakeFeedback { didSet { defaults.set(mistakeFeedback.rawValue, forKey: "mistakeFeedback") } }
     var hintAfterPause: Bool { didSet { defaults.set(hintAfterPause, forKey: "hintAfterPause") } }
     var hintDelaySeconds: Double { didSet { let c = min(10, max(1, hintDelaySeconds)); if c != hintDelaySeconds { hintDelaySeconds = c; return }; defaults.set(c, forKey: "hintDelaySeconds") } }
@@ -71,7 +70,7 @@ final class AppSettings {
         pageLayout = e("pageLayout", .auto)
         followCursor = b("followCursor", true)
         brightness = min(1, max(0, n("brightness", 1)))
-        strictness = e("strictness", .standard)
+        strictness = e("strictness", .strict)
         mistakeFeedback = e("mistakeFeedback", .redKeepGoing)
         hintAfterPause = b("hintAfterPause", true)
         hintDelaySeconds = min(10, max(1, n("hintDelaySeconds", 3)))

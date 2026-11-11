@@ -1,0 +1,83 @@
+import XCTest
+@testable import Quran
+
+/// Standard strictness (#43): a wrong word goes red and the cursor moves on. Strict is covered by every other tracker test.
+final class TrackerStandardTests: TrackerTestCase {
+    private let c = Q.flat(32, 4, 3)  // «خَلَقَ»
+    private let wrong = "خَلِ"
+
+    private func run(_ level: StrictnessLevel, _ build: (Int) -> [TrackerEvent]) -> TrackerSnapshot {
+        var config = TrackerConfig()
+        config.strictness = level
+        let t = session(lockAt: Q.flat(32, 3), cursorAt: c, config: config)
+        for event in build(t.block) { t.apply(event) }
+        t.apply(.end)
+        return t.snap
+    }
+
+    private func finals(_ words: [ASRWord]) -> [TrackerEvent] { [.asr(final: words)] }
+
+    func testWrongWordGoesRedAndCursorMovesOn() {
+        let s = run(.standard) { b in finals([word(wrong, b), r(c + 1, b + 1), r(c + 2, b + 2)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c])
+        XCTAssertEqual(s.committed.revealed.intersection([c + 1, c + 2]), [c + 1, c + 2])
+        XCTAssertEqual(s.committed.cursor, c + 3)
+    }
+
+    func testStrictStaysOnTheWrongWord() {
+        let s = run(.strict) { b in finals([word(wrong, b), r(c + 1, b + 1), r(c + 2, b + 2)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c])
+        XCTAssertEqual(s.committed.cursor, c)
+    }
+
+    /// The wrong word and then the right one: the word is correct after mistake, the cursor does not go back or on twice.
+    func testRetryOfTheWrongWordCountsAndKeepsTheCursor() {
+        let s = run(.standard) { b in finals([word(wrong, b), r(c, b + 1), r(c + 1, b + 2)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c])
+        XCTAssertTrue(s.committed.revealed.contains(c))
+        XCTAssertEqual(s.committed.cursor, c + 2)
+        XCTAssertEqual(s.statuses[c], .correctAfterMistake)
+    }
+
+    func testRetryWithStrayPrefixGluedCounts() {
+        let s = run(.standard) { b in finals([word(wrong, b), word("عَنْ" + Q.text(c), b + 1), r(c + 1, b + 2)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c])
+        XCTAssertTrue(s.committed.revealed.contains(c))
+        XCTAssertEqual(s.committed.cursor, c + 2)
+    }
+
+    /// The next word said instead of this one: this one is red, the heard one is right, no second red.
+    func testSkippedWordIsRedAndTheHeardWordCounts() {
+        let s = run(.standard) { b in finals([r(c + 1, b), r(c + 2, b + 1)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c])
+        XCTAssertEqual(s.committed.revealed.intersection([c + 1, c + 2]), [c + 1, c + 2])
+        XCTAssertEqual(s.committed.cursor, c + 3)
+    }
+
+    /// One wrong word then a right run: exactly one mistake, not a cascade.
+    func testNoCascadeAfterOneWrongWord() {
+        let s = run(.standard) { b in finals([word(wrong, b)] + (1...4).map { r(c + $0, b + $0) }) }
+        XCTAssertEqual(s.committed.mistakeWords, [c])
+        XCTAssertEqual(s.committed.cursor, c + 5)
+    }
+
+    /// Two different wrong words in a row are two mistakes, one word each.
+    func testTwoWrongWordsAreTwoMistakes() {
+        let s = run(.standard) { b in finals([word(wrong, b), word("نَصَرَ", b + 1), r(c + 2, b + 2)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c, c + 1])
+        XCTAssertEqual(s.committed.cursor, c + 3)
+    }
+
+    /// Accuracy counts the red word as wrong in standard too.
+    func testAccuracyCountsTheRedWord() {
+        let s = run(.standard) { b in finals([word(wrong, b), r(c + 1, b + 1)]) }
+        XCTAssertEqual(s.mistakeCount, 1)
+        XCTAssertLessThan(s.accuracy, 1)
+    }
+
+    /// A growing word (a fragment of the cursor word) is never red, in either level.
+    func testFragmentIsNotRedInStandard() {
+        let s = run(.standard) { b in [.asr(tentative: [word("خَ", b)])] }
+        XCTAssertEqual(s.committed.mistakeWords, [])
+    }
+}

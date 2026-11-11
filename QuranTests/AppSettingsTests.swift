@@ -19,7 +19,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s.pageLayout, .auto)
         XCTAssertTrue(s.followCursor)
         XCTAssertEqual(s.brightness, 1)
-        XCTAssertEqual(s.strictness, .standard)
+        XCTAssertEqual(s.strictness, .strict)
         XCTAssertEqual(s.mistakeFeedback, .redKeepGoing)
         XCTAssertTrue(s.hintAfterPause)
         XCTAssertEqual(s.hintDelaySeconds, 3)
@@ -52,7 +52,7 @@ final class AppSettingsTests: XCTestCase {
         let s = AppSettings(defaults: suite)
         s.language = .arabic
         s.digitStyle = .arabicIndic
-        s.strictness = .strict
+        s.strictness = .standard
         s.startPageHidden = false
         s.hintDelaySeconds = 5
         s.inputDeviceUID = "mic-1"
@@ -61,7 +61,7 @@ final class AppSettingsTests: XCTestCase {
         let r = AppSettings(defaults: suite)
         XCTAssertEqual(r.language, .arabic)
         XCTAssertEqual(r.digitStyle, .arabicIndic)
-        XCTAssertEqual(r.strictness, .strict)
+        XCTAssertEqual(r.strictness, .standard)
         XCTAssertFalse(r.startPageHidden)
         XCTAssertEqual(r.hintDelaySeconds, 5)
         XCTAssertEqual(r.inputDeviceUID, "mic-1")
@@ -73,7 +73,7 @@ final class AppSettingsTests: XCTestCase {
         suite.set("bogus", forKey: "strictness")
         suite.set(99.0, forKey: "brightness")
         let s = AppSettings(defaults: suite)
-        XCTAssertEqual(s.strictness, .standard)
+        XCTAssertEqual(s.strictness, .strict)
         XCTAssertEqual(s.brightness, 1)
     }
 

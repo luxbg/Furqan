@@ -14,7 +14,14 @@ nonisolated enum TrackerPhase: Equatable {
     case locating, tracking, finished
 }
 
+/// What a wrong word does to the cursor. `strict` waits on it until the right word is said; `standard` marks it red and
+/// moves on to the next word (the user may ignore the warning). `strict` is the tracker as it always was.
+nonisolated enum StrictnessLevel: String, CaseIterable {
+    case strict, standard
+}
+
 nonisolated struct TrackerConfig: Equatable {
+    var strictness = StrictnessLevel.strict
     var minSilenceMs = 100
     var stopTolMs = 150
     var floorPercentile = 10
@@ -148,6 +155,8 @@ nonisolated struct RecitationTracker {
         var mistakeWords: Set<Int> = []
         var attempts: [Attempt] = []
         var pending: Int?
+        /// Standard only: the word just marked red and passed over, while a retry of it still counts.
+        var lastRed: Int?
         var sticky: [Int: Int] = [:]    // ASR word ordinal -> flat index it revealed
         var preamble: ArraySlice<[LetterCluster]>?  // rest of the isti'adha/basmala being recited
     }
@@ -367,7 +376,7 @@ nonisolated struct RecitationTracker {
         let red = new.mistakeWords.subtracting(old.mistakeWords).sorted()
         var parts = ["cursor \(old.cursor)->\(new.cursor)"]
         if !matched.isEmpty { parts.append("revealed \(matched.map(name))") }
-        if new.cursor > old.cursor + matched.count { parts.append("SKIPPED \((old.cursor..<new.cursor).filter { !matched.contains($0) && !new.revealed.contains($0) }.map(name))") }
+        if new.cursor > old.cursor + matched.count + red.count { parts.append("SKIPPED \((old.cursor..<new.cursor).filter { !matched.contains($0) && !new.revealed.contains($0) }.map(name))") }
         if !red.isEmpty { parts.append("MISTAKE \(red.map(name))") }
         if matched.isEmpty && red.isEmpty { parts.append("no effect (repeat/fragment/preamble/pending) expecting «\(new.cursor < reference.words.count ? name(new.cursor) : "-")»") }
         return parts.joined(separator: ", ")
@@ -426,12 +435,72 @@ nonisolated struct RecitationTracker {
         s.cursor += 1
         s.repeatPtr = nil
         s.pending = nil
+        s.lastRed = nil
     }
 
+    /// Red on the cursor word; in standard the cursor then moves past it.
     private func red(_ s: inout State, _ item: Item) {
         let word = item.word
         s.mistakeWords.insert(s.cursor)
         s.attempts.append(Attempt(flat: s.cursor, heard: word.text, start: word.start, end: word.end))
+        if config.strictness == .standard {
+            s.lastRed = s.cursor
+            s.cursor += 1
+            s.repeatPtr = nil
+        }
+    }
+
+    /// Standard: the token retries the word just passed over (that word is revealed, the cursor stays). True when handled.
+    private func standardRetry(_ s: inout State, _ w: [LetterCluster], _ item: Item, stop: Bool, isLast: Bool) -> Bool {
+        if let r = s.lastRed, r == s.cursor - 1 {
+            let ahead = (0..<3).map { s.cursor + $0 }.filter { $0 < reference.words.count }
+            for k in 0..<w.count {
+                if k > 0, ahead.contains(where: { sameLetters(Array(w[..<k]), $0) }) { continue }  // the prefix is a later word: a skip
+                let rest = Array(w[k...])
+                switch judge(rest, r, stop: stop, isLast: isLast) {
+                case .correct:
+                    s.revealed.insert(r)
+                    s.sticky[item.ordinal] = r
+                    s.lastRed = nil
+                    return true
+                case .pending:
+                    s.pending = s.cursor
+                    return true
+                case .mistake:
+                    break
+                }
+            }
+        }
+        return false
+    }
+
+    /// Standard: the token is one of the next three words, so the words before it were skipped: they go red and the heard
+    /// word is revealed. One word ahead is taken on the token alone; two or three need the next token to be the word after
+    /// it, so a common word cannot pull the cursor away. The first skipped word logs the heard token as its attempt.
+    private mutating func standardSkip(_ s: inout State, _ words: [Item], _ i: Int, _ w: [LetterCluster], stop: Bool, isLast: Bool) -> Bool {
+        let item = words[i]
+        for k in 1...3 where s.cursor + k < reference.words.count {
+            let target = s.cursor + k
+            if k > 1 {
+                guard i + 1 < words.count, target + 1 < reference.words.count,
+                      sameLetters(ArabicMatch.parse(words[i + 1].word.text), target + 1) else { continue }
+            }
+            let label = stop || stopLabel[target] == true
+            switch judge(w, target, stop: label, isLast: isLast) {
+            case .correct:
+                red(&s, item)  // the first skipped word; the cursor is one on
+                for _ in 1..<k { s.mistakeWords.insert(s.cursor); s.cursor += 1 }
+                if k > 1 { s.lastRed = nil }
+                if label { stopLabel[s.cursor] = true }
+                reveal(&s, ordinal: item.ordinal)
+                return true
+            case .pending:
+                if k == 1 { s.pending = s.cursor; return true }
+            case .mistake:
+                break
+            }
+        }
+        return false
     }
 
     /// First match wins. See docs/tracking-engine.md, Matching.
@@ -544,6 +613,9 @@ nonisolated struct RecitationTracker {
         // 7. Restarting the expected word.
         if isFragment(w, s.cursor) { return }
 
+        // 7b. Standard: the retry of the word just passed over, before it reads as a repeat start.
+        if config.strictness == .standard, standardRetry(&s, w, item, stop: stop, isLast: isLast) { return }
+
         // 8, 9. Starting a repeat inside the session.
         if s.cursor > bound {
             var best: (run: Int, flat: Int)?
@@ -562,6 +634,9 @@ nonisolated struct RecitationTracker {
 
         // 10. Isti'adha or basmala, possibly still arriving.
         if preamble(&s, w, words, i, isLast: isLast) { return }
+
+        // 10b. Standard: the retry of the word passed over, or a skipped word.
+        if config.strictness == .standard, standardSkip(&s, words, i, w, stop: stop, isLast: isLast) { return }
 
         // 11. Anything else is a mistake on the expected word, unless the last word may still be revised.
         flag(&s, item, isLast: isLast)
