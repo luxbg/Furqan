@@ -24,6 +24,10 @@ struct QuranApp: App {
             #endif
         }
         .windowResizability(.contentSize)
+
+        Settings {
+            SettingsView().appLanguage()
+        }
     }
 }
 
