@@ -201,4 +201,96 @@ struct SessionSavingTests {
         #expect(state.afterDone == nil)  // the session is saved, its result is not drawn over the new recitation
         #expect(try box.store.sessions().count == 1)
     }
+
+    // MARK: #113 late saves
+
+    private func late(_ box: Box, state: RecitationBarState, broken: @escaping @Sendable () -> Bool) -> SessionSaving {
+        SessionSaving(state: state, makeStore: { if broken() { throw SessionStoreError(message: "locked") }; return box.store },
+                      database: { Self.database }, discard: { _ in })
+    }
+
+    /// An older save finishing while a newer one is saving must leave the newer row alone and draw nothing.
+    @Test func anOlderSaveNeverClearsANewerRecitationsRow() async throws {
+        let state = RecitationBarState(), box = try Box()
+        state.tracking = snapshot()
+        let saving = make(box, state: state)
+        state.startRecording()
+        let first = saving.begin()
+        state.endRecording(); state.startRecording()  // a second recitation begins
+        let second = saving.begin()
+        state.tracking = snapshot()
+        #expect(state.afterDone == .saving)
+        saving.present(.tooShort, ticket: first)  // the first one finishes late
+        #expect(state.afterDone == .saving, "the newer Saving state stays")
+        saving.present(.failed(try #require(SessionRecordBuilder.build(snapshot: snapshot(), database: Self.database, date: Date(), duration: 3, audioPath: nil))), ticket: first)
+        #expect(state.afterDone == .saving)
+        #expect(state.unsavedCount == 1)
+        _ = second
+    }
+
+    @Test func pendingRowSurvivesAnOlderOutcome() async throws {
+        let state = RecitationBarState(), box = try Box()
+        let saving = make(box, state: state)
+        state.tracking = snapshot(); state.startRecording()
+        let first = saving.begin()
+        state.endRecording(); state.startRecording()
+        state.tracking = snapshot()
+        let second = saving.begin()
+        #expect(state.pendingSession != nil)
+        saving.present(.tooShort, ticket: first)
+        #expect(state.pendingSession != nil, "History's Saving row belongs to the newer recitation")
+        saving.present(.tooShort, ticket: second)
+        #expect(state.pendingSession == nil)
+    }
+
+    @Test func lateFailureIsKeptAndRetrySavesIt() async throws {
+        let state = RecitationBarState(), box = try Box()
+        let broken = OSAtomicFlag(true)
+        let saving = late(box, state: state) { broken.value }
+        state.tracking = snapshot(); state.startRecording()
+        let first = saving.begin()
+        state.endRecording(); state.startRecording()  // newer recitation started before the save came back
+        await saving.finished(fin(state, nil), ticket: first)
+        #expect(state.unsavedCount == 1 && saving.lateUnsaved.count == 1)
+        state.beginPreparing()
+        #expect(state.unsavedCount == 1, "starting another recitation keeps the toast")
+        await saving.retryLateUnsaved()
+        #expect(state.unsavedCount == 1 && saving.lateUnsaved.count == 1, "still failing")
+        broken.value = false
+        await saving.retryLateUnsaved()
+        #expect(saving.lateUnsaved.isEmpty && state.unsavedCount == 0)
+        #expect(try box.store.sessions().count == 1)
+    }
+
+    /// The save toast has its own slot: a mic failure neither hides it nor is hidden by it, in either order.
+    @Test func micToastAndSaveToastDoNotShareASlot() async throws {
+        for saveFirst in [true, false] {
+            let state = RecitationBarState(), box = try Box()
+            let saving = late(box, state: state) { true }
+            state.tracking = snapshot(); state.startRecording()
+            let first = saving.begin()
+            state.endRecording(); state.startRecording()
+            if saveFirst {
+                await saving.finished(fin(state, nil), ticket: first)
+                state.failToStart(.micFailed)
+            } else {
+                state.failToStart(.micFailed)
+                await saving.finished(fin(state, nil), ticket: first)
+            }
+            #expect(state.startFailure == .micFailed && state.unsavedCount == 1 && saving.lateUnsaved.count == 1, "saveFirst \(saveFirst)")
+            state.startFailure = nil  // the mic toast times out
+            #expect(state.unsavedCount == 1, "the save toast has no timeout of its own")
+        }
+    }
+
+    @Test func saveFailureToastActionIsRetry() {
+        #expect(StartFailure.saveFailed.action == .retrySave)
+        #expect(StartFailure.saveFailed.announcement(in: .arabic) != StartFailure.saveFailed.announcement(in: .english))
+    }
+}
+
+private final class OSAtomicFlag: @unchecked Sendable {
+    private let lock = NSLock(); private var v: Bool
+    init(_ v: Bool) { self.v = v }
+    var value: Bool { get { lock.withLock { v } } set { lock.withLock { v = newValue } } }
 }

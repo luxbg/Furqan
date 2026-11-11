@@ -56,6 +56,13 @@ nonisolated extension SessionSaveOutcome {
     }
 }
 
+/// Names one save: the recitation epoch at its Done. The session's finish hook carries it, so an outcome that arrives late still knows
+/// which recitation it belongs to (#113).
+@MainActor
+final class SaveTicket {
+    fileprivate(set) var epoch: Int?
+}
+
 /// Shows the outcome of the save on the bar (`RecitationBarState.afterDone`). The save itself is `SessionSaveOutcome.persist`; everything
 /// it needs from outside is injected, so tests use an in-memory store and no recording folder.
 @MainActor
@@ -67,7 +74,12 @@ final class SessionSaving {
     private let tooShortFor: Duration
     private var unsaved: SessionRecord?
     private var tooShortTask: Task<Void, Never>?
+    /// The epoch of the latest Done; Try again and Dismiss act on that one.
     private var epoch = 0
+    /// The epoch whose placeholder row `state.pendingSession` shows.
+    private var pendingEpoch: Int?
+    /// Sessions whose save failed after a newer recitation began: kept in memory until retried or the app quits.
+    private(set) var lateUnsaved: [SessionRecord] = []
 
     /// How long "Too short to save" shows.
     static let tooShortDuration: Duration = .seconds(4)
@@ -88,21 +100,28 @@ final class SessionSaving {
 
     /// Done was tapped: the bar says "Saving…" before the audio file has even closed. Whether the session was too short is decided
     /// only from the final snapshot (`present`): words the page already shows may still be uncommitted until the tracker ends.
-    func begin() {
+    @discardableResult
+    func begin(_ given: SaveTicket? = nil) -> SaveTicket {
+        let ticket = given ?? SaveTicket()
         epoch = state.afterDoneEpoch
+        ticket.epoch = epoch
+        pendingEpoch = epoch
         state.afterDone = .saving
         let shown = state.tracking?.statuses.filter { [.correct, .correctAfterMistake, .mistakeLive, .mistakeCommitted].contains($0.value) }.keys
         if let first = shown?.min(), let last = shown?.max() {
             state.pendingSession = PendingSession(date: state.startDate ?? Date(), firstFlat: first, lastFlat: last)
         }
+        return ticket
     }
 
     /// The session loop ended and the audio file is closed; the app's `onFinished` hook saves on the loop's thread and hands the
     /// outcome here.
-    func present(_ outcome: SessionSaveOutcome) {
-        state.pendingSession = nil
-        guard epoch == state.afterDoneEpoch else {  // a new recitation started meanwhile; the row is saved, the result is not drawn
-            if case .failed(let record) = outcome { unsaved = record }
+    /// `ticket` names the recitation the outcome belongs to; without one it is the latest Done's.
+    func present(_ outcome: SessionSaveOutcome, ticket: SaveTicket? = nil) {
+        let mine = ticket?.epoch ?? epoch
+        if pendingEpoch == mine { state.pendingSession = nil; pendingEpoch = nil }  // never the row of a newer recitation
+        guard mine == state.afterDoneEpoch else {  // a new recitation started meanwhile; the row is saved, the result is not drawn
+            if case .failed(let record) = outcome { lateUnsaved.append(record); state.unsavedCount = lateUnsaved.count }
             return
         }
         switch outcome {
@@ -121,10 +140,10 @@ final class SessionSaving {
     }
 
     /// The same work as the app's hook, off the main thread (tests).
-    func finished(_ f: RecitationSession.Finished) async {
+    func finished(_ f: RecitationSession.Finished, ticket: SaveTicket? = nil) async {
         let make = makeStore, discard = discard, db = database()
         nonisolated(unsafe) let database = db
-        present(await Task.detached { SessionSaveOutcome.persist(f, database: database, makeStore: make, discard: discard) }.value)
+        present(await Task.detached { SessionSaveOutcome.persist(f, database: database, makeStore: make, discard: discard) }.value, ticket: ticket)
     }
 
     /// Try again: the session is still in memory.
@@ -135,6 +154,17 @@ final class SessionSaving {
         state.afterDone = .saving
         let make = makeStore
         present(await Task.detached { SessionSaveOutcome.save(record, makeStore: make) }.value)
+    }
+
+    /// The toast's Try again: saves the sessions kept from late failures; any that fail again keep the toast.
+    func retryLateUnsaved() async {
+        let records = lateUnsaved
+        lateUnsaved = []
+        let make = makeStore
+        for record in records {
+            if case .failed(let again) = await Task.detached(operation: { SessionSaveOutcome.save(record, makeStore: make) }).value { lateUnsaved.append(again) }
+        }
+        state.unsavedCount = lateUnsaved.count
     }
 
     /// Dismiss after a failure (or the ×): the unsaved session is dropped.

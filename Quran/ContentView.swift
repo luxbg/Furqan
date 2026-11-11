@@ -44,6 +44,7 @@ struct ContentView: View {
     @State private var hints = FirstUseHints(settings: .shared)
     @State private var hintTask: Task<Void, Never>?
     @State private var eventMonitors: [Any] = []
+    @State private var saveTicket = SaveTicket()
     @Environment(\.openSettings) private var openSettingsAction
     /// This view's window: key events from any other window (Settings, later) are not ours.
     @State private var hostWindow: NSWindow?
@@ -189,7 +190,7 @@ struct ContentView: View {
             startReciting()
         } onStopReciting: {
             MistakePopover.close()
-            savingModel.begin()
+            savingModel.begin(saveTicket)
             recitationSession?.stop()
             recitationSession = nil
         } onHistory: {
@@ -330,12 +331,22 @@ struct ContentView: View {
     }
     .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
     .overlay(alignment: .bottom) {
-        if let failure = recitationBar.startFailure {
-            StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
-                .id(failure)
-                .padding(.bottom, 110)
-                .transition(.opacity)
+        VStack(spacing: 8) {
+            if recitationBar.unsavedCount > 0 {
+                // An unsaved session is only in memory: its toast never times out and has no close, until Try again saves it.
+                StartFailureToast(failure: .saveFailed, onAction: { Task { await savingModel.retryLateUnsaved() } }, autoDismiss: false)
+                    .transition(.opacity)
+            }
+            if let failure = recitationBar.startFailure {
+                StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
+                    .id(failure)
+                    .transition(.opacity)
+            }
         }
+        .padding(.bottom, 110)
+    }
+    .onChange(of: recitationBar.unsavedCount) { old, new in
+        if new > old { AccessibilityNotification.Announcement(StartFailure.saveFailed.announcement(in: .current)).post() }
     }
     .onChange(of: recitationBar.startFailure) { _, failure in
         guard let failure else { return }
@@ -777,6 +788,7 @@ struct ContentView: View {
         switch failure.action {
         case .openSystemSettings: NSWorkspace.shared.open(MicAccess.settingsURL)
         case .tryAgain: recitationBar.beginPreparing(); startReciting()
+        case .retrySave: break  // the save toast calls the model itself
         case nil: break
         }
     }
@@ -795,11 +807,13 @@ struct ContentView: View {
         overlayRouter.close()  // reciting needs the page
         let session = RecitationSession(audio: audio, barState: recitationBar)
         let saving = savingModel
+        let ticket = SaveTicket()
+        saveTicket = ticket
         // Saved on the session's own thread, before the session counts as finished: quitting waits for it.
         session.onFinished = { finished in
             let outcome = SessionSaveOutcome.persist(finished, database: RecitationResources.load().0, makeStore: SessionSaving.defaultStore,
                                                      discard: SessionSaving.defaultDiscard)
-            Task { @MainActor in saving.present(outcome) }
+            Task { @MainActor in saving.present(outcome, ticket: ticket) }
         }
         recitationSession = session
         session.start()
