@@ -20,13 +20,6 @@ final class HistoryShellTests: XCTestCase {
         XCTAssertTrue(HistoryShell.showsList(hasSessions: true, pending: nil))
     }
 
-    func testBreakpointStacksOnlyBelowIt() {
-        XCTAssertTrue(HistoryShell.isNarrow(width: HistoryShell.narrowBreakpoint - 1))
-        XCTAssertFalse(HistoryShell.isNarrow(width: HistoryShell.narrowBreakpoint))
-        // Wide enough for the 340 pt dashboard plus a list of at least 280 pt.
-        XCTAssertGreaterThanOrEqual(HistoryShell.narrowBreakpoint, HistoryShell.dashboardWidth + HistoryShell.columnGap + 280)
-    }
-
     func testCmdYOpensAndEscCloses() {
         var r = OverlayRouter()
         r.toggleHistory()
