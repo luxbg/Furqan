@@ -245,7 +245,7 @@ struct ContentView: View {
         if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
         // QURAN_START_FAILURE=micDenied|modelMissing|micFailed: the toast for a failed start, for review screenshots.
         if let f = ProcessInfo.processInfo.environment["QURAN_START_FAILURE"] {
-            recitationBar.startFailure = ["micDenied": .micDenied, "modelMissing": .modelMissing, "micFailed": .micFailed, "saveFailed": .saveFailed][f]
+            recitationBar.startFailure = ["micDenied": .micDenied, "modelMissing": .modelMissing, "micFailed": .micFailed][f]
         }
         // QURAN_TRACK=page,n: a page recited up to its n-th word, two red, the rest ahead; no microphone.
         if let n = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").compactMap({ Int($0) }), n.count == 2,
