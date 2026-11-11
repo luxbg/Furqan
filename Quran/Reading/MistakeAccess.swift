@@ -5,6 +5,8 @@ final class MistakeAccessLayer: NSView {
     var onLayout: (() -> Void)?
     /// Where keyboard focus goes when the key that had it goes away and no other key is left.
     weak var fallbackFocus: NSView?
+    /// True only while `show` hands focus back to `fallbackFocus`.
+    private(set) var restoringFocus = false
     private var keys: [String: MistakeKey] = [:]
     override var isFlipped: Bool { true }  // the page's client coordinates
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -92,6 +94,7 @@ final class MistakeAccessLayer: NSView {
             // Focus goes to the nearest key that is left in reading order: the next one, else the previous one, else the page.
             let alive = { (k: MistakeKey) in ordered.contains { $0 === k } }
             let heir = before[(focused + 1)...].first(where: alive) ?? before[..<focused].last(where: alive)
+            restoringFocus = true; defer { restoringFocus = false }  // the page refuses focus once it has no keys, except to take it back now
             window?.makeFirstResponder(heir ?? fallbackFocus)
         }
         if changed { NSAccessibility.post(element: self, notification: .layoutChanged) }
