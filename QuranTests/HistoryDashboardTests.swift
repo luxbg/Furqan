@@ -16,35 +16,50 @@ final class HistoryDashboardTests: XCTestCase {
         XCTAssertEqual([m.current, m.longest], [0, 0])
         XCTAssertFalse(m.hasSessions)
         XCTAssertEqual(m.days.count, 35)
-        XCTAssertTrue(m.days.allSatisfy { $0.cell == .empty })
+        XCTAssertTrue(m.days.allSatisfy { $0.sessions == 0 })
         XCTAssertTrue(m.chart(.month).isEmpty)
         XCTAssertNil(m.chart(.month).average)
     }
 
-    func testCalendarMarksStreakAndOtherSessionDays() {
-        // Today, yesterday, 2 days ago = streak of 3; 5 days ago = a session outside it.
-        let m = model([row(daysAgo: 0, acc: 0.9), row(daysAgo: 1, acc: 0.9), row(daysAgo: 2, acc: 0.9), row(daysAgo: 5, acc: 0.8)])
+    func testCalendarLevelsFollowSessionsPerDay() {
+        let rows = [row(daysAgo: 0, acc: 0.9), row(daysAgo: 0, acc: 0.9, hour: 12), row(daysAgo: 0, acc: 0.9, hour: 15), row(daysAgo: 1, acc: 0.9), row(daysAgo: 2, acc: 0.9)]
+            + (0..<5).map { row(daysAgo: 5, acc: 0.8, hour: 6 + $0) }
+        let m = model(rows)
         XCTAssertEqual([m.current, m.longest], [3, 3])
         XCTAssertTrue(m.doneToday)
-        let cells = m.days.map(\.cell)
-        XCTAssertEqual(Array(cells.suffix(3)), [.streak, .streak, .streak])
-        XCTAssertEqual(cells[34 - 5], .session)
+        XCTAssertEqual(m.days.count, 35)
+        XCTAssertEqual(m.days.suffix(3).map(\.sessions), [1, 1, 3])   // 2 days ago, yesterday, today (3 sessions)
+        XCTAssertEqual(m.days.suffix(3).map(\.level), [1, 1, 3])
+        XCTAssertEqual(m.days[34 - 5].level, 4)
+        XCTAssertEqual(m.days[0].level, 0)
         XCTAssertEqual(m.sessionDaysShown, 4)
         XCTAssertTrue(m.days.last!.isToday)
         XCTAssertEqual(m.days.filter(\.isToday).count, 1)
+        XCTAssertEqual((0...6).map { DashboardModel.level(sessions: $0) }, [0, 1, 2, 3, 3, 4, 4])
     }
 
     func testStreakStillAliveBeforeTodaysSession() {
         let m = model([row(daysAgo: 1, acc: 0.9), row(daysAgo: 2, acc: 0.9)])
         XCTAssertEqual(m.current, 2)
         XCTAssertFalse(m.doneToday)
-        XCTAssertEqual(Array(m.days.map(\.cell).suffix(3)), [.streak, .streak, .empty])
+        XCTAssertEqual(m.days.suffix(3).map(\.sessions), [1, 1, 0])
     }
 
     func testBrokenStreakShowsLongestOnly() {
         let m = model([row(daysAgo: 10, acc: 0.9), row(daysAgo: 11, acc: 0.9), row(daysAgo: 12, acc: 0.9)])
         XCTAssertEqual([m.current, m.longest], [0, 3])
-        XCTAssertFalse(m.days.contains { $0.cell == .streak })
+    }
+
+    func testChartSpansFirstToLastSessionDay() {
+        let c = model([row(daysAgo: 20, acc: 0.9), row(daysAgo: 3, acc: 0.8), row(daysAgo: 0, acc: 0.7)]).chart(.month)
+        XCTAssertEqual(c.domain, 9...29)                       // no empty padding before the first or after the last session
+        XCTAssertEqual(c.labelDays, [9, 19, 29])
+        let one = model([row(daysAgo: 2, acc: 0.9)]).chart(.week)
+        XCTAssertEqual(one.domain, 3...5)                      // a lone day gets a day either side
+        XCTAssertEqual(one.labelDays, [4])
+        let two = model([row(daysAgo: 3, acc: 0.9), row(daysAgo: 0, acc: 0.9)]).chart(.week)
+        XCTAssertEqual(two.labelDays.count, 2)
+        XCTAssertEqual(model([]).chart(.month).domain, 0...29)
     }
 
     func testChartWindowsAverageAndDots() {
@@ -89,12 +104,17 @@ final class HistoryDashboardTests: XCTestCase {
         XCTAssertEqual(ar.points(4, range: .week).filter { $0 != "\u{2068}" && $0 != "\u{2069}" }, "+4 نقاط عن الأسبوع الماضي")  // minus the bidi isolates Foundation adds around %@
         XCTAssertEqual(en.today, "Today")
         XCTAssertEqual(ar.today, "اليوم")
+        XCTAssertEqual(en.sessionsCount(0), "No sessions")
+        XCTAssertEqual(en.sessionsCount(1), "1 session")
+        XCTAssertEqual(ar.sessionsCount(2), "جلستان")
     }
 
     func testAccessibilityLabels() {
         let m = model([row(daysAgo: 0, acc: 0.9), row(daysAgo: 1, acc: 0.8)])
         let en = HistoryText(language: .english, calendar: cal), ar = HistoryText(language: .arabic, calendar: cal)
         XCTAssertEqual(en.streakLabel(m), "Streak: 2 days. Longest: 2 days")
+        XCTAssertEqual(en.dayLabel(m.days.last!), "Today, Friday, March 20, 1 session")
+        XCTAssertEqual(en.dayLabel(m.days[0]), "Saturday, February 14, No sessions")
         XCTAssertEqual(en.calendarLabel(m), "Last 5 weeks, 2 days with a session")
         XCTAssertEqual(en.chartLabel(m.chart(.week), range: .week), "Average accuracy 85% over the last 7 days.")
         XCTAssertEqual(en.chartLabel(model([]).chart(.month), range: .month), "Average accuracy. No sessions in the last 30 days")

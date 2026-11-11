@@ -7,8 +7,8 @@ import Charts
 /// Pure: built from `SessionStatsRow`s with the calendar and "now" passed in. Session duration is never shown.
 nonisolated struct DashboardModel {
     enum Range: Int, CaseIterable { case week = 7, month = 30 }
-    enum Cell { case empty, session, streak }
-    struct Day { var date: Date; var cell: Cell; var isToday: Bool }
+    /// One calendar cell: how many sessions that day, and the colour step (0 none ... 4 most) it is drawn with.
+    struct Day { var date: Date; var sessions: Int; var isToday: Bool; var level: Int { DashboardModel.level(sessions: sessions) } }
 
     /// `day` counts from the oldest day of the range (0) to today (`days - 1`); `percent` is 0...100.
     struct Chart {
@@ -21,10 +21,17 @@ nonisolated struct DashboardModel {
         /// Whole points against the period before; nil when either period has no session.
         var change: Int?
         var ticks: [Int]
+        /// Days (`day` values) the x axis spans: first to last day with a session, so the line runs edge to edge. One lone day gets a day either side.
+        var domain: ClosedRange<Int>
+        /// Days to label under the plot, oldest first: both ends and, when there is room, the days between.
+        var labelDays: [Int]
         var isEmpty: Bool { dots.isEmpty }
     }
 
     static let calendarDays = 35
+
+    /// GitHub-style steps: 1, 2, 3-4, 5+ sessions in a day.
+    static func level(sessions n: Int) -> Int { n <= 0 ? 0 : n == 1 ? 1 : n == 2 ? 2 : n <= 4 ? 3 : 4 }
 
     let current: Int
     let longest: Int
@@ -40,17 +47,16 @@ nonisolated struct DashboardModel {
         (current, longest) = HistoryStats.streaks(of: rows.map(\.date), now: now, calendar: calendar)
         hasSessions = !rows.isEmpty
         let today = calendar.startOfDay(for: now)
-        let sessionDays = Set(rows.map { calendar.startOfDay(for: $0.date) })
-        doneToday = sessionDays.contains(today)
-        let end = doneToday ? today : calendar.date(byAdding: .day, value: -1, to: today)!
-        let streakDays = Set((0..<current).map { calendar.date(byAdding: .day, value: -$0, to: end)! })
+        var perDay: [Date: Int] = [:]
+        for r in rows { perDay[calendar.startOfDay(for: r.date), default: 0] += 1 }
+        doneToday = perDay[today] != nil
         days = (0..<Self.calendarDays).reversed().map { i in
             let d = calendar.date(byAdding: .day, value: -i, to: today)!
-            return Day(date: d, cell: streakDays.contains(d) ? .streak : sessionDays.contains(d) ? .session : .empty, isToday: i == 0)
+            return Day(date: d, sessions: perDay[d] ?? 0, isToday: i == 0)
         }
     }
 
-    var sessionDaysShown: Int { days.filter { $0.cell != .empty }.count }
+    var sessionDaysShown: Int { days.filter { $0.sessions > 0 }.count }
 
     func chart(_ range: Range) -> Chart {
         let n = range.rawValue, today = calendar.startOfDay(for: now)
@@ -62,10 +68,14 @@ nonisolated struct DashboardModel {
         // Axis floor follows the lowest score so a weak week still shows; steps of 10, or 20 when the span is tall.
         var lo = min(80, Int((dots.map(\.percent).min() ?? 80) / 10) * 10)
         if 100 - lo > 40 { lo = lo / 20 * 20 }
+        let first = line.first?.day ?? 0, last = line.last?.day ?? n - 1
+        let domain = first == last ? (first - 1)...(last + 1) : first...last
+        let span = last - first, count = line.isEmpty || span == 0 ? 1 : span >= 21 ? 4 : span >= 6 ? 3 : 2
+        let labelDays = count == 1 ? [first] : (0..<count).map { first + Int((Double($0) * Double(span) / Double(count - 1)).rounded()) }
         return Chart(start: start, days: n, line: line, dots: dots,
                      average: inRange.isEmpty ? nil : inRange.map(\.accuracy).reduce(0, +) / Double(inRange.count) * 100,
                      change: HistoryStats.change(rows, days: n, now: now, calendar: calendar).map { Int(($0 * 100).rounded()) },
-                     ticks: Array(stride(from: lo, through: 100, by: 100 - lo > 40 ? 20 : 10)))
+                     ticks: Array(stride(from: lo, through: 100, by: 100 - lo > 40 ? 20 : 10)), domain: domain, labelDays: labelDays)
     }
 }
 
@@ -81,6 +91,13 @@ extension HistoryText {
     }
     func axisDate(_ d: Date) -> String { d.formatted(Date.FormatStyle(locale: locale, calendar: calendar).month(.abbreviated).day()) }
     var today: String { s("Today") }
+    func sessionsCount(_ n: Int) -> String { s("\(n) sessions") }
+    /// One calendar cell for VoiceOver: "Today, Wednesday 11 November, 2 sessions".
+    func dayLabel(_ d: DashboardModel.Day) -> String {
+        let date = d.date.formatted(Date.FormatStyle(locale: locale, calendar: calendar).weekday(.wide).month(.wide).day())
+        let base = s("\(date), \(sessionsCount(d.sessions))")
+        return d.isToday ? s("\(today), \(base)") : base
+    }
 
     func streakLabel(_ m: DashboardModel) -> String {
         m.current == 0 ? s("No streak. \(longest(m.longest))") : s("Streak \(daysCount(m.current)). \(longest(m.longest))")
@@ -101,7 +118,7 @@ struct HistoryDashboard: View {
     @Environment(\.locale) private var envLocale
     @Environment(\.layoutDirection) private var direction
     @State private var range = DashboardModel.Range.month
-    @ScaledMetric(relativeTo: .callout) private var dot: CGFloat = 14
+    @ScaledMetric(relativeTo: .callout) private var dot: CGFloat = 16
     @ScaledMetric(relativeTo: .callout) private var chartHeight: CGFloat = 150
 
     private var text: HistoryText {
@@ -111,7 +128,7 @@ struct HistoryDashboard: View {
     var body: some View {
         let text = text, chart = model.chart(range)
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 12) { streakCard(text); accuracyCard(text, chart).frame(minWidth: 300) }
+            HStack(alignment: .top, spacing: 12) { streakCard(text); accuracyCard(text, chart).frame(minWidth: 300) }.fixedSize(horizontal: false, vertical: true)  // both cards as tall as the taller
             VStack(spacing: 12) { streakCard(text); accuracyCard(text, chart) }
         }
         .accessibilityElement(children: .contain)
@@ -121,7 +138,7 @@ struct HistoryDashboard: View {
     // MARK: Streak
 
     private func streakCard(_ text: HistoryText) -> some View {
-        let m = model, empty = !m.hasSessions
+        let m = model
         return KitCard {
             VStack(alignment: .leading, spacing: 2) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -132,10 +149,12 @@ struct HistoryDashboard: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(text.streakLabel(m))
-                grid(m, text: text).padding(.top, 8)
-                Text("Last 5 weeks").font(.callout).foregroundStyle(Theme.textSecondary).padding(.top, 6)
+                Spacer(minLength: 10)
+                grid(m, text: text)
+                Text("Last 5 weeks").font(.callout).foregroundStyle(Theme.textSecondary).padding(.top, 8)
             }
             .padding(16)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -143,31 +162,34 @@ struct HistoryDashboard: View {
     private func grid(_ m: DashboardModel, text: HistoryText) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(0..<5, id: \.self) { row in
-                HStack(spacing: 6) { ForEach(0..<7, id: \.self) { cell(m.days[row * 7 + $0]) } }
+                HStack(spacing: 6) { ForEach(0..<7, id: \.self) { cell(m.days[row * 7 + $0], text: text) } }
             }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(text.calendarLabel(m))
     }
 
-    private func cell(_ d: DashboardModel.Day) -> some View {
+    /// GitHub-style: a neutral dot for no sessions, then four steps of gold, stronger with more sessions that day.
+    private func cell(_ d: DashboardModel.Day, text: HistoryText) -> some View {
         Circle()
-            .fill(d.cell == .streak ? Theme.gold : d.cell == .session ? Theme.line : .clear)
-            .overlay(Circle().strokeBorder(d.cell == .streak ? Theme.gold : Theme.line, lineWidth: 1.5))
+            .fill(d.level == 0 ? Theme.raised : Theme.gold.opacity([0, 0.3, 0.5, 0.75, 1][d.level]))
             .frame(width: dot, height: dot)
             .padding(2)
             .overlay(Circle().strokeBorder(d.isToday ? Theme.text : .clear, lineWidth: 1.5))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text.dayLabel(d))
     }
 
     // MARK: Accuracy
 
     private func accuracyCard(_ text: HistoryText, _ chart: DashboardModel.Chart) -> some View {
-        KitCard {
+        let title = Text("Average accuracy").font(.callout).foregroundStyle(Theme.textSecondary)
+        let toggle = KitSegmentedControl(options: [(DashboardModel.Range.week, "7 days"), (.month, "30 days")], selection: $range).fixedSize()
+        return KitCard {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Average accuracy").font(.callout).foregroundStyle(Theme.textSecondary)
-                    Spacer(minLength: 8)
-                    KitSegmentedControl(options: [(DashboardModel.Range.week, "7 days"), (.month, "30 days")], selection: $range).frame(width: 190)
+                ViewThatFits(in: .horizontal) {  // at large type or in Arabic the toggle drops under the title instead of clipping
+                    HStack(alignment: .center) { title; Spacer(minLength: 8); toggle }
+                    VStack(alignment: .leading, spacing: 6) { title; toggle }
                 }
                 HStack(alignment: .firstTextBaseline) {
                     Text(chart.average.map(text.percent) ?? "—").font(.title.weight(.semibold)).foregroundStyle(chart.average == nil ? Theme.textTertiary : Theme.good)
@@ -178,28 +200,33 @@ struct HistoryDashboard: View {
                 }
                 chartView(chart, text: text)
                     .frame(height: chartHeight)
-                    .padding(.bottom, 2)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(text.chartLabel(chart, range: range))
                 if !chart.isEmpty { axisLabels(chart, text: text) }
             }
             .padding(16)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 
-    /// Oldest day and "Today" under the plot: oldest on the left in English, on the right in Arabic.
+    /// A few evenly spaced days under the plot, oldest on the left in English and on the right in Arabic.
     private func axisLabels(_ c: DashboardModel.Chart, text: HistoryText) -> some View {
-        let oldest = Text(text.axisDate(c.start)), newest = Text(text.today)
-        return HStack { if direction == .rightToLeft { newest; Spacer(); oldest } else { oldest; Spacer(); newest } }
-            .font(.subheadline).foregroundStyle(Theme.textSecondary)
-            .environment(\.layoutDirection, .leftToRight)
-            .accessibilityHidden(true)
+        let days = direction == .rightToLeft ? Array(c.labelDays.reversed()) : c.labelDays
+        func label(_ day: Int) -> String { day == c.days - 1 ? text.today : text.axisDate(Calendar.current.date(byAdding: .day, value: day, to: c.start) ?? c.start) }
+        return HStack(spacing: 0) {
+            if days.count == 1 { Spacer(); Text(label(days[0])); Spacer() }
+            else { ForEach(days.indices, id: \.self) { i in Text(label(days[i])); if i < days.count - 1 { Spacer(minLength: 4) } } }
+        }
+        .font(.subheadline).foregroundStyle(Theme.textSecondary).lineLimit(1)
+        .padding(direction == .rightToLeft ? .trailing : .leading, 28)  // the plot starts after the y-axis labels
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
     }
 
     private func chartView(_ c: DashboardModel.Chart, text: HistoryText) -> some View {
         // Newest on the right in English, on the left in Arabic (#68); the chart is flipped by hand rather than by layout direction.
-        let rtl = direction == .rightToLeft, last = c.days - 1
-        func x(_ day: Int) -> Int { rtl ? last - day : day }
+        let rtl = direction == .rightToLeft, mirror = c.domain.lowerBound + c.domain.upperBound
+        func x(_ day: Int) -> Int { rtl ? mirror - day : day }
         let lo = c.ticks.first ?? 80
         return Chart {
             ForEach(0..<c.line.count, id: \.self) { i in
@@ -211,7 +238,7 @@ struct HistoryDashboard: View {
                 PointMark(x: .value("Day", x(c.dots[i].day)), y: .value("Accuracy", c.dots[i].percent)).symbolSize(26).foregroundStyle(Theme.good)
             }
         }
-        .chartXScale(domain: 0...last, range: .plotDimension(padding: 8))
+        .chartXScale(domain: c.domain)
         .chartYScale(domain: lo...100)
         .chartYAxis {
             AxisMarks(position: rtl ? .trailing : .leading, values: c.ticks) { v in
@@ -230,23 +257,24 @@ struct HistoryDashboard: View {
     }
 }
 
-/// Loads the stats rows (light, no words or audio) and shows the banner; reloads when a session finishes saving.
+/// Loads the stats rows (light, no words or audio) and shows the banner; reloads when a session finishes saving and when the day changes.
 struct HistoryDashboardSlot: View {
     let hasSessions: Bool
     var store: SessionStore?
     var pending: PendingSession?
     @State private var model: DashboardModel?
+    @State private var day = Calendar.current.startOfDay(for: Date())
 
     var body: some View {
         Group {
-            if let m = model ?? (hasSessions ? nil : Self.empty) { HistoryDashboard(model: m) } else { Color.clear.frame(height: 200) }  // keeps the list from jumping
+            if let m = model ?? (hasSessions ? nil : DashboardModel(rows: [], now: Date(), calendar: .current)) { HistoryDashboard(model: m) } else { Color.clear.frame(height: 200) }  // keeps the list from jumping
         }
-        .task(id: Reload(pending: pending, store: store.map(ObjectIdentifier.init), hasSessions: hasSessions)) {
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in day = Calendar.current.startOfDay(for: Date()) }  // past midnight the streak and windows move on
+        .task(id: Reload(pending: pending, store: store.map(ObjectIdentifier.init), hasSessions: hasSessions, day: day)) {
             guard pending == nil else { return }  // the placeholder row is still saving
             model = DashboardModel(rows: (try? store?.statsRows()) ?? [], now: Date(), calendar: .current)
         }
     }
 
-    private struct Reload: Hashable { var pending: PendingSession?; var store: ObjectIdentifier?; var hasSessions: Bool }
-    private static let empty = DashboardModel(rows: [], now: Date(), calendar: .current)
+    private struct Reload: Hashable { var pending: PendingSession?; var store: ObjectIdentifier?; var hasSessions: Bool; var day: Date }
 }
