@@ -7,6 +7,8 @@ nonisolated enum WordRenderState: Int {
     case ahead = 6
     /// A red word the reader marked correct (#66): drawn green, not counted. Only ever set from the saved session, never by the tracker.
     case fixed = 7
+    /// Standard's wrong word: its text drawn red and underlined at once (the underline is the cue that isn't colour).
+    case redUnderlined = 8
 
     init(_ status: WordStatus) {
         switch status {
@@ -26,7 +28,7 @@ nonisolated enum WordRenderState: Int {
         case .red: return 2
         case .fixed: return 1
         case .masked: return 3
-        case .underlined: return 5
+        case .underlined, .redUnderlined: return 5
         }
     }
 
@@ -41,13 +43,13 @@ nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database
     for flat in database.flatIndicesByPage[page] ?? [] {
         var state = flat == snapshot.currentWord ? WordRenderState.current : WordRenderState(snapshot.status(of: flat))
         // Standard shows the wrong word, red, the moment it is judged; Strict keeps it hidden under an underline.
-        if snapshot.strictness == .standard, state == .underlined { state = .red }
-        if markedCorrect.contains(flat), state == .underlined || state == .red { state = .fixed }
+        if snapshot.strictness == .standard, state == .underlined { state = .redUnderlined }
+        if markedCorrect.contains(flat), state == .underlined || state == .red || state == .redUnderlined { state = .fixed }
         for id in database.slot(atFlatIndex: flat).svgElementIds {
             states[id] = states[id].map { .merged($0, state) } ?? state
         }
         // A stop mark follows its word, but only the word itself gets the underline.
-        let mark: WordRenderState = state == .underlined ? .masked : state
+        let mark: WordRenderState = state == .underlined ? .masked : state == .redUnderlined ? .red : state
         for id in database.slot(atFlatIndex: flat).waqfSvgElementIds {
             states[id] = states[id].map { .merged($0, mark) } ?? mark
         }

@@ -58,7 +58,7 @@ nonisolated struct WordReveal: Equatable {
             if reduceMotion { continue }
             let hidden = was == 1 || was == 3
             if was == 5 && to == 0 { settles.append(id) }
-            else if hidden && [0, 2, 5, 6].contains(to) { ins.append(id) }
+            else if hidden && [0, 2, 5, 6, 8].contains(to) { ins.append(id) }
             else if was == 6 && to == 1 { outs.append(id) }
         }
         ins.sort { a, b in let (x, y) = (order(a), order(b)); return x.row != y.row ? x.row < y.row : x.x > y.x }
