@@ -41,7 +41,7 @@ nonisolated struct VersePosition: Equatable {
 // MARK: Rows and days
 
 /// A session being saved after Stop: shown as a placeholder row until the store has it.
-nonisolated struct PendingSession: Equatable {
+nonisolated struct PendingSession: Equatable, Hashable {
     var date: Date
     var firstFlat: Int
     var lastFlat: Int
@@ -110,7 +110,7 @@ nonisolated struct HistoryText {
     /// Page numbers are Arabic-Indic in Arabic whatever the digit style says.
     var pageLocale: Locale { language == .arabic ? Locale(identifier: "ar@numbers=arab") : language.locale }
 
-    private func s(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: language.bundle, locale: locale) }
+    func s(_ key: String.LocalizationValue) -> String { String(localized: key, bundle: language.bundle, locale: locale) }
     func num(_ n: Int, _ l: Locale? = nil) -> String { n.formatted(.number.grouping(.never).locale(l ?? locale)) }
 
     // Days

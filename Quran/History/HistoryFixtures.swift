@@ -2,7 +2,7 @@
 import Foundation
 
 /// Sessions in order get ids 1...: 1 = 36:1-12 (4 mistakes), 2 = no mistakes, 3 = no recording (9 mistakes), 8 = long list (22). Open one with QURAN_OVERLAY=session:N.
-/// QURAN_HISTORY_FIXTURE=normal|long: an in-memory History full of made-up sessions, for review screenshots. Never touches the real store.
+/// QURAN_HISTORY_FIXTURE=normal|long|empty: an in-memory History full of made-up sessions, for review screenshots. Never touches the real store.
 enum HistoryFixtures {
     /// QURAN_HISTORY_SAVING=1: a placeholder row as if a session had just stopped.
     static func pending(environment: [String: String] = ProcessInfo.processInfo.environment) -> PendingSession? {
@@ -44,6 +44,7 @@ enum HistoryFixtures {
                                               words: red.enumerated().map { WordResult(flat: $1, outcome: .mistake, markedCorrect: $0 % 5 == 1 && $0 / 5 < marked, audioOffset: at($0)) },
                                               mistakes: records))
         }
+        if kind == "empty" { return store }  // a new user: no sessions
         add(day: 0, hour: 18, minute: 5, 36, 1, 36, 12, acc: 0.88, mistakes: 4, recording: true)
         add(day: 0, hour: 8, minute: 12, 1, 1, 2, 5, acc: 1, mistakes: 0, recording: true)
         add(day: 1, hour: 21, minute: 30, 18, 1, 18, 10, acc: 0.72, mistakes: 9, recording: false)
