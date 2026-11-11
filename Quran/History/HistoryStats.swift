@@ -10,15 +10,17 @@ nonisolated enum HistoryStats {
     /// (yesterday was the last session day). Days are the calendar's own, so a 23 or 25 hour DST day is still one day.
     static func streaks(of dates: [Date], now: Date, calendar: Calendar) -> (current: Int, longest: Int) {
         let days = Set(dates.map { calendar.startOfDay(for: $0) }).sorted()
+        // Not `date(byAdding:)` alone: on a day whose midnight does not exist (São Paulo before 2019) it keeps the 01:00 time of day.
+        func next(_ d: Date) -> Date? { calendar.date(byAdding: .day, value: 1, to: d).map { calendar.startOfDay(for: $0) } }
         var longest = 0, run = 0, previous: Date?
         for day in days {
-            if let previous, calendar.date(byAdding: .day, value: 1, to: previous) == day { run += 1 } else { run = 1 }
+            if let previous, next(previous) == day { run += 1 } else { run = 1 }
             longest = max(longest, run)
             previous = day
         }
         guard let last = days.last else { return (0, 0) }
         let today = calendar.startOfDay(for: now)
-        guard last == today || calendar.date(byAdding: .day, value: 1, to: last) == today else { return (0, longest) }
+        guard last == today || next(last) == today else { return (0, longest) }
         return (run, longest)
     }
 

@@ -66,6 +66,28 @@ final class StartFailureTests: XCTestCase {
         }
     }
 
+    // Pure checks: none needs the bundled model, so they run on a fresh clone too.
+
+    func testFailToStartLeavesTheBarIdleWithTheReason() {
+        let bar = RecitationBarState()
+        bar.beginPreparing()
+        bar.failToStart(.micDenied)
+        XCTAssertFalse(bar.isPreparing); XCTAssertFalse(bar.isRecording)
+        XCTAssertEqual(bar.startFailure, .micDenied)
+        bar.failToStart(.micFailed)                                 // a later failure replaces the reason
+        XCTAssertEqual(bar.startFailure, .micFailed)
+    }
+
+    func testEveryFailureHasItsOwnWordsAndSymbol() {
+        let all = [StartFailure.micDenied, .modelMissing, .micFailed]
+        XCTAssertEqual(Set(all.map(\.titleKey)).count, 3)
+        XCTAssertEqual(Set(all.map(\.detailKey)).count, 3)
+        XCTAssertEqual(StartFailure.modelMissing.symbol, "shippingbox")
+        XCTAssertNil(StartFailure.modelMissing.actionKey)
+        XCTAssertNotNil(StartFailure.micDenied.actionKey); XCTAssertNotNil(StartFailure.micFailed.actionKey)
+        for f in all { XCTAssertTrue(f.announcement(in: .english).contains(". ")) }   // "Title. Detail"
+    }
+
     func testEmptyHistoryShowsTheInvitationNotTheList() {
         XCTAssertFalse(HistoryShell.showsList(hasSessions: false, pending: nil))
     }
