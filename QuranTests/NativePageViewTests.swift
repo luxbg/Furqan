@@ -79,6 +79,67 @@ final class NativePageAccessTests: XCTestCase {
     }
 }
 
+/// Accessibility of the native page: its label, and where keyboard focus goes when the last key goes away.
+@MainActor
+final class NativePageA11yTests: XCTestCase {
+    private func hosted(states: [String: Int]) async throws -> (NSHostingView<AnyView>, NSWindow, NativePageContainer) {
+        let size = CGSize(width: 520, height: 760)
+        let url = try XCTUnwrap(QuranPageStore().svgURL(for: 415))
+        let page = NativeMushafPage(svgURL: url, wordStates: states, accessibilityLabel: "Quran page 415", mistakeSpeech: { ("Wrong word", $0) }).frame(width: size.width, height: size.height)
+        let host = NSHostingView(rootView: AnyView(page))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFrontRegardless()
+        func find(_ v: NSView) -> NativePageContainer? { (v as? NativePageContainer) ?? v.subviews.lazy.compactMap(find).first }
+        for _ in 0..<200 where PageScenes.cached(page: 415) == nil || find(host)?.model.scene == nil { try await Task.sleep(for: .milliseconds(25)) }
+        host.layoutSubtreeIfNeeded()
+        let container = try XCTUnwrap(find(host))
+        container.refreshAccessibility()
+        return (host, window, container)
+    }
+
+    private func mistakeStates() throws -> [String: Int] {
+        let db = Q.database, flats = try XCTUnwrap(db.flatIndicesByPage[415])
+        var st: [String: Int] = [:]
+        for k in [3, 9] { for id in db.slot(atFlatIndex: flats[k]).svgElementIds { st[id] = 2 } }
+        return st
+    }
+
+    /// The page's "Quran page N" label is still on the page's element once the mistake keys are inside it.
+    func testPageLabelSurvivesItsKeys() async throws {
+        let (host, window, container) = try await hosted(states: mistakeStates())
+        defer { window.orderOut(nil) }
+        XCTAssertFalse(container.access.words.isEmpty)
+        func labels(_ e: Any, _ depth: Int = 0) -> [String] {
+            guard depth < 12 else { return [] }
+            let l = ((e as? NSObject)?.value(forKey: "accessibilityLabel") as? String).map { [$0] } ?? []
+            let kids = ((e as? NSObject)?.value(forKey: "accessibilityChildren") as? [Any]) ?? []
+            return l + kids.flatMap { labels($0, depth + 1) }
+        }
+        XCTAssertTrue(labels(host).contains("Quran page 415"), "labels: \(labels(host))")
+    }
+
+    /// When the last key goes away while it has focus, focus lands on the page, not on the window.
+    func testFocusStaysOnThePageWhenTheLastKeyGoes() async throws {
+        let (_, window, container) = try await hosted(states: mistakeStates())
+        defer { window.orderOut(nil) }
+        XCTAssertTrue(window.makeFirstResponder(container.access.words[0]))
+        container.mistakeSpeech = nil
+        container.refreshAccessibility()
+        XCTAssertTrue(container.access.words.isEmpty)
+        XCTAssertTrue(window.firstResponder === container, "focus is on the page, not dropped to the window")
+        XCTAssertFalse(container.canBecomeKeyView, "and Tab does not stop on a page with no keys")
+    }
+
+    /// A page with no mistakes does no geometry work and has no keys.
+    func testNoMistakesNoSpots() async throws {
+        let (_, window, container) = try await hosted(states: [:])
+        defer { window.orderOut(nil) }
+        XCTAssertTrue(container.spots().isEmpty)
+        XCTAssertTrue(container.access.words.isEmpty)
+    }
+}
+
 /// A picture sequence of the eye reveal across a spread (pages 415 right, 416 left): the right page from the current line, then the left.
 @MainActor
 final class SpreadRevealSequenceTests: XCTestCase {
