@@ -65,7 +65,7 @@ nonisolated struct DashboardModel {
         for r in rows { perDay[calendar.startOfDay(for: r.date), default: 0] += 1 }
         doneToday = perDay[today] != nil
         days = (0..<Self.calendarDays).reversed().map { i in
-            let d = calendar.date(byAdding: .day, value: -i, to: today)!
+            let d = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -i, to: today)!)   // startOfDay: see HistoryStats.streaks
             return Day(date: d, sessions: perDay[d] ?? 0, isToday: i == 0)
         }
     }
