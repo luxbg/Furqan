@@ -86,6 +86,8 @@ struct StartFailureToast: View {
     let failure: StartFailure
     let onAction: () -> Void
     var onExpire: () -> Void = {}
+    /// False for a toast that guards unsaved work: it stays until the work is saved.
+    var autoDismiss = true
     /// VoiceOver is read once per toast; tests and screenshots leave it off.
     var voiceOverRunning: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
 
@@ -100,7 +102,7 @@ struct StartFailureToast: View {
                 timer = ToastTimer()
                 while !Task.isCancelled {
                     timer.voiceOver = voiceOverRunning()
-                    if timer.expired(at: ProcessInfo.processInfo.systemUptime) { onExpire(); return }
+                    if autoDismiss, timer.expired(at: ProcessInfo.processInfo.systemUptime) { onExpire(); return }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
             }

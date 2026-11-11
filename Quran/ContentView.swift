@@ -331,12 +331,22 @@ struct ContentView: View {
     }
     .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
     .overlay(alignment: .bottom) {
-        if let failure = recitationBar.startFailure {
-            StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
-                .id(failure)
-                .padding(.bottom, 110)
-                .transition(.opacity)
+        VStack(spacing: 8) {
+            if recitationBar.unsavedCount > 0 {
+                // An unsaved session is only in memory: its toast never times out and has no close, until Try again saves it.
+                StartFailureToast(failure: .saveFailed, onAction: { Task { await savingModel.retryLateUnsaved() } }, autoDismiss: false)
+                    .transition(.opacity)
+            }
+            if let failure = recitationBar.startFailure {
+                StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
+                    .id(failure)
+                    .transition(.opacity)
+            }
         }
+        .padding(.bottom, 110)
+    }
+    .onChange(of: recitationBar.unsavedCount) { old, new in
+        if new > old { AccessibilityNotification.Announcement(StartFailure.saveFailed.announcement(in: .current)).post() }
     }
     .onChange(of: recitationBar.startFailure) { _, failure in
         guard let failure else { return }
@@ -778,7 +788,7 @@ struct ContentView: View {
         switch failure.action {
         case .openSystemSettings: NSWorkspace.shared.open(MicAccess.settingsURL)
         case .tryAgain: recitationBar.beginPreparing(); startReciting()
-        case .retrySave: Task { await savingModel.retryLateUnsaved() }
+        case .retrySave: break  // the save toast calls the model itself
         case nil: break
         }
     }

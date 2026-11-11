@@ -130,11 +130,13 @@ final class RecitationBarState {
 
     func beginPreparing() {
         isPreparing = true
-        if startFailure != .saveFailed { startFailure = nil }  // an unsaved session still waits on its toast
+        startFailure = nil
     }
 
     /// Why the last start failed (#51): shown as a toast until it is acted on, dismissed, or a new start begins.
     var startFailure: StartFailure?
+    /// Sessions whose save failed after a newer recitation began (#113). Its own toast, apart from `startFailure`, that stays until they are saved.
+    var unsavedCount = 0
 
     /// The session could not begin: the bar goes back to idle and says why.
     func failToStart(_ failure: StartFailure) {

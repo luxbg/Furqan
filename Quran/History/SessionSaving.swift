@@ -121,7 +121,7 @@ final class SessionSaving {
         let mine = ticket?.epoch ?? epoch
         if pendingEpoch == mine { state.pendingSession = nil; pendingEpoch = nil }  // never the row of a newer recitation
         guard mine == state.afterDoneEpoch else {  // a new recitation started meanwhile; the row is saved, the result is not drawn
-            if case .failed(let record) = outcome { lateUnsaved.append(record); state.startFailure = .saveFailed }
+            if case .failed(let record) = outcome { lateUnsaved.append(record); state.unsavedCount = lateUnsaved.count }
             return
         }
         switch outcome {
@@ -164,7 +164,7 @@ final class SessionSaving {
         for record in records {
             if case .failed(let again) = await Task.detached(operation: { SessionSaveOutcome.save(record, makeStore: make) }).value { lateUnsaved.append(again) }
         }
-        if !lateUnsaved.isEmpty { state.startFailure = .saveFailed }
+        state.unsavedCount = lateUnsaved.count
     }
 
     /// Dismiss after a failure (or the ×): the unsaved session is dropped.
