@@ -1,0 +1,87 @@
+import SwiftUI
+
+/// Reading (#48, variant B): page layout as cards with a little drawing each, follow my recitation, brightness with a swatch that dims.
+/// All three write straight to `AppSettings`; the reading page listens (`ContentView`).
+struct ReadingPane: View {
+    var settings = AppSettings.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Page layout").font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+                HStack(alignment: .top, spacing: 10) {
+                    layout(.auto, "Automatic", "Two pages when the window is wide")
+                    layout(.onePage, "One page", "Always a single page")
+                    layout(.facing, "Facing pages", "Like an open mushaf")
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text("Page layout"))
+                Text("Quran pages always read right to left.").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            }
+            KitCard {
+                KitRow(title: "Follow my recitation", subtitle: "The page turns to keep your place") {
+                    Toggle("Follow my recitation", isOn: Bindable(settings).followCursor).toggleStyle(KitSwitchStyle()).labelsHidden()
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Brightness").font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+                KitCard { brightness }
+            }
+        }
+    }
+
+    private func layout(_ value: PageLayout, _ title: LocalizedStringKey, _ subtitle: LocalizedStringKey) -> some View {
+        OptionCard(selected: settings.pageLayout == value, title: title, subtitle: subtitle, minHeight: 118, pick: { settings.pageLayout = value }) {
+            LayoutDrawing(layout: value).frame(height: 52).padding(.bottom, 6)
+        }
+    }
+
+    private var brightness: some View {
+        HStack(spacing: 14) {
+            Text(verbatim: "قُل").font(.custom("Geeza Pro", size: 20)).foregroundStyle(Color(hex: "23211f"))
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "f6f3ec")))
+                .colorMultiply(Color(white: settings.brightness))
+                .environment(\.layoutDirection, .rightToLeft)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Dims the page only, not your Mac’s screen").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 8) {
+                    Image(systemName: "sun.min").foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+                    Slider(value: Bindable(settings).brightness, in: Self.brightnessRange) { Text("Brightness") }.labelsHidden().tint(Theme.gold)
+                    Image(systemName: "sun.max").foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+                    Text(settings.brightness, format: .percent.precision(.fractionLength(0)))
+                        .font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.textSecondary).frame(minWidth: 40, alignment: .trailing)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .accessibilityElement(children: .contain)
+    }
+
+    /// A page dimmed to nothing is unreadable, so the slider stops at 10%.
+    static let brightnessRange = 0.1...1.0
+}
+
+/// The layout's picture: the open book, as one or two page rectangles (Automatic shows the second as a dashed outline).
+/// Drawn left to right on purpose: it is a picture of pages, not text, and mirrors nothing.
+private struct LayoutDrawing: View {
+    let layout: PageLayout
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if layout != .onePage { page(dashed: layout == .auto) }
+            page(dashed: false)
+        }
+        .frame(maxWidth: .infinity)
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func page(dashed: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(dashed ? Color.clear : Theme.raised)
+            .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.textSecondary, style: StrokeStyle(lineWidth: 1.5, dash: dashed ? [3, 3] : [])))
+            .frame(width: 26, height: 44)
+    }
+}

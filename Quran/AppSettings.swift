@@ -4,7 +4,18 @@ import Observation
 enum DigitStyle: String, CaseIterable { case western, arabicIndic }
 enum Strictness: String, CaseIterable { case gentle, standard, strict }
 enum MistakeFeedback: String, CaseIterable { case redKeepGoing, redAndPause, none }
-enum PageLayout: String, CaseIterable { case auto, onePage, facing }
+enum PageLayout: String, CaseIterable {
+    case auto, onePage, facing
+
+    /// Automatic is one page below `autoBelow` points (a narrow window), two above; the other two do not look at the width.
+    func usesSinglePage(width: CGFloat, autoBelow: CGFloat) -> Bool {
+        switch self {
+        case .auto: width < autoBelow
+        case .onePage: true
+        case .facing: false
+        }
+    }
+}
 enum AppTheme: String, CaseIterable { case system, light, dark }
 
 /// Every setting in the Settings window. Each property reads its default if the key is unset and writes through on change.

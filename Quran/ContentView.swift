@@ -59,6 +59,8 @@ struct ContentView: View {
 
     private let pageBackground = Color(hex: "242322")
     private static let singlePageMaxWidth: CGFloat = PageFit.singlePageMaxWidth
+    private let settings = AppSettings.shared
+    private func wantsSinglePage(width: CGFloat) -> Bool { settings.pageLayout.usesSinglePage(width: width, autoBelow: Self.singlePageMaxWidth) }
     private static let lastReadPageKey = "lastReadPage"
 
     /// Restores `rightPage` to wherever the user last left off, falling
@@ -136,6 +138,7 @@ struct ContentView: View {
                             containerWidth: size.width
                         )
                     )
+                    .colorMultiply(Color(white: settings.brightness))  // Reading > Brightness: the page only, never the screen
             }
 
             // Sits above the page page views so the drag is never
@@ -154,7 +157,7 @@ struct ContentView: View {
         .frame(width: size.width, height: size.height)
         .onAppear {
             containerWidth = size.width
-            singlePage = size.width < Self.singlePageMaxWidth
+            singlePage = wantsSinglePage(width: size.width)
             #if DEBUG
             if ProcessInfo.processInfo.environment["QURAN_PAGE_BENCH"] == "1" { runPageBench() }
             #endif
@@ -162,9 +165,10 @@ struct ContentView: View {
         .onChange(of: size) { MistakePopover.close() }
         .onChange(of: size.width) { _, newWidth in
             containerWidth = newWidth
-            let narrow = newWidth < Self.singlePageMaxWidth
+            let narrow = wantsSinglePage(width: newWidth)
             if narrow != singlePage { singlePage = narrow }
         }
+        .onChange(of: settings.pageLayout) { _, _ in singlePage = wantsSinglePage(width: containerWidth) }
         .onChange(of: singlePage) { _, _ in
             // Layout mode changed: facing spreads need an odd right
             // page, and cached spreads were keyed for the old mode.
@@ -688,7 +692,7 @@ struct ContentView: View {
 
     /// Keeps the page of the next expected word on screen.
     private func followCursor(_ cursor: Int?) {
-        guard let cursor, let tracking = recitationBar.tracking, tracking.phase == .tracking, dragOffset == 0 else { return }  // never mid-drag
+        guard settings.followCursor, let cursor, let tracking = recitationBar.tracking, tracking.phase == .tracking, dragOffset == 0 else { return }  // never mid-drag; off = the reader turns pages
         let database = RecitationResources.load().0
         let page = database.slot(atFlatIndex: min(cursor, database.flatWords.count - 1)).page
         let target = singlePage ? page : oddPageAtOrBelow(page)

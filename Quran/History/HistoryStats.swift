@@ -102,21 +102,61 @@ nonisolated enum HistoryData {
         for name in names { try? RecordingStore.delete(name, in: folder) }
     }
 
-    /// Every session with its words and mistakes as pretty-printed JSON (dates ISO 8601, keys sorted), for "Export".
+    /// What History and data shows: how much room recordings and history take, and what is in them.
+    struct Storage: Equatable {
+        var recordingBytes: Int64 = 0, historyBytes: Int64 = 0
+        var recordingCount = 0, sessionCount = 0
+        var since: Date?
+        var totalBytes: Int64 { recordingBytes + historyBytes }
+    }
+
+    /// `databaseURL` is the history file (its -wal and -shm are counted too); nil for an in-memory store.
+    static func storage(store: SessionStore, folder: URL?, databaseURL: URL?) throws -> Storage {
+        let fm = FileManager.default
+        func size(_ url: URL) -> Int64 { ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0 }
+        var out = Storage()
+        let sessions = try store.sessions()
+        out.sessionCount = sessions.count
+        out.since = sessions.map(\.date).min()
+        let names = try store.audioPaths()
+        out.recordingCount = names.count
+        if let folder { out.recordingBytes = names.reduce(0) { $0 + size((try? RecordingStore.resolve($1, in: folder)) ?? folder.appendingPathComponent("-")) } }
+        if let databaseURL { out.historyBytes = ["", "-wal", "-shm"].reduce(0) { $0 + size(URL(fileURLWithPath: databaseURL.path + $1)) } }
+        return out
+    }
+
+    /// Deletes every recording file the sessions point to and forgets the files; scores, mistakes and progress stay.
+    static func deleteAllRecordings(store: SessionStore, folder: URL?) throws {
+        let names = try store.audioPaths()
+        for name in names {
+            if let folder { try RecordingStore.delete(name, in: folder) }
+            try store.clearAudioPath(name)
+        }
+    }
+
+    /// Deletes sessions older than the history retention setting (nil = keep forever), at launch. Returns how many went.
+    @discardableResult
+    static func applyHistoryRetention(days: Int?, now: Date = Date(), calendar: Calendar = .current, store: SessionStore, folder: URL?) throws -> Int {
+        guard let days else { return 0 }
+        return try deleteOlderThan(days: days, now: now, calendar: calendar, store: store, folder: folder)
+    }
+
+    /// Every session with its words and mistakes as pretty-printed JSON (dates ISO 8601, keys sorted), for "Export". A session's length is
+    /// deliberately not in the file: the owner never wants it shown, and a file leaves the app.
     static func exportJSON(store: SessionStore) throws -> Data {
         struct Out: Encodable {
             struct Word: Encodable { var flat: Int; var outcome: String; var markedCorrect: Bool; var audioOffset: Double? }
             struct Mistake: Encodable { var flat: Int; var expected: String; var heard: String?; var type: String; var audioOffset: Double? }
             struct Session: Encodable {
                 var date: Date; var firstFlat: Int; var lastFlat: Int; var firstPage: Int; var lastPage: Int; var accuracy: Double
-                var durationSeconds: Double; var recording: String?; var words: [Word]; var mistakes: [Mistake]
+                var recording: String?; var words: [Word]; var mistakes: [Mistake]
             }
             var version = 1
             var sessions: [Session]
         }
         let sessions = try store.sessions().reversed().compactMap { try store.session(id: $0.id) }.map { s in
             Out.Session(date: s.date, firstFlat: s.firstFlat, lastFlat: s.lastFlat, firstPage: s.firstPage, lastPage: s.lastPage, accuracy: s.accuracy,
-                        durationSeconds: s.durationSeconds, recording: s.audioPath,
+                        recording: s.audioPath,
                         words: s.words.map { .init(flat: $0.flat, outcome: $0.outcome == .mistake ? "mistake" : "correct", markedCorrect: $0.markedCorrect, audioOffset: $0.audioOffset) },
                         mistakes: s.mistakes.map { .init(flat: $0.flat, expected: $0.expected, heard: $0.heard, type: $0.type.rawValue, audioOffset: $0.audioOffset) })
         }
