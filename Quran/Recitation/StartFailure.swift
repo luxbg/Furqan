@@ -3,6 +3,8 @@ import SwiftUI
 /// Why a recitation could not begin (#51). Each one shows as a toast above the bar; before this the bar flipped back with no word.
 enum StartFailure: Equatable {
     case micDenied, micRestricted, modelMissing, micFailed
+    /// A save that failed after a newer recitation began (#113): the bar has moved on, so the failure is a toast.
+    case saveFailed
 
     /// What `audio.start()` threw: a refused permission is its own state, anything else is "did not start".
     static func from(audioError error: Error) -> StartFailure {
@@ -13,7 +15,13 @@ enum StartFailure: Equatable {
         }
     }
 
-    var symbol: String { self == .modelMissing ? "shippingbox" : "mic.slash" }
+    var symbol: String {
+        switch self {
+        case .modelMissing: "shippingbox"
+        case .saveFailed: "exclamationmark.triangle"
+        default: "mic.slash"
+        }
+    }
     /// Catalog keys as plain strings, so the toast and the VoiceOver announcement read the same text.
     var titleKey: String {
         switch self {
@@ -21,6 +29,7 @@ enum StartFailure: Equatable {
         case .micRestricted: "Microphone is not available"
         case .modelMissing: "The recitation model is missing"
         case .micFailed: "The microphone didn't start"
+        case .saveFailed: "Your last session wasn't saved"
         }
     }
     var detailKey: String {
@@ -29,21 +38,23 @@ enum StartFailure: Equatable {
         case .micRestricted: "A device policy blocks the microphone on this Mac."
         case .modelMissing: "Furqan is incomplete and can't follow your recitation. Reinstall the app to get it back."
         case .micFailed: "Another app may be using it, or no input is selected. Nothing was recorded."
+        case .saveFailed: "It is kept until you try again or quit Furqan."
         }
     }
     /// The toast's one button; the bundled model has no way to be fetched, so that one has none.
-    enum Action { case openSystemSettings, tryAgain }
+    enum Action { case openSystemSettings, tryAgain, retrySave }
     var action: Action? {
         switch self {
         case .micDenied: .openSystemSettings
         case .micFailed: .tryAgain
+        case .saveFailed: .retrySave
         case .modelMissing, .micRestricted: nil   // nothing the person can press: a policy or the install decides
         }
     }
     var actionKey: String? {
         switch action {
         case .openSystemSettings: "Open System Settings"
-        case .tryAgain: "Try again"
+        case .tryAgain, .retrySave: "Try again"
         case nil: nil
         }
     }
@@ -81,6 +92,8 @@ struct StartFailureToast: View {
     let failure: StartFailure
     let onAction: () -> Void
     var onExpire: () -> Void = {}
+    /// False for a toast that guards unsaved work: it stays until the work is saved.
+    var autoDismiss = true
     /// VoiceOver is read once per toast; tests and screenshots leave it off.
     var voiceOverRunning: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
 
@@ -95,7 +108,7 @@ struct StartFailureToast: View {
                 timer = ToastTimer()
                 while !Task.isCancelled {
                     timer.voiceOver = voiceOverRunning()
-                    if timer.expired(at: ProcessInfo.processInfo.systemUptime) { onExpire(); return }
+                    if autoDismiss, timer.expired(at: ProcessInfo.processInfo.systemUptime) { onExpire(); return }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
             }
