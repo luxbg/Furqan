@@ -58,6 +58,18 @@ nonisolated struct SessionListItem: Equatable {
     var markedCount = 0
 }
 
+/// What the stats layer reads of a session (#53): enough for streaks, averages, juz and most-missed words.
+nonisolated struct SessionStatsRow: Equatable {
+    var id: Int64
+    var date: Date
+    var firstPage: Int
+    var lastPage: Int
+    /// 0...1, marked-correct words already counted as right.
+    var accuracy: Double
+    /// Flat indices of red words not marked correct.
+    var openMistakes: [Int]
+}
+
 /// The last row already shown; the next page starts after it.
 nonisolated struct SessionCursor: Equatable {
     var date: Date
@@ -199,6 +211,28 @@ nonisolated final class SessionStore {
         let accuracy = s.countedAccuracy ?? s.accuracy
         try setMarkedCorrect(sessionID: sessionID, flat: flat, marked, accuracy: accuracy)
         return accuracy
+    }
+
+    /// One light row per session for the stats layer, oldest first: score (kept in step with marked-correct overrides by `setMarked`),
+    /// pages, and the red words still counted (marked-correct ones left out). No words, no audio.
+    func statsRows() throws -> [SessionStatsRow] {
+        var rows = try query("SELECT id, date, first_page, last_page, accuracy FROM sessions ORDER BY date, id", []) {
+            SessionStatsRow(id: sqlite3_column_int64($0, 0), date: Date(timeIntervalSince1970: sqlite3_column_double($0, 1)),
+                            firstPage: Int(sqlite3_column_int($0, 2)), lastPage: Int(sqlite3_column_int($0, 3)), accuracy: sqlite3_column_double($0, 4), openMistakes: [])
+        }
+        var open: [Int64: [Int]] = [:]
+        for (id, flat) in try query("""
+            SELECT m.session_id, m.flat FROM mistakes m
+            WHERE NOT EXISTS (SELECT 1 FROM word_results w WHERE w.session_id = m.session_id AND w.flat = m.flat AND w.marked_correct = 1)
+            GROUP BY m.session_id, m.flat
+            """, [], { (sqlite3_column_int64($0, 0), Int(sqlite3_column_int($0, 1))) }) { open[id, default: []].append(flat) }
+        for i in rows.indices { rows[i].openMistakes = open[rows[i].id] ?? [] }
+        return rows
+    }
+
+    /// Ids and recording names of sessions dated before `cutoff`.
+    func sessionIDs(before cutoff: Date) throws -> [Int64] {
+        try query("SELECT id FROM sessions WHERE date < ? ORDER BY date, id", [.d(cutoff.timeIntervalSince1970)]) { sqlite3_column_int64($0, 0) }
     }
 
     /// Mistakes, words and results go with it (foreign-key cascade). Caller deletes the audio file.

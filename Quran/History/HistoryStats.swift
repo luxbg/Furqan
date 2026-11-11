@@ -1,0 +1,128 @@
+import Foundation
+import SQLite3
+
+/// Numbers for the dashboard (#33, #34) and the History and data pane (#46, #47), worked out from `SessionStatsRow`s alone. Pure: the
+/// calendar and "now" are passed in, so day boundaries, time zones and DST are testable. Session duration is never used here.
+nonisolated enum HistoryStats {
+    // MARK: Streaks
+
+    /// Consecutive calendar days with at least one session. `current` counts back from today, and stays alive through today until it ends
+    /// (yesterday was the last session day). Days are the calendar's own, so a 23 or 25 hour DST day is still one day.
+    static func streaks(of dates: [Date], now: Date, calendar: Calendar) -> (current: Int, longest: Int) {
+        let days = Set(dates.map { calendar.startOfDay(for: $0) }).sorted()
+        var longest = 0, run = 0, previous: Date?
+        for day in days {
+            if let previous, calendar.date(byAdding: .day, value: 1, to: previous) == day { run += 1 } else { run = 1 }
+            longest = max(longest, run)
+            previous = day
+        }
+        guard let last = days.last else { return (0, 0) }
+        let today = calendar.startOfDay(for: now)
+        guard last == today || calendar.date(byAdding: .day, value: 1, to: last) == today else { return (0, longest) }
+        return (run, longest)
+    }
+
+    // MARK: Accuracy over time
+
+    enum Bucket { case day, week }
+    struct Point: Equatable { var start: Date; var average: Double; var sessions: Int }
+
+    /// Mean score per day or week (the calendar's week), oldest first. Empty buckets are left out.
+    static func accuracy(_ rows: [SessionStatsRow], by bucket: Bucket, calendar: Calendar) -> [Point] {
+        var groups: [Date: [Double]] = [:]
+        for r in rows {
+            let start = bucket == .day ? calendar.startOfDay(for: r.date) : calendar.dateInterval(of: .weekOfYear, for: r.date)?.start ?? calendar.startOfDay(for: r.date)
+            groups[start, default: []].append(r.accuracy)
+        }
+        return groups.keys.sorted().map { Point(start: $0, average: groups[$0]!.reduce(0, +) / Double(groups[$0]!.count), sessions: groups[$0]!.count) }
+    }
+
+    /// Mean score of the last `days` days (ending now) minus the mean of the `days` before them; nil when either period has no session.
+    static func change(_ rows: [SessionStatsRow], days: Int = 30, now: Date, calendar: Calendar) -> Double? {
+        let today = calendar.startOfDay(for: now)
+        guard let recentStart = calendar.date(byAdding: .day, value: -(days - 1), to: today), let priorStart = calendar.date(byAdding: .day, value: -days, to: recentStart),
+              let end = calendar.date(byAdding: .day, value: 1, to: today) else { return nil }
+        func mean(_ from: Date, _ to: Date) -> Double? {
+            let v = rows.filter { $0.date >= from && $0.date < to }.map(\.accuracy)
+            return v.isEmpty ? nil : v.reduce(0, +) / Double(v.count)
+        }
+        guard let recent = mean(recentStart, end), let prior = mean(priorStart, recentStart) else { return nil }
+        return recent - prior
+    }
+
+    // MARK: Juz and missed words
+
+    /// Juz (1...30) any of whose pages a session touched. `juzOfPage` maps a page number to its juz (see `JuzTable`).
+    static func juzCovered(_ rows: [SessionStatsRow], juzOfPage: (Int) -> Int?) -> Set<Int> {
+        var out = Set<Int>()
+        for r in rows where r.firstPage <= r.lastPage { for p in r.firstPage...r.lastPage { if let j = juzOfPage(p), (1...30).contains(j) { out.insert(j) } } }
+        return out
+    }
+
+    /// Red words by how many sessions they were red in (marked-correct ones are not in `openMistakes`), most first; ties in reading order.
+    static func mostMissed(_ rows: [SessionStatsRow], limit: Int = 10) -> [(flat: Int, count: Int)] {
+        var counts: [Int: Int] = [:]
+        for r in rows { for f in Set(r.openMistakes) { counts[f, default: 0] += 1 } }
+        return counts.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(max(0, limit)).map { (flat: $0.key, count: $0.value) }
+    }
+}
+
+/// Page -> juz from the bundled Quran database.
+nonisolated enum JuzTable {
+    static func load(from url: URL? = Bundle.main.url(forResource: "quran", withExtension: "sqlite")) -> [Int: Int] {
+        var db: OpaquePointer?, st: OpaquePointer?
+        guard let url, sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return [:] }
+        defer { sqlite3_close(db) }
+        guard sqlite3_prepare_v2(db, "SELECT number, juz_number FROM pages", -1, &st, nil) == SQLITE_OK else { return [:] }
+        defer { sqlite3_finalize(st) }
+        var out: [Int: Int] = [:]
+        while sqlite3_step(st) == SQLITE_ROW { out[Int(sqlite3_column_int(st, 0))] = Int(sqlite3_column_int(st, 1)) }
+        return out
+    }
+}
+
+/// What the History and data pane does to stored history (#46, #47). Every file removed is named by its stored bare file name inside
+/// `folder` (`RecordingStore.delete` refuses anything else); nothing outside the Recordings folder is touched.
+nonisolated enum HistoryData {
+    /// Deletes sessions older than `days` days (and their recordings). Returns how many. `days` must be > 0.
+    @discardableResult
+    static func deleteOlderThan(days: Int, now: Date, calendar: Calendar, store: SessionStore, folder: URL?) throws -> Int {
+        guard days > 0 else { throw SessionStoreError(message: "days \(days) must be > 0") }
+        guard let cutoff = calendar.date(byAdding: .day, value: -days, to: now) else { return 0 }
+        var n = 0
+        for id in try store.sessionIDs(before: cutoff) where try SessionDeletion.delete(id: id, store: store, folder: folder) { n += 1 }
+        return n
+    }
+
+    /// Deletes every session and every recording they point to. Recordings that fail to delete are left for the orphan sweep.
+    static func deleteAll(store: SessionStore, folder: URL?) throws {
+        let names = try store.audioPaths()
+        try store.deleteAll()
+        guard let folder else { return }
+        for name in names { try? RecordingStore.delete(name, in: folder) }
+    }
+
+    /// Every session with its words and mistakes as pretty-printed JSON (dates ISO 8601, keys sorted), for "Export".
+    static func exportJSON(store: SessionStore) throws -> Data {
+        struct Out: Encodable {
+            struct Word: Encodable { var flat: Int; var outcome: String; var markedCorrect: Bool; var audioOffset: Double? }
+            struct Mistake: Encodable { var flat: Int; var expected: String; var heard: String?; var type: String; var audioOffset: Double? }
+            struct Session: Encodable {
+                var date: Date; var firstFlat: Int; var lastFlat: Int; var firstPage: Int; var lastPage: Int; var accuracy: Double
+                var durationSeconds: Double; var recording: String?; var words: [Word]; var mistakes: [Mistake]
+            }
+            var version = 1
+            var sessions: [Session]
+        }
+        let sessions = try store.sessions().reversed().compactMap { try store.session(id: $0.id) }.map { s in
+            Out.Session(date: s.date, firstFlat: s.firstFlat, lastFlat: s.lastFlat, firstPage: s.firstPage, lastPage: s.lastPage, accuracy: s.accuracy,
+                        durationSeconds: s.durationSeconds, recording: s.audioPath,
+                        words: s.words.map { .init(flat: $0.flat, outcome: $0.outcome == .mistake ? "mistake" : "correct", markedCorrect: $0.markedCorrect, audioOffset: $0.audioOffset) },
+                        mistakes: s.mistakes.map { .init(flat: $0.flat, expected: $0.expected, heard: $0.heard, type: $0.type.rawValue, audioOffset: $0.audioOffset) })
+        }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .iso8601
+        return try enc.encode(Out(sessions: sessions))
+    }
+}
