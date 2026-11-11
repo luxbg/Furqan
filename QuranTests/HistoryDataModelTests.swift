@@ -47,14 +47,14 @@ final class HistoryDataModelTests: XCTestCase {
         XCTAssertEqual(model.storage.recordingCount, 0); XCTAssertEqual(model.storage.sessionCount, 1)
     }
 
-    func testExportWritesTheFileWithoutSessionLength() throws {
+    func testExportWritesTheFileWithSessionLength() throws {
         let (model, _, dir) = try make()
         let url = dir.appendingPathComponent("out.json")
         model.export(to: url)
         XCTAssertNil(model.failure)
         let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
         XCTAssertTrue(text.contains("\"sessions\""))
-        XCTAssertFalse(text.lowercased().contains("duration"))
+        XCTAssertTrue(text.contains("\"durationSeconds\" : 30"), "the saved length (30 s) is in the file")
         model.export(to: dir.appendingPathComponent("no/such/folder/out.json"))
         XCTAssertEqual(model.failure, .export, "an unwritable place is reported, not swallowed")
     }

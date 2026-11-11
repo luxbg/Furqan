@@ -148,22 +148,22 @@ nonisolated enum HistoryData {
         return try deleteOlderThan(days: days, now: now, calendar: calendar, store: store, folder: folder)
     }
 
-    /// Every session with its words and mistakes as pretty-printed JSON (dates ISO 8601, keys sorted), for "Export". A session's length is
-    /// deliberately not in the file: the owner never wants it shown, and a file leaves the app.
+    /// Every session with its words and mistakes as pretty-printed JSON (dates ISO 8601, keys sorted), for "Export". The file is the person's own data, so it
+    /// includes each session's length (`durationSeconds`); the app never shows it.
     static func exportJSON(store: SessionStore) throws -> Data {
         struct Out: Encodable {
             struct Word: Encodable { var flat: Int; var outcome: String; var markedCorrect: Bool; var audioOffset: Double? }
             struct Mistake: Encodable { var flat: Int; var expected: String; var heard: String?; var type: String; var audioOffset: Double? }
             struct Session: Encodable {
                 var date: Date; var firstFlat: Int; var lastFlat: Int; var firstPage: Int; var lastPage: Int; var accuracy: Double
-                var recording: String?; var words: [Word]; var mistakes: [Mistake]
+                var durationSeconds: Double; var recording: String?; var words: [Word]; var mistakes: [Mistake]
             }
             var version = 1
             var sessions: [Session]
         }
         let sessions = try store.sessions().reversed().compactMap { try store.session(id: $0.id) }.map { s in
             Out.Session(date: s.date, firstFlat: s.firstFlat, lastFlat: s.lastFlat, firstPage: s.firstPage, lastPage: s.lastPage, accuracy: s.accuracy,
-                        recording: s.audioPath,
+                        durationSeconds: s.durationSeconds, recording: s.audioPath,
                         words: s.words.map { .init(flat: $0.flat, outcome: $0.outcome == .mistake ? "mistake" : "correct", markedCorrect: $0.markedCorrect, audioOffset: $0.audioOffset) },
                         mistakes: s.mistakes.map { .init(flat: $0.flat, expected: $0.expected, heard: $0.heard, type: $0.type.rawValue, audioOffset: $0.audioOffset) })
         }

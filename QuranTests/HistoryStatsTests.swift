@@ -168,12 +168,12 @@ final class HistoryStatsTests: XCTestCase {
 
     // MARK: History and data pane (#46, #47)
 
-    func testExportNeverContainsSessionLength() throws {
+    func testExportIncludesSessionLength() throws {
         let store = try SessionStore(path: ":memory:")
-        _ = try save(store, Date(), audio: nil)
-        let text = String(decoding: try HistoryData.exportJSON(store: store), as: UTF8.self)
-        XCTAssertFalse(text.lowercased().contains("duration"), "a session's length stays out of the file")
-        XCTAssertFalse(text.lowercased().contains("seconds"))
+        _ = try save(store, Date(), audio: nil)  // saved with durationSeconds 7
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: HistoryData.exportJSON(store: store)) as? [String: Any])
+        let session = try XCTUnwrap((json["sessions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(session["durationSeconds"] as? Double, 7)
     }
 
     private func tempFolder() throws -> URL {
