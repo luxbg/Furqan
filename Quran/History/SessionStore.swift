@@ -129,6 +129,10 @@ nonisolated final class SessionStore {
         let offsets = s.words.compactMap(\.audioOffset) + s.mistakes.compactMap(\.audioOffset)
         guard offsets.allSatisfy({ $0.isFinite && $0 >= 0 }) else { throw SessionStoreError(message: "audio offset must be finite and >= 0") }
         guard offsets.isEmpty || s.audioPath != nil else { throw SessionStoreError(message: "audio offsets without a recording") }
+        var s = s
+        // Offsets are approximate (quantised ASR times): one past the end of the recording is clamped to it, not refused, so the session still saves.
+        for i in s.words.indices { s.words[i].audioOffset = s.words[i].audioOffset.map { min($0, s.durationSeconds) } }
+        for i in s.mistakes.indices { s.mistakes[i].audioOffset = s.mistakes[i].audioOffset.map { min($0, s.durationSeconds) } }
         let range = s.firstFlat...s.lastFlat
         if let bad = s.words.map(\.flat).first(where: { !range.contains($0) }) ?? s.mistakes.map(\.flat).first(where: { !range.contains($0) }) {
             throw SessionStoreError(message: "word \(bad) outside session range \(range)")
@@ -141,11 +145,11 @@ nonisolated final class SessionStore {
             let id = sqlite3_last_insert_rowid(db)
             for w in s.words {
                 try run("INSERT INTO word_results (session_id, flat, outcome, marked_correct, audio_offset) VALUES (?,?,?,?,?)",
-                        [.i64(id), .i(w.flat), .i(w.outcome.rawValue), .i(w.markedCorrect ? 1 : 0), .optD(w.audioOffset)])
+                        [.i64(id), .i(w.flat), .i(w.outcome.rawValue), .i(w.markedCorrect ? 1 : 0), .d(w.audioOffset)])
             }
             for m in s.mistakes {
                 try run("INSERT INTO mistakes (session_id, flat, expected, heard, type, audio_offset) VALUES (?,?,?,?,?,?)",
-                        [.i64(id), .i(m.flat), .t(m.expected), .t(m.heard), .t(m.type.rawValue), .optD(m.audioOffset)])
+                        [.i64(id), .i(m.flat), .t(m.expected), .t(m.heard), .t(m.type.rawValue), .d(m.audioOffset)])
             }
             try exec("COMMIT")
             return id
@@ -295,7 +299,7 @@ nonisolated final class SessionStore {
 
     // MARK: SQLite helpers
 
-    private enum Arg { case i(Int), i64(Int64), d(Double), t(String?), optD(Double?) }
+    private enum Arg { case i(Int), i64(Int64), d(Double?), t(String?) }
 
     private func exec(_ sql: String) throws {
         var err: UnsafeMutablePointer<CChar>?
@@ -316,8 +320,7 @@ nonisolated final class SessionStore {
             switch a {
             case .i(let v): sqlite3_bind_int64(st, i, Int64(v))
             case .i64(let v): sqlite3_bind_int64(st, i, v)
-            case .d(let v): sqlite3_bind_double(st, i, v)
-            case .optD(let v):
+            case .d(let v):
                 if let v { sqlite3_bind_double(st, i, v) } else { sqlite3_bind_null(st, i) }
             case .t(let v):
                 if let v { sqlite3_bind_text(st, i, v, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) } else { sqlite3_bind_null(st, i) }

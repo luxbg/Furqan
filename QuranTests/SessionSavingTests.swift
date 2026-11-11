@@ -51,6 +51,24 @@ struct SessionSavingTests {
         #expect(r.mistakes[0].expected == Self.database.flatWords[12].rawWord)
     }
 
+    /// The tracker counts samples at the recorder's rate, so a sample count divided by it is the position in the recording file (#94).
+    @Test func trackerClockIsTheRecordingClock() throws {
+        #expect(SessionRecorder.sampleRate == 16_000)
+        var s = snapshot()
+        s.committed.offsets[10] = 16_000 * 90 + 8_000
+        let r = try #require(SessionRecordBuilder.build(snapshot: s, database: Self.database, date: Date(), duration: 120, audioPath: "a.m4a"))
+        #expect(r.words.first { $0.flat == 10 }?.audioOffset == 90.5)
+    }
+
+    @Test func storeClampsOffsetsToTheDuration() throws {
+        let store = try SessionStore(path: ":memory:")
+        let rec = SessionRecord(date: Date(), firstFlat: 10, lastFlat: 11, firstPage: 1, lastPage: 1, accuracy: 0.5, durationSeconds: 5, audioPath: "a.m4a",
+                                words: [WordResult(flat: 10, outcome: .correct, audioOffset: 5.3), WordResult(flat: 11, outcome: .mistake, audioOffset: 2)],
+                                mistakes: [MistakeRecord(flat: 11, expected: "x", heard: nil, type: .wrong, audioOffset: 9)])
+        let back = try #require(store.session(id: try store.save(rec)))
+        #expect(back.words.map(\.audioOffset) == [5, 2] && back.mistakes.map(\.audioOffset) == [5])
+    }
+
     @Test func noRecordingMeansNoOffsets() throws {
         let r = try #require(SessionRecordBuilder.build(snapshot: snapshot(), database: Self.database, date: Date(), duration: 1, audioPath: nil))
         #expect(r.audioPath == nil)
