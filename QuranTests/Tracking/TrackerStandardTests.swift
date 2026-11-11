@@ -71,7 +71,7 @@ final class TrackerStandardTests: TrackerTestCase {
     /// Four words left out is too far to trust one token: wrong words, one red per token, no skip-ahead.
     func testFourSkippedWordsDoNotJump() {
         let s = run(.standard) { b in finals([r(c + 4, b), r(c + 5, b + 1)]) }
-        XCTAssertEqual(s.committed.mistakeWords, [c, c + 1])
+        XCTAssertEqual(s.committed.mistakeWords, [c])  // the second token is one more try at the same word
         XCTAssertFalse(s.committed.revealed.contains(c + 4))
     }
 
@@ -82,7 +82,23 @@ final class TrackerStandardTests: TrackerTestCase {
         XCTAssertEqual(s.committed.cursor, c + 5)
     }
 
-    /// Two different wrong words in a row are two mistakes, one word each.
+    /// Two garbled tries at one word, then it said right and the next word: one mistake, on that word only.
+    func testTwoWrongTriesAtOneWordAreOneMistake() {
+        let s = run(.standard) { b in finals([word(wrong, b), word("نَصَرَ", b + 1), r(c, b + 2), r(c + 1, b + 3)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c])
+        XCTAssertEqual(s.committed.cursor, c + 2)
+        XCTAssertEqual(s.committed.attempts.map(\.flat), [c, c])
+        XCTAssertEqual(s.statuses[c + 1], .correct)
+    }
+
+    /// The same two tries, then the next word without retrying the first: still just the one mistake.
+    func testTwoWrongTriesThenTheNextWord() {
+        let s = run(.standard) { b in finals([word(wrong, b), word("نَصَرَ", b + 1), r(c + 1, b + 2), r(c + 2, b + 3)]) }
+        XCTAssertEqual(s.committed.mistakeWords, [c])
+        XCTAssertEqual(s.committed.cursor, c + 3)
+    }
+
+    /// A garbled token and then the word after the next: the garbled one was a try at the first word, the word in between was left out.
     func testTwoWrongWordsAreTwoMistakes() {
         let s = run(.standard) { b in finals([word(wrong, b), word("نَصَرَ", b + 1), r(c + 2, b + 2)]) }
         XCTAssertEqual(s.committed.mistakeWords, [c, c + 1])

@@ -438,8 +438,18 @@ nonisolated struct RecitationTracker {
         s.lastRed = nil
     }
 
-    /// Red on the cursor word; in standard the cursor then moves past it.
+    /// Red on the cursor word; in standard the cursor then moves past it. A further wrong token right after is another
+    /// attempt on that same word, not a new mistake: the cursor stays until a token is a different word (the skip step) or the next one.
     private func red(_ s: inout State, _ item: Item) {
+        if config.strictness == .standard, let r = s.lastRed, r == s.cursor - 1 {
+            let word = item.word
+            s.attempts.append(Attempt(flat: r, heard: word.text, start: word.start, end: word.end))
+            return
+        }
+        markRed(&s, item)
+    }
+
+    private func markRed(_ s: inout State, _ item: Item) {
         let word = item.word
         s.mistakeWords.insert(s.cursor)
         s.attempts.append(Attempt(flat: s.cursor, heard: word.text, start: word.start, end: word.end))
@@ -488,7 +498,7 @@ nonisolated struct RecitationTracker {
             let label = stop || stopLabel[target] == true
             switch judge(w, target, stop: label, isLast: isLast) {
             case .correct:
-                red(&s, item)  // the first skipped word; the cursor is one on
+                markRed(&s, item)  // the first skipped word; the cursor is one on
                 for _ in 1..<k { s.mistakeWords.insert(s.cursor); s.cursor += 1 }
                 if k > 1 { s.lastRed = nil }
                 if label { stopLabel[s.cursor] = true }
@@ -554,7 +564,11 @@ nonisolated struct RecitationTracker {
                 }
             }
             if flat >= s.cursor {
-                for skipped in s.cursor...flat where stuck.contains(skipped) || skipped == flat { s.revealed.insert(skipped) }
+                for skipped in s.cursor...flat {
+                    if stuck.contains(skipped) || skipped == flat { s.revealed.insert(skipped) }
+                    // Standard: a word the live layer passed over in red is red when this catches up.
+                    else if config.strictness == .standard { s.mistakeWords.insert(skipped) }
+                }
                 s.cursor = flat + 1
                 s.repeatPtr = nil
             }

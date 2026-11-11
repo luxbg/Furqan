@@ -34,11 +34,10 @@ nonisolated struct MistakeInfo: Equatable {
         // first attempt is what was heard for it. Attempts are in the order they were logged, and the live list already
         // holds the committed ones, so the first match is the earliest.
         let attempt = (snapshot.liveAttempts + snapshot.committed.attempts).first { $0.flat == flat }
-        // Heard the next word instead: this one was skipped, not misread. Not when it also reads as this word (a repeated
-        // word such as دَكًّا دَكًّا): that is a vowel mistake.
-        // shortcut: only a skip of exactly one word is recognised; two skipped words show the third word's text as heard. Upgrade if it matters.
+        // Heard one of the next three words instead: this one was skipped, not misread. Not when it also reads as this word (a
+        // repeated word such as دَكًّا دَكًّا): that is a vowel mistake.
         func reads(_ w: FlatWord) -> Bool? { attempt.map { ArabicMatch.sameLetters($0.heard, w.rawWord) || ArabicMatch.sameLetters($0.heard, w.rawWordAlt) } }
-        let skippedOver = database.flatWords.indices.contains(flat + 1) && reads(database.flatWords[flat + 1]) == true && reads(word) == false
+        let skippedOver = (1...3).contains { database.flatWords.indices.contains(flat + $0) && reads(database.flatWords[flat + $0]) == true } && reads(word) == false
         heard = skippedOver ? "" : attempt?.heard ?? ""
         if heard.isEmpty { reason = .skipped }
         else if reads(word) == true { reason = .vowelMarks }

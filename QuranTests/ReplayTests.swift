@@ -42,9 +42,47 @@ final class ReplayTests: XCTestCase {
     func testReplayEvents() throws {
         let path = ProcessInfo.processInfo.environment["QURAN_EVENTS_FILE"] ?? ""
         try XCTSkipIf(path.isEmpty, "set QURAN_EVENTS_FILE")
-        let events = try JSONDecoder().decode([RecordedEvent].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        let level = ProcessInfo.processInfo.environment["QURAN_STRICTNESS"].flatMap(StrictnessLevel.init(rawValue:)) ?? .strict
+        let (digest, s) = try Self.replay(URL(fileURLWithPath: path), level)
+        print("[events] digest \(String(digest, radix: 16)) cursor \(s.committed.cursor) revealed \(s.committed.revealed.count) mistakes \(s.committed.mistakeWords.sorted()) accuracy \(s.accuracy)")
+    }
+
+    /// Strict must stay exactly what it was (#43): the digests below are the strict tracker's output on the owner's own
+    /// recordings, captured as event streams (`QURAN_EVENTS_OUT`) in `~/Library/Caches/Furqan-replay-events/<session>.json`. Neither
+    /// recordings nor streams are in the repo, so this skips on any machine without them. If a strict change is meant to alter a
+    /// digest, regenerate it with `testReplayEvents` and say why in the commit.
+    func testStrictDigestsOnRecordedEvents() throws {
+        let dir = ProcessInfo.processInfo.environment["QURAN_EVENTS_DIR"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/Furqan-replay-events")
+        var checked = 0
+        for (id, golden) in Self.strictDigests.sorted(by: { $0.key < $1.key }) {
+            let file = dir.appendingPathComponent("session-\(id).json")
+            guard FileManager.default.fileExists(atPath: file.path) else { continue }
+            XCTAssertEqual(String(try Self.replay(file, .strict).digest, radix: 16), golden, "strict output changed on session-\(id)")
+            checked += 1
+        }
+        try XCTSkipIf(checked == 0, "no recorded event streams in \(dir.path)")
+    }
+
+    private static let strictDigests = [
+        "22D78CC4-36BC-4C4C-9982-E27F1BC08A17": "13e0aed1f1ee085a",
+        "40FF1EDF-6F86-4D24-80F0-961E47AF9786": "a6081aea9845a9bc",
+        "629BE26F-A96B-4FE7-98DE-D387DD74BFE6": "bfadff899ee57a50",
+        "64D1E09F-9FF9-4C22-A9D7-924BAE67E1E5": "b034f2ac4992528f",
+        "819A2C49-FED2-4947-A381-DE39E872C8D8": "ca5f8e8cb0552449",
+        "84EE92EE-59C3-41ED-9C6F-8FCC1331F43A": "31ec481e3f9e018b",
+        "949564DB-4F5E-4406-8B22-0C40F026BAC6": "d452f3702b5db049",
+        "BB1D8AF3-E07A-4203-BE87-F4061E1BA125": "a69f96d00e7bc175",
+        "C0FFA7F8-75D2-4497-9C28-A4585F79D394": "fbb2e715d6c7ade4",
+        "CAED8621-86C6-4B97-B88F-480F82DD1DD3": "45ffa65c86a4f7ed",
+        "F1B8401E-7C68-4A77-8AE4-2F1436D16C32": "3f7f95116dd4627a",
+        "F59129EE-6585-4416-89F9-AC70A0ADBC59": "adfe6817bb04c25c",
+    ]
+
+    private static func replay(_ file: URL, _ level: StrictnessLevel) throws -> (digest: UInt64, snapshot: TrackerSnapshot) {
+        let events = try JSONDecoder().decode([RecordedEvent].self, from: Data(contentsOf: file))
         var config = TrackerConfig.live
-        config.strictness = ProcessInfo.processInfo.environment["QURAN_STRICTNESS"].flatMap(StrictnessLevel.init(rawValue:)) ?? .strict
+        config.strictness = level
         var tracker = RecitationTracker(reference: Q.reference, config: config)
         var digest: UInt64 = 14_695_981_039_346_656_037
         for event in events {
@@ -54,10 +92,9 @@ final class ReplayTests: XCTestCase {
             case "clock": tracker.clock(event.a)
             default: tracker.end()
             }
-            for byte in Self.canonical(tracker.snapshot).utf8 { digest = (digest ^ UInt64(byte)) &* 1_099_511_628_211 }
+            for byte in canonical(tracker.snapshot).utf8 { digest = (digest ^ UInt64(byte)) &* 1_099_511_628_211 }
         }
-        let s = tracker.snapshot
-        print("[events] digest \(String(digest, radix: 16)) cursor \(s.committed.cursor) revealed \(s.committed.revealed.count) mistakes \(s.committed.mistakeWords.sorted()) accuracy \(s.accuracy)")
+        return (digest, tracker.snapshot)
     }
 
     private static func canonical(_ s: TrackerSnapshot) -> String {
