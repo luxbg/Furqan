@@ -35,6 +35,38 @@ final class WordRenderStateTests: XCTestCase {
         XCTAssertEqual(state([a: .correctAfterMistake, b: .correct]), WordRenderState.red.rawValue)
     }
 
+    /// Standard (#43): a wrong word is drawn red as soon as it is judged, with the eye off or on; Strict hides it under an underline.
+    func testWrongWordIsRedAtOnceInStandard() {
+        let db = Q.database
+        let flat = Q.flat(32, 4, 3)
+        let page = db.slot(atFlatIndex: flat).page
+        let id = db.slot(atFlatIndex: flat).svgElementIds[0]
+        func state(_ status: WordStatus, _ level: StrictnessLevel, showAll: Bool) -> Int? {
+            var s = TrackerSnapshot()
+            s.phase = .tracking
+            s.bound = Q.flat(32, 3)
+            s.strictness = level
+            s.statuses = [flat: status]
+            return wordRenderStates(page: page, snapshot: s, database: db, showAll: showAll)[id]
+        }
+        for status in [WordStatus.mistakeLive, .mistakeCommitted] {
+            for showAll in [false, true] {
+                XCTAssertEqual(state(status, .standard, showAll: showAll), WordRenderState.red.rawValue, "standard \(status) eye \(showAll)")
+            }
+            XCTAssertEqual(state(status, .strict, showAll: false), WordRenderState.underlined.rawValue, "strict stays hidden under an underline")
+            XCTAssertEqual(state(status, .strict, showAll: true), WordRenderState.red.rawValue)
+        }
+    }
+
+    /// The tracker's own snapshot carries the level, so the page can tell.
+    func testSnapshotCarriesTheLevel() {
+        for level in StrictnessLevel.allCases {
+            var config = TrackerConfig()
+            config.strictness = level
+            XCTAssertEqual(RecitationTracker(reference: Q.reference, config: config).snapshot.strictness, level)
+        }
+    }
+
     /// 32:3 has a stop mark after word 3. It hides and shows with that word, and never gets its own underline.
     func testStopMarkFollowsItsWord() throws {
         let db = Q.database

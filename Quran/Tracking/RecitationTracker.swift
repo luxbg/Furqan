@@ -105,6 +105,8 @@ nonisolated struct CommittedState: Equatable {
 
 nonisolated struct TrackerSnapshot: Equatable {
     var phase = TrackerPhase.locating
+    /// The level this session runs at: Standard draws a wrong word red at once, Strict hides it under an underline.
+    var strictness = StrictnessLevel.strict
     /// Start of the ayah the session began from; nil while locating.
     var bound: Int?
     /// Next expected word, committed + tail; nil while locating.
@@ -256,6 +258,7 @@ nonisolated struct RecitationTracker {
     var snapshot: TrackerSnapshot {
         var out = TrackerSnapshot()
         out.phase = phase
+        out.strictness = config.strictness
         guard phase != .locating else { return out }
         out.bound = bound
         out.committed = CommittedState(bound: bound, cursor: committed.cursor, revealed: committed.revealed,

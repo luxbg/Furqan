@@ -40,6 +40,8 @@ nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database
     var states: [String: WordRenderState] = [:]
     for flat in database.flatIndicesByPage[page] ?? [] {
         var state = flat == snapshot.currentWord ? WordRenderState.current : WordRenderState(snapshot.status(of: flat))
+        // Standard shows the wrong word, red, the moment it is judged; Strict keeps it hidden under an underline.
+        if snapshot.strictness == .standard, state == .underlined { state = .red }
         if markedCorrect.contains(flat), state == .underlined || state == .red { state = .fixed }
         for id in database.slot(atFlatIndex: flat).svgElementIds {
             states[id] = states[id].map { .merged($0, state) } ?? state
