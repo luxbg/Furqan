@@ -237,6 +237,10 @@ struct ContentView: View {
         #if DEBUG
         // QURAN_OVERLAY=history|session: open an overlay at launch (dev/testing).
         if let overlay = Overlay(launchValue: ProcessInfo.processInfo.environment["QURAN_OVERLAY"]) { overlayRouter.open(overlay) }
+        // QURAN_START_FAILURE=micDenied|modelMissing|micFailed: the toast for a failed start, for review screenshots.
+        if let f = ProcessInfo.processInfo.environment["QURAN_START_FAILURE"] {
+            recitationBar.startFailure = ["micDenied": .micDenied, "modelMissing": .modelMissing, "micFailed": .micFailed][f]
+        }
         // QURAN_TRACK=page,n: a page recited up to its n-th word, two red, the rest ahead; no microphone.
         if let n = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").compactMap({ Int($0) }), n.count == 2,
            let flats = RecitationResources.load().0.flatIndicesByPage[n[0]], n[1] < flats.count {
@@ -320,6 +324,19 @@ struct ContentView: View {
         if open { reviewPlayer?.close() } else { refreshAfterDone() }
     }
     .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
+    .overlay(alignment: .bottom) {
+        if let failure = recitationBar.startFailure {
+            StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
+                .id(failure)
+                .padding(.bottom, 110)
+                .transition(.opacity)
+        }
+    }
+    .onChange(of: recitationBar.startFailure) { _, failure in
+        guard let failure else { return }
+        let text = failure.announcement(in: .current)
+        AccessibilityNotification.Announcement(text).post()
+    }
     .onChange(of: recitationBar.showsWholePage) { MistakePopover.close() }
     .onChange(of: language) { MistakePopover.close() }
     .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
@@ -747,6 +764,16 @@ struct ContentView: View {
 
     private func oddPageAtOrBelow(_ page: Int) -> Int {
         page % 2 == 0 ? page - 1 : page
+    }
+
+    /// The toast's button (#51): Privacy > Microphone in System Settings, or another go at starting.
+    private func actOn(_ failure: StartFailure) {
+        recitationBar.startFailure = nil
+        switch failure.action {
+        case .openSystemSettings: NSWorkspace.shared.open(MicAccess.settingsURL)
+        case .tryAgain: recitationBar.beginPreparing(); startReciting()
+        case nil: break
+        }
     }
 
     /// Starts a session from the bar or from History's empty state.
