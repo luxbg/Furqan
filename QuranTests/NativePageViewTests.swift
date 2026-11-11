@@ -138,6 +138,83 @@ final class NativePageA11yTests: XCTestCase {
         XCTAssertTrue(container.spots().isEmpty)
         XCTAssertTrue(container.access.words.isEmpty)
     }
+
+    // The popover tests the web page once had, on the native page.
+
+    private func states(_ id: String, _ state: Int) -> [String: Int] { [id: state] }
+    private func firstWordID(page: Int = 415, at k: Int = 5) throws -> String {
+        try XCTUnwrap(Q.database.slot(atFlatIndex: try XCTUnwrap(Q.database.flatIndicesByPage[page])[k]).svgElementIds.first)
+    }
+
+    /// Red and underlined words answer a tap (a mistake with the eye on or off); current, masked, ahead, marked-correct and plain ones do not.
+    func testOnlyRedWordsAreHit() async throws {
+        let id = try firstWordID()
+        let (_, window, c) = try await hosted(states: states(id, 2))
+        defer { window.orderOut(nil) }
+        func hitsWord() -> Bool {
+            guard let r = c.spots().first(where: { $0.id == id })?.rect else { return false }
+            return MistakeSpot.hit(c.spots(), at: CGPoint(x: r.midX, y: r.midY))?.id == id
+        }
+        XCTAssertTrue(hitsWord(), "red")
+        for (state, name) in [(3, "underlined (eye off)")] { c.model.states = states(id, state); XCTAssertTrue(hitsWord(), name) }
+        for state in [WordRenderState.visible, .masked, .current, .ahead, .fixed] {
+            c.model.states = states(id, state.rawValue)
+            XCTAssertTrue(c.spots().isEmpty, "\(state) must not be tappable")
+        }
+    }
+
+    /// A new page, through the real update path, clears the old page's controls and ignores a lookup in flight.
+    func testPageChangeClearsControls() async throws {
+        let (host, window, c) = try await hosted(states: try mistakeStates())
+        defer { window.orderOut(nil) }
+        XCTAssertFalse(c.access.words.isEmpty)
+        c.refreshAccessibility()  // a lookup in flight...
+        let next = try XCTUnwrap(QuranPageStore().svgURL(for: 416))
+        host.rootView = AnyView(NativeMushafPage(svgURL: next, wordStates: [:], accessibilityLabel: "Quran page 416", mistakeSpeech: { ("t", $0) }).frame(width: 520, height: 760))
+        host.layoutSubtreeIfNeeded()  // ...the page changes through updateNSView
+        for _ in 0..<100 where !c.access.words.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(c.access.words.isEmpty, "the old page's keys are gone")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(c.access.words.isEmpty, "and nothing late brings them back")
+    }
+
+    /// Existing keys announce the current speech (a language change), not the one they were made with.
+    func testSpeechFollowsTheCurrentClosure() async throws {
+        let (_, window, c) = try await hosted(states: try mistakeStates())
+        defer { window.orderOut(nil) }
+        let key = try XCTUnwrap(c.access.words.first)
+        XCTAssertEqual(key.accessibilityLabel(), "Wrong word")
+        c.mistakeSpeech = { _ in ("كلمة خاطئة", "B") }
+        c.refreshAccessibility()
+        XCTAssertTrue(c.access.words.first === key, "the view is reused")
+        XCTAssertEqual(key.accessibilityLabel(), "كلمة خاطئة")
+        XCTAssertEqual(key.accessibilityValue() as? String, "B")
+    }
+
+    /// Not tappable (no session, overlay open, page off screen): no keys at all, same as the mouse, even with red words on the page.
+    func testNoElementsWhenNotTappable() async throws {
+        let (host, window, c) = try await hosted(states: try mistakeStates())
+        defer { window.orderOut(nil) }
+        XCTAssertFalse(c.access.words.isEmpty)
+        let url = try XCTUnwrap(QuranPageStore().svgURL(for: 415))
+        host.rootView = AnyView(NativeMushafPage(svgURL: url, wordStates: try mistakeStates(), accessibilityLabel: "Quran page 415", mistakeSpeech: nil).frame(width: 520, height: 760))
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<100 where !c.access.words.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(c.access.words.isEmpty)
+        XCTAssertFalse(c.access.words.contains { $0.isAccessibilityElement() })
+    }
+
+    /// `spots()` does no geometry work for a page with no mistake words (it runs on every refresh while recording).
+    func testSpotsGuard() async throws {
+        let id = try firstWordID()
+        let (_, window, c) = try await hosted(states: [:])
+        defer { window.orderOut(nil) }
+        for state in [0, 1, 4, 5, 6, 7] { c.model.states = states(id, state); XCTAssertTrue(c.spots().isEmpty, "state \(state)") }
+        c.model.states = nil
+        XCTAssertTrue(c.spots().isEmpty)
+        c.model.states = states(id, 2)
+        XCTAssertEqual(c.spots().map(\.id), [id])
+    }
 }
 
 /// A picture sequence of the eye reveal across a spread (pages 415 right, 416 left): the right page from the current line, then the left.
@@ -145,7 +222,7 @@ final class NativePageA11yTests: XCTestCase {
 final class SpreadRevealSequenceTests: XCTestCase {
     static let out = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QURAN_PARITY_OUT"] ?? "/tmp/q120-parity")
 
-    func testWriteSequence() throws {
+    func testRevealSequence() throws {
         let mid = try PageStates.midRecitation(page: 415)
         let db = Q.database
         var hidden: [String: Int] = [:], ahead: [String: Int] = [:]
@@ -154,6 +231,12 @@ final class SpreadRevealSequenceTests: XCTestCase {
         let lead = WordReveal.leadIn(precedingAheadCounts: [mid.on.values.filter { $0 == 6 }.count])
         let rp = WordReveal.plan(old: mid.off, new: mid.on, now: 0, previous: WordReveal(), reduceMotion: false, has: { r.groups[$0] != nil }, order: { r.readingOrder(of: $0) })
         let lp = WordReveal.plan(old: hidden, new: ahead, now: 0, previous: WordReveal(), reduceMotion: false, leadIn: lead, has: { l.groups[$0] != nil }, order: { l.readingOrder(of: $0) })
+        // the left page starts after the right page's own words have finished
+        let rightEnd = rp.items.values.map { $0.end }.max() ?? 0, leftStart = lp.items.values.map { $0.start + $0.delay }.min() ?? 0
+        XCTAssertGreaterThan(lead, 0)
+        XCTAssertGreaterThanOrEqual(leftStart + 0.001, lead)
+        XCTAssertGreaterThan(rightEnd, 0)
+        XCTAssertFalse(lp.items.isEmpty); XCTAssertFalse(rp.items.isEmpty)
         let times = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 0.95]
         let size = CGSize(width: 330, height: 560)
         var frames: [CGImage] = []
@@ -165,6 +248,8 @@ final class SpreadRevealSequenceTests: XCTestCase {
             let renderer = ImageRenderer(content: view); renderer.scale = 1
             frames.append(try XCTUnwrap(renderer.cgImage))
         }
+        XCTAssertNotEqual(frames.first?.dataProvider?.data as Data?, frames.last?.dataProvider?.data as Data?, "the reveal changes the picture")
+        guard ProcessInfo.processInfo.environment["QURAN_PARITY_OUT"] != nil else { return }  // the picture is for review, written only on request
         let cols = 3, rows = 3, w = Int(size.width) * 2, h = Int(size.height)
         let ctx = CGContext(data: nil, width: w * cols, height: h * rows, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         for (i, f) in frames.enumerated() { ctx.draw(f, in: CGRect(x: (i % cols) * w, y: (rows - 1 - i / cols) * h, width: w, height: h)) }

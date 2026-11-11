@@ -707,13 +707,13 @@ struct ContentView: View {
     /// right page is already fully visible, as when reciting the left page).
     private func revealLeadIn(page: Int) -> Double {
         guard !singlePage, page == rightPage + 1 else { return 0 }
-        let ahead = (recitationBar.wordStates(page: rightPage) ?? [:]).values.filter { $0 == WordRenderState.ahead.rawValue }.count
-        return WordReveal.leadIn(precedingAheadCounts: [ahead])
+        return WordReveal.leadIn(precedingAheadCounts: [recitationBar.aheadCount(page: rightPage)])
     }
 
     /// Starts parsing the spread now on screen, ahead of anything mounted to be ready later, and the spreads
     /// either side at a lower priority.
     private func prefetchScenes() {
+        PageScenes.cancel(except: Set(visibleRightPages.flatMap { [$0, $0 + 1] }))  // after a rapid jump the old spreads' queued parses are stale
         PageScenes.prefetch(singlePage ? [rightPage] : [rightPage, rightPage + 1])
         let near = [adjacentRightPage(before: rightPage), adjacentRightPage(after: rightPage)].compactMap { $0 }
         PageScenes.prefetch(near.flatMap { singlePage ? [$0] : [$0, $0 + 1] }, priority: .utility)
