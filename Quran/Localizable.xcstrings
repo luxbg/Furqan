@@ -3156,6 +3156,23 @@
         }
       }
     },
+    "This recording could not be played.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recording could not be played."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تشغيل هذا التسجيل."
+          }
+        }
+      }
+    },
     "%lld recordings": {
       "extractionState": "manual",
       "localizations": {

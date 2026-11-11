@@ -20,6 +20,7 @@ nonisolated enum PageScenes {
         if let hit = cache.first(where: { $0.page == page }) { return Task { hit.scene } }
         if let running = inflight[page] { return running }
         let task = Task.detached(priority: priority) { () -> SVGScene? in
+            guard !Task.isCancelled else { return nil }  // dropped by `cancel` before it started: leave `inflight` to whoever asks next
             let s = parse(page: page)
             lock.lock(); defer { lock.unlock() }
             if let s { cache = Array((cache.filter { $0.page != page } + [(page, s)]).suffix(limit)) }
@@ -29,6 +30,15 @@ nonisolated enum PageScenes {
         inflight[page] = task
         return task
     }
+
+    /// Drops the parses of every page not in `keep` (a rapid jump leaves the old spreads' prefetches queued; a parse already running
+    /// finishes, only queued ones stop). Whoever asks for a dropped page again starts it afresh.
+    static func cancel(except keep: Set<Int>) {
+        lock.lock(); defer { lock.unlock() }
+        for (page, task) in inflight where !keep.contains(page) { task.cancel(); inflight[page] = nil }
+    }
+
+    static var inflightPages: Set<Int> { lock.lock(); defer { lock.unlock() }; return Set(inflight.keys) }
 
     /// Starts parsing these pages in the background (a jump, or the pages a turn will reach).
     static func prefetch(_ pages: [Int], priority: TaskPriority = .userInitiated) { for p in pages { _ = request(page: p, priority: priority) } }

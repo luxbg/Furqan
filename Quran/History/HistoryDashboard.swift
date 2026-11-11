@@ -326,17 +326,29 @@ struct HistoryDashboardSlot: View {
     var pending: PendingSession?
     @State private var model: DashboardModel?
     @State private var day = Calendar.current.startOfDay(for: Date())
+    @State private var marks = 0  // bumped when a mark-correct changes a score (the session screen is a different view)
 
     var body: some View {
         Group {
             if let m = model ?? (hasSessions ? nil : DashboardModel(rows: [], now: Date(), calendar: .current)) { HistoryDashboard(model: m) } else { Color.clear.frame(height: 200) }  // keeps the list from jumping
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in day = Calendar.current.startOfDay(for: Date()) }  // past midnight the streak and windows move on
-        .task(id: Reload(pending: pending, store: store.map(ObjectIdentifier.init), hasSessions: hasSessions, day: day)) {
+        .onReceive(NotificationCenter.default.publisher(for: .sessionMarksChanged)) { _ in marks += 1 }
+        .task(id: Reload(pending: pending, store: store.map(ObjectIdentifier.init), hasSessions: hasSessions, day: day, marks: marks)) {
             guard pending == nil else { return }  // the placeholder row is still saving
-            model = DashboardModel(rows: (try? store?.statsRows()) ?? [], now: Date(), calendar: .current)
+            // Off the main actor: the query reads every session, which is slow for a big history. shortcut: shares the store's
+            // connection (sqlite serialises calls); give the reader its own connection if it ever shows contention.
+            nonisolated(unsafe) let store = store
+            let rows = await Task.detached(priority: .userInitiated) { (try? store?.statsRows()) ?? [] }.value
+            guard !Task.isCancelled else { return }
+            model = DashboardModel(rows: rows, now: Date(), calendar: .current)
         }
     }
 
-    private struct Reload: Hashable { var pending: PendingSession?; var store: ObjectIdentifier?; var hasSessions: Bool; var day: Date }
+    private struct Reload: Hashable { var pending: PendingSession?; var store: ObjectIdentifier?; var hasSessions: Bool; var day: Date; var marks: Int }
+}
+
+extension Notification.Name {
+    /// Posted after "I said it right" or its Undo changes a session's score, so the History banner reloads.
+    static let sessionMarksChanged = Notification.Name("sessionMarksChanged")
 }

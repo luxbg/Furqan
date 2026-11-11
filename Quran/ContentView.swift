@@ -415,7 +415,7 @@ struct ContentView: View {
             hear = {
                 reviewPlayer?.close()
                 reviewPlayer = SessionPlayer.open(audioPath: path, plan: PlaybackPlan(record: r, database: Self.database), folder: Self.audioFolder())
-                reviewPlayer?.hear(flat: flat)
+                if reviewPlayer?.hear(flat: flat) != true { SessionPlayer.announceUnplayable() }
             }
         }
         return MistakeActions(marked: recitationBar.markedCorrect.contains(flat), set: { markReview(flat, $0) }, hear: hear)
@@ -433,6 +433,7 @@ struct ContentView: View {
         guard !recitationBar.isRecording, let id = recitationBar.reviewSession, (try? Self.reviewStore()?.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
         if marked { recitationBar.markedCorrect.insert(flat) } else { recitationBar.markedCorrect.remove(flat) }
         markToast = marked ? flat : nil
+        NotificationCenter.default.post(name: .sessionMarksChanged, object: nil)
         refreshAfterDone()
         if marked { AccessibilityNotification.Announcement(String(localized: "Marked correct", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)).post() }
     }
@@ -711,13 +712,13 @@ struct ContentView: View {
     /// right page is already fully visible, as when reciting the left page).
     private func revealLeadIn(page: Int) -> Double {
         guard !singlePage, page == rightPage + 1 else { return 0 }
-        let ahead = (recitationBar.wordStates(page: rightPage) ?? [:]).values.filter { $0 == WordRenderState.ahead.rawValue }.count
-        return WordReveal.leadIn(precedingAheadCounts: [ahead])
+        return WordReveal.leadIn(precedingAheadCounts: [recitationBar.aheadCount(page: rightPage)])
     }
 
     /// Starts parsing the spread now on screen, ahead of anything mounted to be ready later, and the spreads
     /// either side at a lower priority.
     private func prefetchScenes() {
+        PageScenes.cancel(except: Set(visibleRightPages.flatMap { [$0, $0 + 1] }))  // after a rapid jump the old spreads' queued parses are stale
         PageScenes.prefetch(singlePage ? [rightPage] : [rightPage, rightPage + 1])
         let near = [adjacentRightPage(before: rightPage), adjacentRightPage(after: rightPage)].compactMap { $0 }
         PageScenes.prefetch(near.flatMap { singlePage ? [$0] : [$0, $0 + 1] }, priority: .utility)
