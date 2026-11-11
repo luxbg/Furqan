@@ -37,7 +37,6 @@ struct SessionDetailScreen: View {
     @State private var toast: Int?
     /// nil = no recording, or the file is gone: playback and "Hear it" are then hidden.
     @State private var player: SessionPlayer?
-    @State private var undoAccuracy: Double?
 
     private static let database = RecitationResources.load().0
     private static let amber = Color(hex: "e0b04a")
@@ -109,14 +108,7 @@ struct SessionDetailScreen: View {
     /// "I said it right" / Undo (#66): stores the override, recomputes the score, reloads the record so every number on the screen follows.
     private func mark(_ flat: Int, _ marked: Bool) {
         guard let store else { return }
-        if marked {
-            let before = record?.accuracy
-            guard (try? store.setMarked(sessionID: id, flat: flat, true)) != nil else { return }
-            undoAccuracy = before
-        } else {
-            // Undo puts back the score as it was before this mark, not a recomputed one.
-            guard (try? store.setMarkedCorrect(sessionID: id, flat: flat, false, accuracy: undoAccuracy ?? record?.accuracy ?? 0)) != nil else { return }
-        }
+        guard (try? store.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
         NotificationCenter.default.post(name: .sessionMarksChanged, object: nil)
         record = try? store.session(id: id)
         if let record { player?.plan = PlaybackPlan(record: record, database: Self.database) }

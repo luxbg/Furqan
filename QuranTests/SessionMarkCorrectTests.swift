@@ -27,14 +27,19 @@ final class SessionMarkCorrectTests: XCTestCase {
         XCTAssertFalse(s.words.contains { $0.markedCorrect })
     }
 
-    func testUndoCanPutBackTheStoredScore() throws {
-        let store = try SessionStore(path: ":memory:")
-        let id = try save(store)
-        try store.setMarkedCorrect(sessionID: id, flat: 12, false, accuracy: 0.83)   // a stored score the words alone would not give
-        let before = try XCTUnwrap(store.session(id: id)).accuracy
-        try store.setMarked(sessionID: id, flat: 12, true)
-        try store.setMarkedCorrect(sessionID: id, flat: 12, false, accuracy: before)
-        XCTAssertEqual(try XCTUnwrap(store.session(id: id)).accuracy, 0.83, accuracy: 1e-9)
+    func testUndoInAnyOrderAndAfterReopenKeepsTheStoredScore() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("mark-\(UUID().uuidString).sqlite").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var store: SessionStore? = try SessionStore(path: path)
+        let id = try save(store!)
+        try store!.setMarkedCorrect(sessionID: id, flat: 12, false, accuracy: 0.75)   // a stored score the words alone would not give
+        XCTAssertEqual(try store!.setMarked(sessionID: id, flat: 12, true), 0.85, accuracy: 1e-9)   // mark A
+        XCTAssertEqual(try store!.setMarked(sessionID: id, flat: 15, true), 0.95, accuracy: 1e-9)    // mark B
+        XCTAssertEqual(try store!.setMarked(sessionID: id, flat: 12, false), 0.85, accuracy: 1e-9)  // undo A: B stays counted
+        store = nil
+        store = try SessionStore(path: path)                                                         // reopened
+        XCTAssertEqual(try store!.setMarked(sessionID: id, flat: 15, false), 0.75, accuracy: 1e-9)  // undo B: the stored score is back
+        XCTAssertEqual(try store!.setMarked(sessionID: id, flat: 15, false), 0.75, accuracy: 1e-9)  // repeating changes nothing
     }
 
     func testOnlyRedWordsOfThatSessionCanBeMarked() throws {
