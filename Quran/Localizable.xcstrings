@@ -1682,7 +1682,53 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تم الحفظ. %1$lld بالمئة، %2$lld أخطاء"
+            "value": "تم الحفظ. %1$lld بالمئة، %#@m@"
+          },
+          "substitutions": {
+            "m": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "zero": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "لا أخطاء"
+                    }
+                  },
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "خطأ واحد"
+                    }
+                  },
+                  "two": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "خطآن"
+                    }
+                  },
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg أخطاء"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg خطأً"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg خطأ"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2226,7 +2272,53 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld مُعلَّمة صحيحة"
+            "value": "%#@n@"
+          },
+          "substitutions": {
+            "n": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "zero": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "لا كلمات مُعلَّمة صحيحة"
+                    }
+                  },
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "كلمة واحدة مُعلَّمة صحيحة"
+                    }
+                  },
+                  "two": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "كلمتان مُعلَّمتان صحيحتان"
+                    }
+                  },
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg كلمات مُعلَّمة صحيحة"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg كلمةً مُعلَّمة صحيحة"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg كلمة مُعلَّمة صحيحة"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
