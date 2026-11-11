@@ -1,0 +1,109 @@
+import XCTest
+@testable import Quran
+
+/// The dashboard banner (#33, #34): streak cells, chart ranges, axis, text in both languages. Pure; fixed calendar and "now".
+final class HistoryDashboardTests: XCTestCase {
+    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; c.firstWeekday = 2; return c }
+    private var now: Date { cal.date(from: DateComponents(year: 2026, month: 3, day: 20, hour: 12))! }
+    private func row(daysAgo: Int, acc: Double, hour: Int = 9) -> SessionStatsRow {
+        let d = cal.date(bySettingHour: hour, minute: 0, second: 0, of: cal.date(byAdding: .day, value: -daysAgo, to: now)!)!
+        return SessionStatsRow(id: Int64(daysAgo * 100 + hour), date: d, firstPage: 1, lastPage: 1, accuracy: acc, openMistakes: [])
+    }
+    private func model(_ rows: [SessionStatsRow]) -> DashboardModel { DashboardModel(rows: rows, now: now, calendar: cal) }
+
+    func testEmptyIsAllZero() {
+        let m = model([])
+        XCTAssertEqual([m.current, m.longest], [0, 0])
+        XCTAssertFalse(m.hasSessions)
+        XCTAssertEqual(m.days.count, 35)
+        XCTAssertTrue(m.days.allSatisfy { $0.cell == .empty })
+        XCTAssertTrue(m.chart(.month).isEmpty)
+        XCTAssertNil(m.chart(.month).average)
+    }
+
+    func testCalendarMarksStreakAndOtherSessionDays() {
+        // Today, yesterday, 2 days ago = streak of 3; 5 days ago = a session outside it.
+        let m = model([row(daysAgo: 0, acc: 0.9), row(daysAgo: 1, acc: 0.9), row(daysAgo: 2, acc: 0.9), row(daysAgo: 5, acc: 0.8)])
+        XCTAssertEqual([m.current, m.longest], [3, 3])
+        XCTAssertTrue(m.doneToday)
+        let cells = m.days.map(\.cell)
+        XCTAssertEqual(Array(cells.suffix(3)), [.streak, .streak, .streak])
+        XCTAssertEqual(cells[34 - 5], .session)
+        XCTAssertEqual(m.sessionDaysShown, 4)
+        XCTAssertTrue(m.days.last!.isToday)
+        XCTAssertEqual(m.days.filter(\.isToday).count, 1)
+    }
+
+    func testStreakStillAliveBeforeTodaysSession() {
+        let m = model([row(daysAgo: 1, acc: 0.9), row(daysAgo: 2, acc: 0.9)])
+        XCTAssertEqual(m.current, 2)
+        XCTAssertFalse(m.doneToday)
+        XCTAssertEqual(Array(m.days.map(\.cell).suffix(3)), [.streak, .streak, .empty])
+    }
+
+    func testBrokenStreakShowsLongestOnly() {
+        let m = model([row(daysAgo: 10, acc: 0.9), row(daysAgo: 11, acc: 0.9), row(daysAgo: 12, acc: 0.9)])
+        XCTAssertEqual([m.current, m.longest], [0, 3])
+        XCTAssertFalse(m.days.contains { $0.cell == .streak })
+    }
+
+    func testChartWindowsAverageAndDots() {
+        let rows = [row(daysAgo: 0, acc: 0.9), row(daysAgo: 0, acc: 0.8, hour: 18), row(daysAgo: 6, acc: 1), row(daysAgo: 7, acc: 0.5), row(daysAgo: 29, acc: 0.7)]
+        let w = model(rows).chart(.week)
+        XCTAssertEqual(w.dots.count, 3)                       // day 7 is outside the 7 days
+        XCTAssertEqual(w.line.map(\.day), [0, 6])             // one point per day with sessions, oldest = 0
+        XCTAssertEqual(w.line.last!.percent, 85, accuracy: 0.001)  // same-day sessions averaged
+        XCTAssertEqual(w.average!, (90 + 80 + 100) / 3, accuracy: 0.001)
+        let mo = model(rows).chart(.month)
+        XCTAssertEqual(mo.dots.count, 5)
+        XCTAssertEqual(mo.line.map(\.day), [0, 22, 23, 29])
+        XCTAssertEqual(mo.days, 30)
+    }
+
+    func testChangeVersusPriorPeriod() {
+        XCTAssertEqual(model([row(daysAgo: 1, acc: 0.9), row(daysAgo: 20, acc: 0.8)]).chart(.week).change, nil)  // nothing in the 7 days before
+        XCTAssertEqual(model([row(daysAgo: 1, acc: 0.9), row(daysAgo: 10, acc: 0.8)]).chart(.week).change, 10)
+        XCTAssertEqual(model([row(daysAgo: 1, acc: 0.7), row(daysAgo: 10, acc: 0.8)]).chart(.week).change, -10)
+    }
+
+    func testAxisFollowsLowestScore() {
+        XCTAssertEqual(model([row(daysAgo: 0, acc: 0.97)]).chart(.week).ticks, [80, 90, 100])
+        XCTAssertEqual(model([row(daysAgo: 0, acc: 0.72)]).chart(.week).ticks, [70, 80, 90, 100])
+        XCTAssertEqual(model([row(daysAgo: 0, acc: 0.64)]).chart(.week).ticks, [60, 70, 80, 90, 100])
+        XCTAssertEqual(model([row(daysAgo: 0, acc: 0.3)]).chart(.week).ticks, [20, 40, 60, 80, 100])
+        XCTAssertEqual(model([row(daysAgo: 0, acc: 0)]).chart(.week).ticks, [0, 20, 40, 60, 80, 100])
+        XCTAssertEqual(model([]).chart(.week).ticks, [80, 90, 100])
+    }
+
+    func testTextEnglishAndArabic() {
+        let en = HistoryText(language: .english, calendar: cal), ar = HistoryText(language: .arabic, calendar: cal)
+        XCTAssertEqual(en.daysCount(1), "1 day")
+        XCTAssertEqual(en.daysCount(6), "6 days")
+        XCTAssertEqual(ar.daysCount(1), "يوم واحد")
+        XCTAssertEqual(ar.daysCount(2), "يومان")
+        XCTAssertEqual(ar.daysCount(6), "6 أيام")
+        XCTAssertEqual(ar.daysCount(19), "19 يومًا")
+        XCTAssertEqual(en.longest(19), "Longest: 19 days")
+        XCTAssertEqual(en.points(4, range: .month), "+4 pts vs last month")
+        XCTAssertEqual(en.points(-2, range: .week), "−2 pts vs last week")
+        XCTAssertEqual(ar.points(4, range: .week).filter { $0 != "\u{2068}" && $0 != "\u{2069}" }, "+4 نقاط عن الأسبوع الماضي")  // minus the bidi isolates Foundation adds around %@
+        XCTAssertEqual(en.today, "Today")
+        XCTAssertEqual(ar.today, "اليوم")
+    }
+
+    func testAccessibilityLabels() {
+        let m = model([row(daysAgo: 0, acc: 0.9), row(daysAgo: 1, acc: 0.8)])
+        let en = HistoryText(language: .english, calendar: cal), ar = HistoryText(language: .arabic, calendar: cal)
+        XCTAssertEqual(en.streakLabel(m), "Streak: 2 days. Longest: 2 days")
+        XCTAssertEqual(en.calendarLabel(m), "Last 5 weeks, 2 days with a session")
+        XCTAssertEqual(en.chartLabel(m.chart(.week), range: .week), "Average accuracy 85% over the last 7 days.")
+        XCTAssertEqual(en.chartLabel(model([]).chart(.month), range: .month), "Average accuracy. No sessions in the last 30 days")
+        XCTAssertTrue(ar.streakLabel(m).contains("السلسلة المتواصلة: ") && ar.streakLabel(m).contains("يومان"))
+        XCTAssertEqual(en.streakLabel(model([])), "No streak. Longest: 0 days")
+    }
+
+    func testNoDurationAnywhere() {
+        // The banner reads rows that carry no duration at all.
+        XCTAssertFalse(Mirror(reflecting: row(daysAgo: 0, acc: 1)).children.contains { $0.label?.lowercased().contains("duration") == true })
+    }
+}
