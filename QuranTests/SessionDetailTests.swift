@@ -241,6 +241,20 @@ final class SessionDeletionTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))   // a path that leaves the folder is not deleted
     }
 
+    func testFailedRecordingRemovalKeepsTheRow() throws {
+        let store = try SessionStore(path: ":memory:")
+        try touch("a.m4a")
+        let a = try save(store, audio: "a.m4a")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)   // the file cannot be unlinked
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        XCTAssertThrowsError(try SessionDeletion.delete(id: a, store: store, folder: dir))
+        XCTAssertNotNil(try store.session(id: a))          // row and file stay together, so the user can retry
+        XCTAssertTrue(exists("a.m4a"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        XCTAssertTrue(try SessionDeletion.delete(id: a, store: store, folder: dir))
+        XCTAssertFalse(exists("a.m4a"))
+    }
+
     func testUnknownSessionDeletesNothing() throws {
         let store = try SessionStore(path: ":memory:")
         let a = try save(store, audio: nil)

@@ -1,3 +1,4 @@
+import SwiftUI
 import AVFoundation
 import Foundation
 
@@ -129,8 +130,7 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
         guard let t = plan.start(of: flat) else { return false }
         seek(to: t)
         stopAt = plan.stop(after: flat)
-        resume()
-        return true
+        return resume()
     }
 
     func cycleSpeed() {
@@ -152,12 +152,20 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
 
     private func jump(_ t: Double) { stopAt = nil; seek(to: t); if !isPlaying { resume() } }
 
-    private func resume() {
+    @discardableResult private func resume() -> Bool {
         clip.rate = speed
-        guard clip.play() else { return }
+        guard clip.play() else { return false }
         isPlaying = true
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        let t = Timer(timeInterval: 1.0 / 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(t, forMode: .common)  // .common: keeps ticking while the list scrolls
+        timer = t
+        return true
+    }
+
+    /// Spoken (no new visuals) when a recording cannot be played: "Hear it" has nothing to show for it otherwise.
+    static func announceUnplayable() {
+        AccessibilityNotification.Announcement(String(localized: "This recording could not be played.", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)).post()
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {

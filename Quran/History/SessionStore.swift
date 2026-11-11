@@ -244,6 +244,11 @@ nonisolated final class SessionStore {
     /// Every recording name a session row points to.
     func audioPaths() throws -> Set<String> { Set(try query("SELECT audio_path FROM sessions WHERE audio_path IS NOT NULL", []) { text($0, 0) ?? "" }) }
 
+    /// Recording names kept by every session except `id` (the one being deleted).
+    func audioPaths(excluding id: Int64) throws -> Set<String> {
+        Set(try query("SELECT audio_path FROM sessions WHERE audio_path IS NOT NULL AND id != ?", [.i64(id)]) { text($0, 0) ?? "" })
+    }
+
     func deleteAll() throws { try run("DELETE FROM sessions", []) }
 
     private static func check(accuracy: Double) throws {
