@@ -41,16 +41,16 @@ struct ReadingPane: View {
             Text(verbatim: "قُل").font(.custom("Geeza Pro", size: 20)).foregroundStyle(Color(hex: "23211f"))
                 .frame(width: 44, height: 44)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "f6f3ec")))
-                .colorMultiply(Color(white: settings.brightness))
+                .overlay(PageDimmer(brightness: settings.brightness).clipShape(RoundedRectangle(cornerRadius: 8)))
                 .environment(\.layoutDirection, .rightToLeft)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Dims the page only, not your Mac’s screen").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 8) {
                     Image(systemName: "sun.min").foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
-                    Slider(value: Bindable(settings).brightness, in: Self.brightnessRange) { Text("Brightness") }.labelsHidden().tint(Theme.gold)
+                    Slider(value: Binding(get: { PageBrightness.effective(settings.brightness) }, set: { settings.brightness = $0 }), in: Self.brightnessRange) { Text("Brightness") }.labelsHidden().tint(Theme.gold)
                     Image(systemName: "sun.max").foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
-                    Text(settings.brightness, format: .percent.precision(.fractionLength(0)))
+                    Text(PageBrightness.effective(settings.brightness), format: .percent.precision(.fractionLength(0)))
                         .font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.textSecondary).frame(minWidth: 40, alignment: .trailing)
                         .accessibilityHidden(true)
                 }
@@ -61,7 +61,7 @@ struct ReadingPane: View {
     }
 
     /// A page dimmed to nothing is unreadable, so the slider stops at 10%.
-    static let brightnessRange = 0.1...1.0
+    static let brightnessRange = PageBrightness.minimum...1.0
 }
 
 /// The layout's picture: the open book, as one or two page rectangles (Automatic shows the second as a dashed outline).

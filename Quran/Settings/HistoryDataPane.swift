@@ -28,6 +28,9 @@ struct HistoryDataPane: View {
             }
         }
         .onAppear { model.refresh() }
+        .sheet(item: Binding(get: { model.pendingRetention }, set: { if $0 == nil { model.cancelRetention() } })) { change in
+            RetentionSheet(change: change, summary: summary, language: language, onConfirm: { model.confirmRetention(settings: settings) }, onCancel: { model.cancelRetention() })
+        }
         .sheet(item: $confirm) { kind in
             DeleteSheet(kind: kind, summary: summary, language: language, onExport: export, onDelete: { acknowledged in
                 if kind == .recordings { model.deleteAllRecordings() } else { model.deleteAll(acknowledged: acknowledged) }
@@ -87,8 +90,8 @@ struct HistoryDataPane: View {
     private var history: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Keep session history").font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
-            cards(Bindable(settings).keepHistoryDays, [(nil, "Forever"), (365, "1 year"), (182, "6 months"), (90, "90 days")], label: "Keep session history")
-            Text("Choosing a shorter period deletes older sessions the next time Furqan opens.").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            cards(Binding(get: { settings.keepHistoryDays }, set: { model.chooseHistoryRetention($0, settings: settings) }), [(nil, "Forever"), (365, "1 year"), (182, "6 months"), (90, "90 days")], label: "Keep session history")
+            Text("Older sessions are deleted automatically, after you confirm a shorter period.").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
         }
     }
 
@@ -192,6 +195,49 @@ struct DeleteSheet: View {
                 Button(everything ? "Delete everything" : "Delete recordings") { onDelete(understood) }
                     .buttonStyle(.borderedProminent).tint(Theme.bad)
                     .disabled(everything && !understood)
+            }
+            .controlSize(.large)
+        }
+        .padding(20).frame(width: 400)
+        .background(Theme.background)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Asked before a shorter history period is saved: what it deletes now. Cancel keeps the data and the old period.
+struct RetentionSheet: View {
+    let change: HistoryDataModel.RetentionChange
+    let summary: DataSummary
+    let language: AppLanguage
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    private var period: String {
+        switch change.days {
+        case 365: String(localized: "1 year", bundle: language.bundle, locale: summary.locale)
+        case 182: String(localized: "6 months", bundle: language.bundle, locale: summary.locale)
+        default: String(localized: "\(change.days) days", bundle: language.bundle, locale: summary.locale)
+        }
+    }
+    private func count(_ n: Int, recordings: Bool) -> String {
+        recordings ? String(localized: "\(n) recordings", bundle: language.bundle, locale: summary.locale) : String(localized: "\(n) sessions", bundle: language.bundle, locale: summary.locale)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 16)).foregroundStyle(Theme.background)
+                    .frame(width: 34, height: 34).background(Circle().fill(Theme.bad)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Delete older sessions?").font(.system(size: 14.5, weight: .semibold)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+                    Text(String(localized: "Keeping only the last \(period) deletes \(count(change.sessions, recordings: false)) and \(count(change.recordings, recordings: true)) now, and older ones from then on. This can’t be undone.", bundle: language.bundle, locale: summary.locale))
+                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction).buttonStyle(.bordered)
+                Button("Delete and keep \(period)", action: onConfirm).buttonStyle(.borderedProminent).tint(Theme.bad)
             }
             .controlSize(.large)
         }

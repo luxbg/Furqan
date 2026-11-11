@@ -3988,6 +3988,74 @@
           }
         }
       }
+    },
+    "Delete older sessions?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete older sessions?"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف الجلسات الأقدم؟"
+          }
+        }
+      }
+    },
+    "Keeping only the last %@ deletes %@ and %@ now, and older ones from then on. This can’t be undone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeping only the last %@ deletes %@ and %@ now, and older ones from then on. This can’t be undone."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الاحتفاظ بآخر %@ فقط يحذف %@ و%@ الآن، ثم الأقدم منها فيما بعد. لا يمكن التراجع عن ذلك."
+          }
+        }
+      }
+    },
+    "Delete and keep %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete and keep %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "احذف واحتفظ بآخر %@"
+          }
+        }
+      }
+    },
+    "Older sessions are deleted automatically, after you confirm a shorter period.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Older sessions are deleted automatically, after you confirm a shorter period."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تُحذف الجلسات الأقدم تلقائيًا بعد أن تؤكد مدة أقصر."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

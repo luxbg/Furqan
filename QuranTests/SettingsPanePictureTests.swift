@@ -36,6 +36,7 @@ final class SettingsPanePictureTests: XCTestCase {
     }
 
     func testPanePictures() throws {
+        guard ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] != nil else { throw XCTSkip("QURAN_SHOT_DIR not set") }  // before anything is built
         for language in AppLanguage.allCases {
             let size = CGSize(width: 570, height: 760)
             try shot("history-data", HistoryDataPane(model: try model()).padding(.horizontal, 40).padding(.vertical, 24), language, size: CGSize(width: 570, height: 880))

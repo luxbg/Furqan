@@ -138,8 +138,9 @@ struct ContentView: View {
                             containerWidth: size.width
                         )
                     )
-                    .colorMultiply(Color(white: settings.brightness))  // Reading > Brightness: the page only, never the screen
             }
+
+            PageDimmer(brightness: settings.brightness)  // Reading > Brightness: the pages only, never the bar or the screen
 
             // Sits above the page page views so the drag is never
             // swallowed by their own event handling.

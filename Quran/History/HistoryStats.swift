@@ -134,6 +134,13 @@ nonisolated enum HistoryData {
         }
     }
 
+    /// What `deleteOlderThan(days:)` would remove right now: sessions, and how many of them have a recording. Deletes nothing.
+    static func countOlderThan(days: Int, now: Date = Date(), calendar: Calendar = .current, store: SessionStore) throws -> (sessions: Int, recordings: Int) {
+        guard days > 0, let cutoff = calendar.date(byAdding: .day, value: -days, to: now) else { return (0, 0) }
+        let ids = try store.sessionIDs(before: cutoff)
+        return (ids.count, try ids.filter { try store.session(id: $0)?.audioPath != nil }.count)
+    }
+
     /// Deletes sessions older than the history retention setting (nil = keep forever), at launch. Returns how many went.
     @discardableResult
     static func applyHistoryRetention(days: Int?, now: Date = Date(), calendar: Calendar = .current, store: SessionStore, folder: URL?) throws -> Int {

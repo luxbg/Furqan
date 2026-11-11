@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Quran
 
 /// The History and data pane's logic (#46, #47) and the Reading settings' wiring (#48). Temp folders and in-memory stores only.
@@ -93,6 +94,83 @@ final class HistoryDataModelTests: XCTestCase {
         a.pageLayout = .facing; a.followCursor = false; a.brightness = 0.4
         let b = AppSettings(defaults: defaults)
         XCTAssertEqual(b.pageLayout, .facing); XCTAssertFalse(b.followCursor); XCTAssertEqual(b.brightness, 0.4)
-        XCTAssertEqual(ReadingPane.brightnessRange.lowerBound, 0.1, "the page cannot be dimmed to nothing")
+        XCTAssertEqual(ReadingPane.brightnessRange.lowerBound, PageBrightness.minimum, "the page cannot be dimmed to nothing")
+    }
+
+    // MARK: Shorter history period asks first
+
+    private func retentionSetup(oldAudio: Bool = true) throws -> (HistoryDataModel, SessionStore, AppSettings, URL) {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let (model, store, dir) = try make(audio: [])
+        model.now = { now }; model.calendar = c
+        func add(_ daysAgo: Int, audio: String?) throws {
+            if let audio { try Data(count: 10).write(to: dir.appendingPathComponent(audio)) }
+            try store.save(SessionRecord(date: now.addingTimeInterval(-Double(daysAgo) * 86_400), firstFlat: 1, lastFlat: 5, firstPage: 1, lastPage: 1, accuracy: 0.9, durationSeconds: 1,
+                                         audioPath: audio, words: (1...5).map { WordResult(flat: $0, outcome: .correct) }, mistakes: []))
+        }
+        try add(200, audio: oldAudio ? "old1.m4a" : nil); try add(120, audio: nil); try add(10, audio: "new.m4a")
+        let suite = "ret-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return (model, store, AppSettings(defaults: defaults), dir)
+    }
+
+    func testShorterPeriodWaitsForConfirmation() throws {
+        let (model, store, settings, dir) = try retentionSetup()
+        model.chooseHistoryRetention(90, settings: settings)
+        XCTAssertEqual(model.pendingRetention, HistoryDataModel.RetentionChange(days: 90, sessions: 2, recordings: 1), "the count comes from the stats layer")
+        XCTAssertNil(settings.keepHistoryDays, "nothing is saved yet")
+        XCTAssertEqual(try store.sessions().count, 3, "nothing is deleted on a selection")
+        model.cancelRetention()
+        XCTAssertNil(model.pendingRetention); XCTAssertNil(settings.keepHistoryDays)
+        XCTAssertEqual(try store.sessions().count, 3); XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("old1.m4a").path))
+    }
+
+    func testConfirmDeletesExactlyTheCountAndSaves() throws {
+        let (model, store, settings, dir) = try retentionSetup()
+        model.chooseHistoryRetention(90, settings: settings)
+        model.confirmRetention(settings: settings)
+        XCTAssertEqual(settings.keepHistoryDays, 90); XCTAssertNil(model.pendingRetention)
+        XCTAssertEqual(try store.sessions().count, 1, "the 2 older sessions went, the recent one stayed")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("old1.m4a").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("new.m4a").path))
+    }
+
+    func testLongerOrForeverNeedsNoConfirmation() throws {
+        let (model, store, settings, _) = try retentionSetup()
+        settings.keepHistoryDays = 90
+        model.chooseHistoryRetention(365, settings: settings)
+        XCTAssertNil(model.pendingRetention); XCTAssertEqual(settings.keepHistoryDays, 365)
+        model.chooseHistoryRetention(nil, settings: settings)
+        XCTAssertNil(model.pendingRetention); XCTAssertNil(settings.keepHistoryDays)
+        XCTAssertEqual(try store.sessions().count, 3)
+    }
+
+    func testShorterPeriodThatDeletesNothingJustApplies() throws {
+        let (model, store, settings, _) = try retentionSetup()
+        model.chooseHistoryRetention(365, settings: settings)
+        XCTAssertNil(model.pendingRetention); XCTAssertEqual(settings.keepHistoryDays, 365)
+        XCTAssertEqual(try store.sessions().count, 3)
+    }
+
+    // MARK: Brightness
+
+    func testBrightnessFloorIsOneValueEverywhere() {
+        XCTAssertEqual(PageBrightness.effective(0), 0.1); XCTAssertEqual(PageBrightness.effective(-3), 0.1); XCTAssertEqual(PageBrightness.effective(0.6), 0.6)
+        XCTAssertEqual(PageBrightness.effective(7), 1)
+        XCTAssertEqual(PageBrightness.dimOpacity(0), 0.9, accuracy: 1e-9, "stored 0 dims as the 10% it shows")
+        XCTAssertEqual(PageBrightness.dimOpacity(1), 0)
+    }
+
+    /// The dimmer really darkens what is under it (a native page is a Canvas, so a filter on it is not enough).
+    func testDimmerDarkensThePage() throws {
+        func grey(_ b: Double) throws -> Double {
+            let r = ImageRenderer(content: ZStack { Color.white; PageDimmer(brightness: b) }.frame(width: 8, height: 8)); r.scale = 1
+            let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(r.cgImage))
+            return Double(try XCTUnwrap(rep.colorAt(x: 4, y: 4)?.usingColorSpace(.sRGB)).redComponent)
+        }
+        XCTAssertEqual(try grey(1), 1, accuracy: 0.01)
+        let half = try grey(0.5), floor = try grey(0)  // blended in the renderer's colour space, so not exactly linear
+        XCTAssertTrue((0.4...0.65).contains(half), "\(half)"); XCTAssertLessThan(floor, 0.2); XCTAssertLessThan(floor, half)
     }
 }
