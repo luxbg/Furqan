@@ -104,6 +104,7 @@ private struct PlaceholderPane: View {
 }
 
 private struct AboutPane: View {
+    @Environment(\.openWindow) private var openWindow
     private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     var body: some View {
@@ -111,7 +112,7 @@ private struct AboutPane: View {
             Text("Version \(version)").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
             KitCard {
                 KitRow(title: "Welcome tour", subtitle: "See the first-run introduction again") {
-                    Button("Show again") { Onboarding.reopen() }
+                    Button("Show again") { Onboarding.reopen(newWindow: { openWindow(id: QuranApp.mainWindowID); return true }) }
                         .buttonStyle(.bordered).controlSize(.large)
                 }
             }
