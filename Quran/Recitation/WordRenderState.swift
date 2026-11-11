@@ -7,7 +7,8 @@ nonisolated enum WordRenderState: Int {
     case ahead = 6
     /// A red word the reader marked correct (#66): drawn green, not counted. Only ever set from the saved session, never by the tracker.
     case fixed = 7
-    /// Standard's wrong word: its text drawn red and underlined at once (the underline is the cue that isn't colour).
+    /// Standard's wrong word: its text drawn red at once, no underline (the owner's call; VoiceOver announces the mistake). Ranks and
+    /// counts as a mistake like `underlined`, so it wins a shared glyph and stays tappable.
     case redUnderlined = 8
 
     init(_ status: WordStatus) {

@@ -138,7 +138,7 @@ nonisolated enum PageRenderer {
             if words { underlines(c, T) }
         }
         func underlines(_ c: GraphicsContext, _ T: CGAffineTransform) {
-            for (word, state) in states where (state == 3 || state == 8) && reveal.items[word] == nil {
+            for (word, state) in states where state == 3 && reveal.items[word] == nil {
                 guard let g = s.groups[word], let line = s.ops[safe: g.ops.lowerBound]?.line, let lg = s.groups[line],
                       let b = s.bbox(of: word), let lb = s.bbox(of: line) else { continue }
                 let dy = geo.lineShift[line] ?? 0
