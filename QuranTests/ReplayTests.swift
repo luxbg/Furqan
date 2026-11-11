@@ -12,7 +12,7 @@ final class ReplayTests: XCTestCase {
         let samples = try WAVLoader.load(url: URL(fileURLWithPath: path)) + [Float](repeating: 0, count: 16_000)
         let database = QuranDatabase()
         let reference = TrackerReference(database: database)
-        let asr = Tier0ASR(model: CausalWhisperModel(), shadowModel: CausalWhisperModel())
+        let asr = Tier0ASR(model: CausalWhisperModel()!, shadowModel: CausalWhisperModel()!)
         var detector = SilenceDetector(config: .live)
         var tracker = RecitationTracker(reference: reference, config: .live)
         for lo in stride(from: 0, to: samples.count, by: 1_600) {
