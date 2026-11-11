@@ -2655,6 +2655,23 @@
           }
         }
       }
+    },
+    "Use the left and right arrow keys to read each day": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the left and right arrow keys to read each day"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استخدم السهمين الأيمن والأيسر لقراءة كل يوم"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

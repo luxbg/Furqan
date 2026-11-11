@@ -26,6 +26,20 @@ nonisolated struct DashboardModel {
         /// Days to label under the plot, oldest first: both ends and, when there is room, the days between.
         var labelDays: [Int]
         var isEmpty: Bool { dots.isEmpty }
+
+        /// Index in `line` of the point on the day nearest `day` (the earlier one on a tie); nil without points. Hover snaps with this.
+        func nearestIndex(toDay day: Int) -> Int? {
+            line.indices.min { abs(line[$0].day - day) < abs(line[$1].day - day) }
+        }
+
+        /// Arrow-key step through `line`: the newest point first when nothing is picked yet, then one point at a time, stopping at the ends.
+        func step(from index: Int?, by delta: Int) -> Int? {
+            guard !line.isEmpty else { return nil }
+            guard let index else { return line.count - 1 }
+            return min(max(index + delta, 0), line.count - 1)
+        }
+
+        func date(of point: Point, calendar: Calendar = .current) -> Date { calendar.date(byAdding: .day, value: point.day, to: start) ?? start }
     }
 
     static let calendarDays = 35
@@ -89,6 +103,11 @@ extension HistoryText {
         let signed = n > 0 ? "+" + num(n) : n < 0 ? "−" + num(-n) : num(0)
         return range == .week ? s("\(signed) pts vs last week") : s("\(signed) pts vs last month")
     }
+    /// Exact to a tenth: "96.6%". Used by the hover readout, where the axis is too coarse.
+    func exactPercent(_ p: Double) -> String { (p / 100).formatted(.percent.precision(.fractionLength(1)).locale(locale)) }
+    func readout(_ c: DashboardModel.Chart, _ p: DashboardModel.Chart.Point) -> String {
+        s("\(axisDate(c.date(of: p, calendar: calendar))), \(exactPercent(p.percent))")
+    }
     func axisDate(_ d: Date) -> String { d.formatted(Date.FormatStyle(locale: locale, calendar: calendar).month(.abbreviated).day()) }
     var today: String { s("Today") }
     func sessionsCount(_ n: Int) -> String { s("\(n) sessions") }
@@ -118,6 +137,8 @@ struct HistoryDashboard: View {
     @Environment(\.locale) private var envLocale
     @Environment(\.layoutDirection) private var direction
     @State private var range = DashboardModel.Range.month
+    @State private var selected: Int?  // index in the chart's line: the hovered or arrow-keyed point
+    @FocusState private var chartFocused: Bool
     @ScaledMetric(relativeTo: .callout) private var dot: CGFloat = 16
     @ScaledMetric(relativeTo: .callout) private var chartHeight: CGFloat = 150
 
@@ -202,6 +223,19 @@ struct HistoryDashboard: View {
                     .frame(height: chartHeight)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(text.chartLabel(chart, range: range))
+                    .accessibilityValue(selected.flatMap { chart.line.indices.contains($0) ? text.readout(chart, chart.line[$0]) : nil } ?? "")
+                    .accessibilityHint(chart.isEmpty ? "" : String(localized: "Use the left and right arrow keys to read each day", bundle: text.language.bundle, locale: text.locale))
+                    .focusable(!chart.isEmpty)
+                    .focused($chartFocused)
+                    .focusEffectDisabled()
+                    .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                        // Left is toward the older end in English and the newer end in Arabic, like the picture.
+                        let delta = (press.key == .leftArrow ? -1 : 1) * (direction == .rightToLeft ? -1 : 1)
+                        selected = chart.step(from: selected, by: delta)
+                        return .handled
+                    }
+                    .onChange(of: chartFocused) { _, on in if !on { selected = nil } }
+                    .onChange(of: range) { _, _ in selected = nil }
                 if !chart.isEmpty { axisLabels(chart, text: text) }
             }
             .padding(16)
@@ -228,17 +262,45 @@ struct HistoryDashboard: View {
         let rtl = direction == .rightToLeft, mirror = c.domain.lowerBound + c.domain.upperBound
         func x(_ day: Int) -> Int { rtl ? mirror - day : day }
         let lo = c.ticks.first ?? 80
+        let picked = selected.flatMap { c.line.indices.contains($0) ? c.line[$0] : nil }
         return Chart {
             ForEach(0..<c.line.count, id: \.self) { i in
                 let p = c.line[i]
                 AreaMark(x: .value("Day", x(p.day)), yStart: .value("Floor", Double(lo)), yEnd: .value("Accuracy", p.percent)).foregroundStyle(Theme.good.opacity(0.14))
                 LineMark(x: .value("Day", x(p.day)), y: .value("Accuracy", p.percent)).foregroundStyle(Theme.good).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             }
+            if let p = picked {
+                RuleMark(x: .value("Day", x(p.day))).foregroundStyle(Theme.line).lineStyle(StrokeStyle(lineWidth: 1))
+                PointMark(x: .value("Day", x(p.day)), y: .value("Accuracy", p.percent)).symbolSize(90).foregroundStyle(Theme.text)
+            }
             ForEach(0..<c.dots.count, id: \.self) { i in
                 PointMark(x: .value("Day", x(c.dots[i].day)), y: .value("Accuracy", c.dots[i].percent)).symbolSize(26).foregroundStyle(Theme.good)
             }
         }
         .chartXScale(domain: c.domain)
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                let plot = proxy.plotFrame.map { geo[$0] } ?? .zero
+                Color.clear.contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let at):
+                            guard let v: Int = proxy.value(atX: at.x - plot.minX) else { return }
+                            selected = c.nearestIndex(toDay: rtl ? mirror - v : v)
+                        case .ended: selected = nil
+                        }
+                    }
+                if let p = picked, let px = proxy.position(forX: x(p.day)) {
+                    // Kept inside the plot so it never leaves the card, whichever end the point is at.
+                    let half: CGFloat = 62
+                    Text(text.readout(c, p)).environment(\.layoutDirection, direction).font(.callout.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 8).padding(.vertical, 4).frame(width: half * 2)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.background).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line)))
+                        .position(x: min(max(px + plot.minX, half), geo.size.width - half), y: 12)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
         .chartYScale(domain: lo...100)
         .chartYAxis {
             AxisMarks(position: rtl ? .trailing : .leading, values: c.ticks) { v in

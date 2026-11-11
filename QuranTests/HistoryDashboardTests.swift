@@ -75,6 +75,29 @@ final class HistoryDashboardTests: XCTestCase {
         XCTAssertEqual(mo.days, 30)
     }
 
+    func testHoverSnapsToNearestDayAndArrowsStep() {
+        let c = model([row(daysAgo: 20, acc: 0.966), row(daysAgo: 10, acc: 0.8), row(daysAgo: 0, acc: 0.7)]).chart(.month)  // line days 9, 19, 29
+        XCTAssertEqual(c.nearestIndex(toDay: 9), 0)
+        XCTAssertEqual(c.nearestIndex(toDay: 13), 0)
+        XCTAssertEqual(c.nearestIndex(toDay: 15), 1)
+        XCTAssertEqual(c.nearestIndex(toDay: 14), 0)           // a tie takes the earlier point
+        XCTAssertEqual(c.nearestIndex(toDay: 100), 2)
+        XCTAssertEqual(c.nearestIndex(toDay: -5), 0)
+        XCTAssertNil(model([]).chart(.month).nearestIndex(toDay: 3))
+        XCTAssertEqual(c.step(from: nil, by: -1), 2)           // first key press lands on the newest
+        XCTAssertEqual(c.step(from: 2, by: -1), 1)
+        XCTAssertEqual(c.step(from: 0, by: -1), 0)             // stops at the ends
+        XCTAssertEqual(c.step(from: 2, by: 1), 2)
+        XCTAssertNil(model([]).chart(.month).step(from: nil, by: 1))
+    }
+
+    func testReadoutShowsDateAndExactPercent() {
+        let c = model([row(daysAgo: 20, acc: 0.966)]).chart(.month)
+        let en = HistoryText(language: .english, calendar: cal)
+        XCTAssertEqual(en.exactPercent(c.line[0].percent), "96.6%")
+        XCTAssertEqual(en.readout(c, c.line[0]), "Feb 28, 96.6%")
+    }
+
     func testChangeVersusPriorPeriod() {
         XCTAssertEqual(model([row(daysAgo: 1, acc: 0.9), row(daysAgo: 20, acc: 0.8)]).chart(.week).change, nil)  // nothing in the 7 days before
         XCTAssertEqual(model([row(daysAgo: 1, acc: 0.9), row(daysAgo: 10, acc: 0.8)]).chart(.week).change, 10)
