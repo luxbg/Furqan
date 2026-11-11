@@ -2,7 +2,15 @@ import SwiftUI
 
 /// The playback dock of the Session detail screen (#38): play/pause, a scrubber with red ticks at mistakes and verse-number labels
 /// (no clock, no duration), speed, previous/next mistake. Reads the position itself so the rest of the screen is not redrawn 20 times a second.
+/// Where a point of the recording sits along the scrubber. The scrubber is drawn in a left-to-right subtree, so in Arabic (the timeline
+/// runs from the right, like the progress bars) positions are mirrored here, once.
+enum ScrubberAxis {
+    static func x(fraction f: Double, width w: Double, rtl: Bool) -> Double { (rtl ? 1 - f : f) * w }
+    static func fraction(x: Double, width w: Double, rtl: Bool) -> Double { let f = min(max(x / max(w, 1), 0), 1); return rtl ? 1 - f : f }
+}
+
 struct PlaybackDock: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     let player: SessionPlayer
     let history: HistoryText
     let database: QuranDatabase
@@ -51,21 +59,22 @@ struct PlaybackDock: View {
         .buttonStyle(.plain).disabled(!enabled)
     }
 
-    /// The timeline reads left to right in every language, like a clock face; the labels are verse numbers in the user's digits.
+    /// The timeline starts at the right in Arabic (`ScrubberAxis`); the labels are verse numbers in the user's digits.
     private var scrubber: some View {
         GeometryReader { geo in
-            let w = geo.size.width, d = max(player.duration, 0.001), x = min(max(player.position / d, 0), 1) * w
+            let w = geo.size.width, d = max(player.duration, 0.001), rtl = layoutDirection == .rightToLeft
+            let x = ScrubberAxis.x(fraction: min(max(player.position / d, 0), 1), width: w, rtl: rtl)
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.raised).frame(height: 4)
-                Capsule().fill(Theme.gold).frame(width: x, height: 4)
+                Capsule().fill(Theme.gold).frame(width: rtl ? w - x : x, height: 4).offset(x: rtl ? x : 0)
                 ForEach(Array(player.plan.ticks.enumerated()), id: \.offset) { _, m in
-                    RoundedRectangle(cornerRadius: 2).fill(Theme.bad).frame(width: 4, height: 20).offset(x: min(m.time / d, 1) * w - 2)
+                    RoundedRectangle(cornerRadius: 2).fill(Theme.bad).frame(width: 4, height: 20).offset(x: ScrubberAxis.x(fraction: min(m.time / d, 1), width: w, rtl: rtl) - 2)
                 }
                 Circle().fill(Theme.text).frame(width: 16, height: 16).offset(x: x - 8)
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { player.seek(to: min(max($0.location.x / max(w, 1), 0), 1) * d) })
+            .gesture(DragGesture(minimumDistance: 0).onChanged { player.seek(to: ScrubberAxis.fraction(x: $0.location.x, width: w, rtl: rtl) * d) })
         }
         .frame(height: 28)
         .environment(\.layoutDirection, .leftToRight)
@@ -81,7 +90,7 @@ struct PlaybackDock: View {
         GeometryReader { geo in
             ForEach(Array(player.plan.labels(duration: player.duration).enumerated()), id: \.offset) { _, l in
                 Text("Verse \(history.num(l.ayah))").font(.system(size: 11)).foregroundStyle(Theme.textSecondary).fixedSize()
-                    .position(x: min(max(l.fraction * geo.size.width, 28), geo.size.width - 28), y: 7)
+                    .position(x: min(max(ScrubberAxis.x(fraction: l.fraction, width: geo.size.width, rtl: layoutDirection == .rightToLeft), 28), geo.size.width - 28), y: 7)
             }
         }
         .frame(height: 14)
