@@ -23,16 +23,23 @@ struct IdleBar: View {
     }
 }
 
-/// Cmd+Y and Cmd+, by the typed character (macOS types Latin for Command shortcuts on a non-Latin layout too), exactly Command:
-/// Cmd+Shift+Y and the like are not ours.
+/// Cmd+Y and Cmd+, by the typed character, exactly Command: Cmd+Shift+Y and the like are not ours. When the layout types a non-Latin
+/// character (an Arabic input source), the physical key decides (ANSI Y, comma). A Latin character always wins over the key position,
+/// so QWERTZ's Cmd+Z (the key at ANSI Y) stays Undo.
 enum BarShortcut: Equatable {
     case history, settings
 
-    init?(characters: String?, modifiers: NSEvent.ModifierFlags) {
+    init?(characters: String?, keyCode: UInt16? = nil, modifiers: NSEvent.ModifierFlags) {
         guard modifiers.intersection([.command, .shift, .option, .control]) == .command else { return nil }
         switch characters?.lowercased() {
         case "y": self = .history
         case ",": self = .settings
+        case let c? where !c.isEmpty && !c.allSatisfy(\.isASCII):
+            switch keyCode {
+            case 16: self = .history   // kVK_ANSI_Y
+            case 43: self = .settings  // kVK_ANSI_Comma
+            default: return nil
+            }
         default: return nil
         }
     }

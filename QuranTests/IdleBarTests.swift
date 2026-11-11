@@ -94,6 +94,17 @@ struct IdleBarTests {
         #expect(BarShortcut(characters: nil, modifiers: .command) == nil)
     }
 
+    /// An Arabic input source types Arabic characters: the physical key (ANSI Y = 16, comma = 43) still works; Latin characters keep priority.
+    @Test func shortcutsFallBackToThePhysicalKeyOnNonLatinLayouts() {
+        #expect(BarShortcut(characters: "ظ", keyCode: 16, modifiers: .command) == .history)
+        #expect(BarShortcut(characters: "،", keyCode: 43, modifiers: .command) == .settings)
+        #expect(BarShortcut(characters: "ظ", keyCode: 6, modifiers: .command) == nil)          // another key
+        #expect(BarShortcut(characters: "ظ", keyCode: 16, modifiers: [.command, .shift]) == nil)
+        #expect(BarShortcut(characters: "ظ", keyCode: nil, modifiers: .command) == nil)
+        #expect(BarShortcut(characters: "z", keyCode: 16, modifiers: .command) == nil)         // QWERTZ: Cmd+Z stays Undo
+        #expect(BarShortcut(characters: "y", keyCode: 6, modifiers: .command) == .history)     // character match kept
+    }
+
     /// What the window's key handler does with a shortcut: the glue lives in `perform`, so it is tested here.
     @Test func performToggleHistoryAndRefusals() {
         var router = OverlayRouter()

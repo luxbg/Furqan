@@ -829,7 +829,7 @@ struct ContentView: View {
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         // Cmd+Y and Cmd+, work with the bar hidden too, so they live here and not on the buttons. Menu-bar items come with #30.
         // An event is consumed only when it did something; anything else (Cmd+Shift+Y, a refused Cmd+Y) goes on.
-        if event.window === hostWindow, let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) {
+        if event.window === hostWindow, let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode, modifiers: event.modifierFlags) {
             let used = shortcut.perform(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing,
                                         router: &overlayRouter, openSettings: openSettings)
             return used ? nil : event

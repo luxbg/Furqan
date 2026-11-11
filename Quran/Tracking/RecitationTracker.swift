@@ -373,7 +373,12 @@ nonisolated struct RecitationTracker {
         return parts.joined(separator: ", ")
     }
 
-    /// Words `new` revealed or marked wrong beyond `old` are timed at `sample` (first stamp wins).
+    /// Words `new` revealed or marked wrong beyond `old` are timed at `sample`. First stamp wins: a word marked wrong and read
+    /// correctly later keeps the time of the wrong attempt (that is where the mistake is in the recording). Every word that entered
+    /// `revealed` or `mistakeWords` in this step gets the time, jumped-over words included; a word that is in neither (a cursor jump
+    /// in the sticky-revision branch that exposes no state change) has no offset, and the UI then has no time for it.
+    /// shortcut: the union and subtractions are O(session) per committed word, on the recognition thread (not the audio thread); fine
+    /// for a session of a few thousand words, diff the two sets' new members only if profiling ever shows it.
     private mutating func stamp(_ new: State, over old: State, at sample: Sample) {
         for flat in new.revealed.union(new.mistakeWords).subtracting(old.revealed).subtracting(old.mistakeWords) where offsets[flat] == nil {
             offsets[flat] = sample
