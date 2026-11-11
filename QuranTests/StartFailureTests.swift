@@ -13,12 +13,12 @@ final class StartFailureTests: XCTestCase {
         func snapshot() -> (samples: [Float], totalAppended: Int) { ([], 0) }
     }
 
+    /// Never needs the real model: a stub stands in for it and is never called (the mic fails first), or no model at all.
     private func failure(audio: Error?, models: Bool) async throws -> (StartFailure?, RecitationBarState) {
-        if audio != nil, RecitationResources.load().1 == nil { throw XCTSkip("needs the bundled model") }
         let bar = RecitationBarState()
         bar.beginPreparing()
         let session = RecitationSession(audio: FailingAudio(audio ?? Busy()), barState: bar, recordingFolder: { nil },
-                                        loadModels: { models ? RecitationResources.load().1.flatMap { m in RecitationResources.shadowModel().map { (m, $0) } } : nil })
+                                        loadModels: { models ? { fatalError("the mic failed first, no recogniser is built") } : nil })
         session.start()
         for _ in 0..<200 where bar.startFailure == nil { try await Task.sleep(for: .milliseconds(50)) }
         return (bar.startFailure, bar)
@@ -26,7 +26,25 @@ final class StartFailureTests: XCTestCase {
 
     func testAudioErrorsMapToTheirState() {
         XCTAssertEqual(StartFailure.from(audioError: MicrophoneCaptureError.permissionDenied), .micDenied)
+        XCTAssertEqual(StartFailure.from(audioError: MicrophoneCaptureError.restricted), .micRestricted)
         XCTAssertEqual(StartFailure.from(audioError: Busy()), .micFailed)
+    }
+
+    func testMicRestrictedRoutesToTheToastWithNoSettingsButton() async throws {
+        let (f, bar) = try await failure(audio: MicrophoneCaptureError.restricted, models: true)
+        XCTAssertEqual(f, .micRestricted)
+        XCTAssertFalse(bar.isRecording); XCTAssertFalse(bar.isPreparing)
+        XCTAssertNil(StartFailure.micRestricted.action); XCTAssertNil(StartFailure.micRestricted.actionKey)   // System Settings cannot lift a policy
+        XCTAssertNotEqual(StartFailure.micRestricted.announcement(in: .arabic), StartFailure.micRestricted.announcement(in: .english))
+    }
+
+    func testTheSameFailureAgainIsANewToast() {
+        let bar = RecitationBarState()
+        bar.failToStart(.micFailed)
+        let first = bar.startFailureSerial
+        bar.failToStart(.micFailed)
+        XCTAssertEqual(bar.startFailure, .micFailed)
+        XCTAssertGreaterThan(bar.startFailureSerial, first, "the toast's identity changes, so its timer starts over")
     }
 
     func testMissingModelRoutesToTheToast() async throws {
@@ -61,7 +79,7 @@ final class StartFailureTests: XCTestCase {
     }
 
     func testEveryToastStringIsInBothLanguages() {
-        for f in [StartFailure.micDenied, .modelMissing, .micFailed] {
+        for f in [StartFailure.micDenied, .micRestricted, .modelMissing, .micFailed] {
             XCTAssertNotEqual(f.announcement(in: .arabic), f.announcement(in: .english))
         }
     }
@@ -79,9 +97,9 @@ final class StartFailureTests: XCTestCase {
     }
 
     func testEveryFailureHasItsOwnWordsAndSymbol() {
-        let all = [StartFailure.micDenied, .modelMissing, .micFailed]
-        XCTAssertEqual(Set(all.map(\.titleKey)).count, 3)
-        XCTAssertEqual(Set(all.map(\.detailKey)).count, 3)
+        let all = [StartFailure.micDenied, .micRestricted, .modelMissing, .micFailed]
+        XCTAssertEqual(Set(all.map(\.titleKey)).count, 4)
+        XCTAssertEqual(Set(all.map(\.detailKey)).count, 4)
         XCTAssertEqual(StartFailure.modelMissing.symbol, "shippingbox")
         XCTAssertNil(StartFailure.modelMissing.actionKey)
         XCTAssertNotNil(StartFailure.micDenied.actionKey); XCTAssertNotNil(StartFailure.micFailed.actionKey)

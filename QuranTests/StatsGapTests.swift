@@ -84,7 +84,12 @@ final class StatsGapTests: XCTestCase {
         XCTAssertEqual(try store.setMarked(sessionID: 1, flat: 11, false), 0.5, accuracy: 1e-9)
         // Export carries the migrated rows, with no offset for the old words.
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: HistoryData.exportJSON(store: store)) as? [String: Any])
-        XCTAssertEqual((json["sessions"] as? [Any])?.count, 3)
+        let sessions = try XCTUnwrap(json["sessions"] as? [[String: Any]])
+        XCTAssertEqual(sessions.count, 3)
+        let words = sessions.flatMap { try? XCTUnwrap($0["words"] as? [[String: Any]]) }.flatMap { $0 }
+        XCTAssertEqual(words.count, 12)
+        XCTAssertTrue(words.allSatisfy { $0["audioOffset"] == nil || $0["audioOffset"] is NSNull }, "old words have no audio offset")
+        XCTAssertEqual(sessions[1]["recording"] as? String, "two.m4a")
     }
 
     func testRetentionAndDeleteAllOnAMigratedHistory() throws {
@@ -115,8 +120,10 @@ final class StatsGapTests: XCTestCase {
 
     // MARK: Midnight moves
 
-    private func cal(_ zone: String) -> Calendar {
-        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: zone)!; c.firstWeekday = 2; return c
+    /// A zone's rules come from the runner's tzdata, which may lack it or carry other history: skip rather than fail.
+    private func cal(_ zone: String) throws -> Calendar {
+        guard let tz = TimeZone(identifier: zone) else { throw XCTSkip("tzdata on this runner has no \(zone)") }
+        var c = Calendar(identifier: .gregorian); c.timeZone = tz; c.firstWeekday = 2; return c
     }
     private func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ mi: Int = 0, _ c: Calendar) -> Date {
         c.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: mi))!
@@ -126,8 +133,10 @@ final class StatsGapTests: XCTestCase {
     }
 
     /// São Paulo's DST used to start at 00:00 (2018-11-04): that day has no 00:xx, so its start of day is 01:00.
-    func testStreakAndBucketsWhenMidnightDoesNotExist() {
-        let c = cal("America/Sao_Paulo")
+    func testStreakAndBucketsWhenMidnightDoesNotExist() throws {
+        let c = try cal("America/Sao_Paulo")
+        let start = c.startOfDay(for: at(2018, 11, 4, 12, 0, c))
+        try XCTSkipUnless(c.component(.hour, from: start) == 1, "this tzdata has no midnight-start DST for Sao Paulo 2018")
         let dates = [at(2018, 11, 3, 23, 30, c), at(2018, 11, 4, 1, 15, c), at(2018, 11, 5, 0, 5, c)]
         XCTAssertTrue(HistoryStats.streaks(of: dates, now: at(2018, 11, 5, 12, 0, c), calendar: c) == (3, 3))
         let days = HistoryStats.accuracy(dates.enumerated().map { row(Int64($0.offset), $0.element) }, by: .day, calendar: c)
@@ -137,23 +146,25 @@ final class StatsGapTests: XCTestCase {
     }
 
     /// Samoa skipped 2011-12-30 entirely: the 29th and the 31st are consecutive calendar days.
-    func testStreakAcrossADayThatDidNotExist() {
-        let c = cal("Pacific/Apia")
+    func testStreakAcrossADayThatDidNotExist() throws {
+        let c = try cal("Pacific/Apia")
+        try XCTSkipUnless(c.dateComponents([.day], from: at(2011, 12, 29, 10, 0, c), to: at(2011, 12, 31, 10, 0, c)).day == 1, "this tzdata has no skipped day for Apia 2011")
         let dates = [at(2011, 12, 29, 10, 0, c), at(2011, 12, 31, 10, 0, c)]
         XCTAssertTrue(HistoryStats.streaks(of: dates, now: at(2011, 12, 31, 18, 0, c), calendar: c) == (2, 2))
     }
 
     /// Lord Howe shifts by 30 minutes; a late session on the long day stays on its own day.
-    func testHalfHourDSTShiftKeepsDaysApart() {
-        let c = cal("Australia/Lord_Howe")
+    func testHalfHourDSTShiftKeepsDaysApart() throws {
+        let c = try cal("Australia/Lord_Howe")
+        try XCTSkipUnless(c.timeZone.daylightSavingTimeOffset(for: at(2026, 1, 15, 12, 0, c)) == 1800, "this tzdata has no 30-minute DST for Lord Howe")
         let dates = [at(2026, 4, 4, 23, 50, c), at(2026, 4, 5, 0, 10, c), at(2026, 4, 5, 23, 59, c), at(2026, 4, 6, 0, 1, c)]   // DST ends Apr 5
         XCTAssertTrue(HistoryStats.streaks(of: dates, now: at(2026, 4, 6, 9, 0, c), calendar: c) == (3, 3))
         XCTAssertEqual(HistoryStats.accuracy(dates.map { row(1, $0) }, by: .day, calendar: c).map(\.sessions), [1, 2, 1])
     }
 
     /// The 30-day windows are counted in calendar days, so a window crossing the 25-hour day still holds 30 days each.
-    func testChangeWindowAcrossFallBack() {
-        let c = cal("America/New_York"), now = at(2026, 11, 20, 12, 0, c)
+    func testChangeWindowAcrossFallBack() throws {
+        let c = try cal("America/New_York"), now = at(2026, 11, 20, 12, 0, c)
         let rows = [row(1, at(2026, 11, 1, 0, 30, c), 0.5),     // inside the last 30 days (starts Oct 22)
                     row(2, at(2026, 10, 21, 23, 30, c), 0.9),   // the prior period (Sep 22 - Oct 21)
                     row(3, at(2026, 10, 22, 0, 10, c), 0.7)]    // first minutes of the recent period

@@ -7,7 +7,8 @@ import os
 /// the `barState` writes hop back via `@MainActor`.
 nonisolated final class RecitationSession {
     private let audio: AudioSource
-    private let loadModels: () -> (CausalWhisperModel, CausalWhisperModel)?
+    /// nil = no model. Otherwise builds the recogniser once the mic has started (tests pass a stub that is never called).
+    private let loadModels: () -> (() -> Tier0ASR)?
     private let barState: RecitationBarState
 
     private var loopTask: Task<Void, Never>?
@@ -51,9 +52,9 @@ nonisolated final class RecitationSession {
          recordingFolder: @escaping () async throws -> URL? = {
              try RecordingStore.defaultFolder(keep: await MainActor.run { AppSettings.shared.keepRecordings })
          },
-         loadModels: @escaping () -> (CausalWhisperModel, CausalWhisperModel)? = {
+         loadModels: @escaping () -> (() -> Tier0ASR)? = {
              guard let model = RecitationResources.load().1, let shadow = RecitationResources.shadowModel() else { return nil }
-             return (model, shadow)
+             return { Tier0ASR(model: model, shadowModel: shadow) }
          }) {
         self.loadModels = loadModels
         self.audio = audio
@@ -69,7 +70,7 @@ nonisolated final class RecitationSession {
         loopTask = Task {
             // Models first (the slow part; cached after the first session), then the mic, then flip the UI to
             // recording - so the button shows loading until the pipeline can keep up.
-            guard let (model, shadow) = loadModels() else {  // no model: fail safely, no recording, and say so
+            guard let makeASR = loadModels() else {  // no model: fail safely, no recording, and say so
                 loopExited.signal(); persisted.signal()
                 await MainActor.run { barState.failToStart(.modelMissing) }
                 return
@@ -99,7 +100,7 @@ nonisolated final class RecitationSession {
             startedAt = Date()
 
             self.tracker = tracker
-            self.asr = Tier0ASR(model: model, shadowModel: shadow)
+            self.asr = makeASR()
             while !Task.isCancelled {
                 didFeed = false
                 tick()

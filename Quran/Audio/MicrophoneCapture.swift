@@ -56,7 +56,9 @@ nonisolated final class MicrophoneCapture {
             guard await AVCaptureDevice.requestAccess(for: .audio) else {
                 throw MicrophoneCaptureError.permissionDenied
             }
-        case .denied, .restricted:
+        case .restricted:
+            throw MicrophoneCaptureError.restricted   // a device policy: System Settings cannot change it
+        case .denied:
             throw MicrophoneCaptureError.permissionDenied
         @unknown default:
             throw MicrophoneCaptureError.permissionDenied
@@ -144,4 +146,5 @@ nonisolated final class MicrophoneCapture {
 
 enum MicrophoneCaptureError: Error {
     case permissionDenied
+    case restricted
 }

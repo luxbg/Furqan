@@ -135,11 +135,13 @@ final class RecitationBarState {
 
     /// Why the last start failed (#51): shown as a toast until it is acted on, dismissed, or a new start begins.
     var startFailure: StartFailure?
+    private(set) var startFailureSerial = 0
 
     /// The session could not begin: the bar goes back to idle and says why.
     func failToStart(_ failure: StartFailure) {
         endRecording()
         startFailure = failure
+        startFailureSerial += 1   // the same failure again is a new toast: its timer starts over
     }
 
     /// Clean revealed words / attempted (percent), and mistakes; nil until there is something to show.

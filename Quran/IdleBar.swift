@@ -34,7 +34,7 @@ enum BarShortcut: Equatable {
         switch characters?.lowercased() {
         case "y": self = .history
         case ",": self = .settings
-        case let c? where !c.isEmpty && !c.allSatisfy(\.isASCII):
+        case let c? where !c.isEmpty && !c.unicodeScalars.contains(where: Self.isLatin):
             switch keyCode {
             case 16: self = .history   // kVK_ANSI_Y
             case 43: self = .settings  // kVK_ANSI_Comma
@@ -42,6 +42,12 @@ enum BarShortcut: Equatable {
             }
         default: return nil
         }
+    }
+
+    /// Latin script: ASCII, Latin-1, Latin Extended A/B and Extended Additional. A Turkish ö on the comma key is Latin, so the key
+    /// position does not decide; only a layout typing another script (Arabic) falls back to the key.
+    private static func isLatin(_ s: Unicode.Scalar) -> Bool {
+        s.isASCII || (0xA0...0x24F).contains(s.value) || (0x1E00...0x1EFF).contains(s.value)
     }
 
     /// Runs the shortcut and says whether the key was used. Refused (so the key goes on) while a session records or starts:

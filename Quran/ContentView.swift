@@ -332,7 +332,7 @@ struct ContentView: View {
     .overlay(alignment: .bottom) {
         if let failure = recitationBar.startFailure {
             StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
-                .id(failure)
+                .id(recitationBar.startFailureSerial)
                 .padding(.bottom, 110)
                 .transition(.opacity)
         }
