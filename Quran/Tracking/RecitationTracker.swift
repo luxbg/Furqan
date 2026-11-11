@@ -157,6 +157,8 @@ nonisolated struct RecitationTracker {
         var pending: Int?
         /// Standard only: the word just marked red and passed over, while a retry of it still counts.
         var lastRed: Int?
+        /// Standard: wrong tokens already absorbed as further tries at `lastRed` (one is allowed).
+        var extraTries = 0
         var sticky: [Int: Int] = [:]    // ASR word ordinal -> flat index it revealed
         var preamble: ArraySlice<[LetterCluster]>?  // rest of the isti'adha/basmala being recited
     }
@@ -438,12 +440,14 @@ nonisolated struct RecitationTracker {
         s.lastRed = nil
     }
 
-    /// Red on the cursor word; in standard the cursor then moves past it. A further wrong token right after is another
-    /// attempt on that same word, not a new mistake: the cursor stays until a token is a different word (the skip step) or the next one.
+    /// Red on the cursor word; in standard the cursor then moves past it. One further wrong token right after is another
+    /// attempt on that same word (a garbled duplicate), not a new mistake; after that every wrong token reds the next word,
+    /// so the cursor never stalls behind a run of wrong words.
     private func red(_ s: inout State, _ item: Item) {
-        if config.strictness == .standard, let r = s.lastRed, r == s.cursor - 1 {
+        if config.strictness == .standard, let r = s.lastRed, r == s.cursor - 1, s.extraTries < 1 {
             let word = item.word
             s.attempts.append(Attempt(flat: r, heard: word.text, start: word.start, end: word.end))
+            s.extraTries += 1
             return
         }
         markRed(&s, item)
@@ -455,6 +459,7 @@ nonisolated struct RecitationTracker {
         s.attempts.append(Attempt(flat: s.cursor, heard: word.text, start: word.start, end: word.end))
         if config.strictness == .standard {
             s.lastRed = s.cursor
+            s.extraTries = 0
             s.cursor += 1
             s.repeatPtr = nil
         }

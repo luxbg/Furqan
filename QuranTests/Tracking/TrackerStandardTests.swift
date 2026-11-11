@@ -91,6 +91,15 @@ final class TrackerStandardTests: TrackerTestCase {
         XCTAssertEqual(s.statuses[c + 1], .correct)
     }
 
+    /// A long run of wrong words never stalls the cursor: only one extra token is absorbed per red word.
+    func testRunOfWrongWordsDoesNotStall() {
+        let junk = ["نَصَرَ", "ضَرَبَ", "جَلَسَ", "فَتَحَ", "كَتَبَ", "شَرِبَ"]
+        let s = run(.standard) { b in finals(junk.enumerated().map { word($1, b + $0) } + [r(c + 6, b + 6), r(c + 7, b + 7)]) }
+        XCTAssertEqual(s.committed.cursor, c + 8)
+        XCTAssertEqual(s.committed.mistakeWords, Set(c..<(c + 6)))
+        XCTAssertTrue(s.committed.revealed.isSuperset(of: [c + 6, c + 7]))
+    }
+
     /// The same two tries, then the next word without retrying the first: still just the one mistake.
     func testTwoWrongTriesThenTheNextWord() {
         let s = run(.standard) { b in finals([word(wrong, b), word("نَصَرَ", b + 1), r(c + 1, b + 2), r(c + 2, b + 3)]) }
