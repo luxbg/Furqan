@@ -2,13 +2,17 @@ import SwiftUI
 
 /// Why a recitation could not begin (#51). Each one shows as a toast above the bar; before this the bar flipped back with no word.
 enum StartFailure: Equatable {
-    case micDenied, modelMissing, micFailed
+    case micDenied, micRestricted, modelMissing, micFailed
     /// A save that failed after a newer recitation began (#113): the bar has moved on, so the failure is a toast.
     case saveFailed
 
     /// What `audio.start()` threw: a refused permission is its own state, anything else is "did not start".
     static func from(audioError error: Error) -> StartFailure {
-        (error as? MicrophoneCaptureError) == .permissionDenied ? .micDenied : .micFailed
+        switch error as? MicrophoneCaptureError {
+        case .permissionDenied: .micDenied
+        case .restricted: .micRestricted
+        case nil: .micFailed
+        }
     }
 
     var symbol: String {
@@ -22,6 +26,7 @@ enum StartFailure: Equatable {
     var titleKey: String {
         switch self {
         case .micDenied: "Microphone is off"
+        case .micRestricted: "Microphone is not available"
         case .modelMissing: "The recitation model is missing"
         case .micFailed: "The microphone didn't start"
         case .saveFailed: "Your last session wasn't saved"
@@ -30,6 +35,7 @@ enum StartFailure: Equatable {
     var detailKey: String {
         switch self {
         case .micDenied: "Furqan needs the microphone to hear your recitation. Turn it on in System Settings, then come back."
+        case .micRestricted: "A device policy blocks the microphone on this Mac."
         case .modelMissing: "Furqan is incomplete and can't follow your recitation. Reinstall the app to get it back."
         case .micFailed: "Another app may be using it, or no input is selected. Nothing was recorded."
         case .saveFailed: "It is kept until you try again or quit Furqan."
@@ -42,7 +48,7 @@ enum StartFailure: Equatable {
         case .micDenied: .openSystemSettings
         case .micFailed: .tryAgain
         case .saveFailed: .retrySave
-        case .modelMissing: nil
+        case .modelMissing, .micRestricted: nil   // nothing the person can press: a policy or the install decides
         }
     }
     var actionKey: String? {

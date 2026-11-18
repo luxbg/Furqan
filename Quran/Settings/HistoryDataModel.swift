@@ -58,6 +58,12 @@ final class HistoryDataModel {
     /// Saves the period and deletes what it makes old, right now.
     func confirmRetention(settings: AppSettings) {
         guard let change = pendingRetention else { return }
+        // The count was read when the sheet opened. Re-read it: if more or fewer would go now, show that and delete nothing yet.
+        guard let store = try? openStore(), let n = try? HistoryData.countOlderThan(days: change.days, now: now(), calendar: calendar, store: store) else { pendingRetention = nil; failure = .delete; return }
+        guard n.sessions == change.sessions, n.recordings == change.recordings else {
+            if n.sessions == 0 { pendingRetention = nil; settings.keepHistoryDays = change.days } else { pendingRetention = RetentionChange(days: change.days, sessions: n.sessions, recordings: n.recordings) }
+            return
+        }
         pendingRetention = nil
         run(.delete) { store, folder in
             try HistoryData.applyHistoryRetention(days: change.days, now: now(), calendar: calendar, store: store, folder: folder)

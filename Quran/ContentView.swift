@@ -339,7 +339,7 @@ struct ContentView: View {
             }
             if let failure = recitationBar.startFailure {
                 StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
-                    .id(failure)
+                    .id(recitationBar.startFailureSerial)
                     .transition(.opacity)
             }
         }
@@ -348,8 +348,8 @@ struct ContentView: View {
     .onChange(of: recitationBar.unsavedCount) { old, new in
         if new > old { AccessibilityNotification.Announcement(StartFailure.saveFailed.announcement(in: .current)).post() }
     }
-    .onChange(of: recitationBar.startFailure) { _, failure in
-        guard let failure else { return }
+    .onChange(of: recitationBar.startFailureSerial) { _, _ in   // serial, not the value: the same failure again is announced again
+        guard let failure = recitationBar.startFailure else { return }
         let text = failure.announcement(in: .current)
         AccessibilityNotification.Announcement(text).post()
     }

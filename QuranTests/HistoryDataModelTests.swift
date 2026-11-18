@@ -136,6 +136,30 @@ final class HistoryDataModelTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("new.m4a").path))
     }
 
+    func testConfirmRecountsAndShowsTheNewCountInsteadOfDeleting() throws {
+        let (model, store, settings, dir) = try retentionSetup()
+        model.chooseHistoryRetention(90, settings: settings)
+        XCTAssertEqual(model.pendingRetention?.sessions, 2)
+        try store.save(SessionRecord(date: Date(timeIntervalSince1970: 1_800_000_000 - 100 * 86_400), firstFlat: 1, lastFlat: 5, firstPage: 1, lastPage: 1, accuracy: 0.9, durationSeconds: 1,
+                                     audioPath: nil, words: (1...5).map { WordResult(flat: $0, outcome: .correct) }, mistakes: []))   // another old one lands while the sheet is open
+        model.confirmRetention(settings: settings)
+        XCTAssertEqual(model.pendingRetention, HistoryDataModel.RetentionChange(days: 90, sessions: 3, recordings: 1), "the sheet now shows what would really go")
+        XCTAssertEqual(try store.sessions().count, 4, "nothing was deleted on the stale count")
+        XCTAssertNil(settings.keepHistoryDays)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("old1.m4a").path))
+        model.confirmRetention(settings: settings)                          // a second yes on the new count deletes exactly that
+        XCTAssertEqual(try store.sessions().count, 1); XCTAssertEqual(settings.keepHistoryDays, 90)
+    }
+
+    func testConfirmWhenNothingIsOldAnymoreJustSaves() throws {
+        let (model, store, settings, _) = try retentionSetup()
+        model.chooseHistoryRetention(90, settings: settings)
+        for s in try store.sessions() where s.date < Date(timeIntervalSince1970: 1_800_000_000 - 90 * 86_400) { try store.delete(id: s.id) }
+        model.confirmRetention(settings: settings)
+        XCTAssertNil(model.pendingRetention); XCTAssertEqual(settings.keepHistoryDays, 90)
+        XCTAssertEqual(try store.sessions().count, 1)
+    }
+
     func testLongerOrForeverNeedsNoConfirmation() throws {
         let (model, store, settings, _) = try retentionSetup()
         settings.keepHistoryDays = 90

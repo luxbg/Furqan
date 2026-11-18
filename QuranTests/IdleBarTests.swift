@@ -102,6 +102,10 @@ struct IdleBarTests {
         #expect(BarShortcut(characters: "ظ", keyCode: 16, modifiers: [.command, .shift]) == nil)
         #expect(BarShortcut(characters: "ظ", keyCode: nil, modifiers: .command) == nil)
         #expect(BarShortcut(characters: "z", keyCode: 16, modifiers: .command) == nil)         // QWERTZ: Cmd+Z stays Undo
+        for latin in ["ö", "ç", "ğ", "ß", "ı", "ś", "ạ"] {                                   // accented Latin is still Latin: the key position does not decide
+            #expect(BarShortcut(characters: latin, keyCode: 43, modifiers: .command) == nil)
+            #expect(BarShortcut(characters: latin, keyCode: 16, modifiers: .command) == nil)
+        }
         #expect(BarShortcut(characters: "y", keyCode: 6, modifiers: .command) == .history)     // character match kept
     }
 
