@@ -54,7 +54,8 @@ final class SessionPlaybackTests: XCTestCase {
         XCTAssertNil(plan.flat(at: 0.5))
         XCTAssertEqual(plan.flat(at: 12.5), flat(32, 2, 2))
         XCTAssertEqual(plan.start(of: flat(32, 2, 2)) ?? -1, 12 - PlaybackPlan.lead, accuracy: 0.001)
-        XCTAssertEqual(plan.start(of: flat(32, 1, 1)) ?? -1, 0.2, accuracy: 0.001)
+        XCTAssertEqual(plan.start(of: flat(32, 1, 1)) ?? -1, 1 - PlaybackPlan.lead, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(PlaybackPlan.lead, 0.3)
         XCTAssertNil(plan.start(of: flat(32, 9, 9)))
     }
 
@@ -79,7 +80,7 @@ final class SessionPlaybackTests: XCTestCase {
     func testHearItStartsBeforeWordAndStopsAfterIt() {
         let (p, clip, _) = make()
         XCTAssertTrue(p.hear(flat: flat(32, 2, 2)))
-        XCTAssertEqual(clip.currentTime, 11.2, accuracy: 0.001)
+        XCTAssertEqual(clip.currentTime, (12 - PlaybackPlan.lead), accuracy: 0.001)
         XCTAssertTrue(p.isPlaying)
         clip.currentTime = 13.0; p.tick()                       // next word starts at 13: still within its grace
         XCTAssertTrue(p.isPlaying)
@@ -92,13 +93,13 @@ final class SessionPlaybackTests: XCTestCase {
         let (p, clip, _) = make()
         XCTAssertTrue(p.hasNext); XCTAssertFalse(p.hasPrevious)
         p.next()
-        XCTAssertEqual(clip.currentTime, 11.2, accuracy: 0.001)
+        XCTAssertEqual(clip.currentTime, (12 - PlaybackPlan.lead), accuracy: 0.001)
         XCTAssertTrue(p.isPlaying)
         XCTAssertFalse(p.hasNext)
         p.seek(to: 30)
         XCTAssertTrue(p.hasPrevious)
         p.previous()
-        XCTAssertEqual(clip.currentTime, 11.2, accuracy: 0.001)
+        XCTAssertEqual(clip.currentTime, (12 - PlaybackPlan.lead), accuracy: 0.001)
         p.close()
     }
 

@@ -7,8 +7,9 @@ import Foundation
 nonisolated struct PlaybackPlan: Equatable {
     struct Mark: Equatable { var flat: Int; var time: Double }
     struct VerseMark: Equatable { var ayah: Int; var time: Double }
-    /// Seconds "Hear it" and the mistake jumps start before the word, so the word is heard in its place.
-    static let lead = 0.8
+    /// Seconds "Hear it" and the mistake jumps start before the word. Offsets are stamped at ASR commit, a little after the word
+    /// is spoken; 0.8 s (about two words) started too early, so keep this a hair: at most 0.3 s.
+    static let lead = 0.25
 
     /// Every timed word, by time.
     let words: [Mark]
