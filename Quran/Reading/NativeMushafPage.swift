@@ -73,7 +73,7 @@ nonisolated enum PageRenderer {
     /// The colour a word state gives its glyphs (WordRenderState raw values); nil = the page's own.
     static func stateColor(_ state: Int) -> Color? {
         switch state {
-        case 2: return Color(hex: String(MushafPage.mistakeRedHex.dropFirst()))
+        case 2, 8: return Color(hex: String(MushafPage.mistakeRedHex.dropFirst()))
         case 4: return Color(hex: "6FB3F2")
         case 5: return Color(hex: "FFC94A")
         case 6: return Color(hex: ahead)

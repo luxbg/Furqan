@@ -76,7 +76,9 @@ nonisolated final class RecitationSession {
                 return
             }
             guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
-            let tracker = RecitationTracker(reference: RecitationResources.reference(), config: .live)
+            var config = TrackerConfig.live
+            config.strictness = await MainActor.run { AppSettings.shared.strictness }  // read at start: a change applies to the next session
+            let tracker = RecitationTracker(reference: RecitationResources.reference(), config: config)
             guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
             do {
                 try await audio.start()

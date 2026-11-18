@@ -9,7 +9,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     static let groups: [[SettingsPane]] = [[.general, .reading, .recitation], [.audio, .appearance, .history]]
     /// Every pane in sidebar order (top to bottom), for arrow-key movement.
     static let ordered: [SettingsPane] = groups.flatMap { $0 } + [.about]
-    var isBuilt: Bool { [.general, .reading, .history, .about].contains(self) }
+    var isBuilt: Bool { [.general, .reading, .recitation, .history, .about].contains(self) }
 
     var symbol: String {
         switch self {

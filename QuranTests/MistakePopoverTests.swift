@@ -60,6 +60,16 @@ struct MistakePopoverTests {
         #expect(info.reason == .skipped && info.heard.isEmpty)
     }
 
+    /// Two or three words skipped: the first attempt is the word two or three on, still a skip.
+    @Test func hearingTheWordTwoOrThreeAheadMeansSkipped() throws {
+        let flat = Q.flat(1, 2, 1)
+        for ahead in [2, 3] {
+            let heard = db.flatWords[flat + ahead].rawWord
+            let info = try #require(MistakeInfo(flat: flat, snapshot: snapshot(flat: flat, heard: heard), database: db))
+            #expect(info.reason == .skipped && info.heard.isEmpty)
+        }
+    }
+
     /// A repeated word (دَكًّا دَكًّا, 89:21) heard with wrong marks is a vowel mistake, not a skip.
     @Test func repeatedWordWithWrongMarksIsVowelMarks() throws {
         let flat = Q.flat(89, 21, 5)

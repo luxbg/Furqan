@@ -117,7 +117,7 @@ final class OnboardingTests: XCTestCase {
         suite.set(7, forKey: "lastReadPage")
         XCTAssertTrue(Onboarding.isExistingUser(defaults: suite, hasSessions: false))
         suite.removePersistentDomain(forName: suiteName)
-        settings().strictness = .strict
+        settings().strictness = .standard
         XCTAssertTrue(Onboarding.isExistingUser(defaults: suite, hasSessions: false))
     }
 
