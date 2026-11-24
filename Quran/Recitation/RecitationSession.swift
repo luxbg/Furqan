@@ -159,6 +159,7 @@ nonisolated final class RecitationSession {
         }
         if !quiet { Task { @MainActor [barState] in barState.speechHeard() } }  // dismisses the stall nudge; touches no score
         if let update = asr.push(chunk) {
+            TranscriptLog.log(update)
             tracker?.asr(update)
             finalWords = (finalWords + update.final.map(\.text)).suffix(12)
             let shown = finalWords.joined(separator: " ")
@@ -176,7 +177,7 @@ nonisolated final class RecitationSession {
     /// Stop pressed: the last audio, a second of silence to flush the decoder, then everything is committed.
     private func finish() {
         tick()
-        if let update = asr?.push([Float](repeating: 0, count: 16_000)) { tracker?.asr(update) }
+        if let update = asr?.push([Float](repeating: 0, count: 16_000)) { TranscriptLog.log(update); tracker?.asr(update) }
         tracker?.end()
         publish()
     }
