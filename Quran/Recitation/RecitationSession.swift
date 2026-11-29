@@ -209,12 +209,13 @@ nonisolated enum RecitationResources {
     private static var shadow: CausalWhisperModel?
     private static var trackerReference: TrackerReference?
 
-    /// Second model instance for tier0's shadow window (decodes the next window ahead of a cut).
+    /// Second whisper state for tier0's shadow window (decodes the next window ahead of a cut), on the main model's
+    /// weights: call `load()` first.
     static func shadowModel() -> CausalWhisperModel? {
         lock.lock()
         defer { lock.unlock() }
         if let shadow { return shadow }
-        guard let m = CausalWhisperModel() else { return nil }
+        guard let main = cached?.1, let m = CausalWhisperModel(sharing: main) else { return nil }
         shadow = m
         return m
     }
@@ -223,8 +224,8 @@ nonisolated enum RecitationResources {
     static func shutdown() {
         lock.lock()
         defer { lock.unlock() }
+        shadow?.close()  // before the context it shares
         cached?.1?.close()
-        shadow?.close()
     }
 
     /// The tracker's parsed copy of the Quran text.

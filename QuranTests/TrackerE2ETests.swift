@@ -1,7 +1,7 @@
 import XCTest
 @testable import Quran
 
-/// Opt-in (loads the model twice): QURAN_E2E=1. Real audio through SilenceDetector + Tier0ASR + RecitationTracker, fed
+/// Opt-in (loads the model): QURAN_E2E=1. Real audio through SilenceDetector + Tier0ASR + RecitationTracker, fed
 /// in chunks as the session does.
 final class TrackerE2ETests: XCTestCase {
     private static let database = QuranDatabase()
@@ -91,7 +91,7 @@ final class TrackerE2ETests: XCTestCase {
     /// What the model invents on room noise and silence, against its confidence on real words: picks `minWordConfidence`.
     func testConfidenceOnNoiseVersusSpeech() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
-        let model = CausalWhisperModel()!, shadow = CausalWhisperModel()!
+        let model = CausalWhisperModel()!, shadow = CausalWhisperModel(sharing: model)!
         func words(_ samples: [Float]) -> [ASRWord] {
             let asr = Tier0ASR(model: model, shadowModel: shadow)
             var final: [ASRWord] = [], tentative: [ASRWord] = []
@@ -122,7 +122,7 @@ final class TrackerE2ETests: XCTestCase {
 
     func testFixtures() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
-        let model = CausalWhisperModel()!, shadow = CausalWhisperModel()!
+        let model = CausalWhisperModel()!, shadow = CausalWhisperModel(sharing: model)!
         let range = flat(32, 2)..<flat(32, 5)
 
         // Hard: correct recitations reveal every word. The first has a listed model error (32:3 word 3 heard افْسَرَاهُ,

@@ -239,6 +239,9 @@ extern "C" {
     );
 
     WHISPER_API struct whisper_state * whisper_init_state(struct whisper_context * ctx);
+    // A state for whisper_encode_stream / whisper_decode_logits_from only: no buffers for whisper_encode / whisper_full,
+    // compute buffers sized by the graphs actually run. Several states can share one context (one copy of the weights).
+    WHISPER_API struct whisper_state * whisper_init_state_stream(struct whisper_context * ctx);
 
     // Given a context, enable use of OpenVINO for encode inference.
     // model_path: Optional path to OpenVINO encoder IR model. If set to nullptr,
@@ -401,12 +404,15 @@ extern "C" {
     // whisper_set_mel (all audio so far), reusing cached K/V of frames < f0, then the cross-attention K/V for
     // frames [0, f1). f0 = first frame not final yet (0 at the start of a stream). Decode afterwards as usual.
     WHISPER_API int whisper_encode_stream(struct whisper_context * ctx, int f0, int f1, int block, int extra_blocks, int n_threads);
+    WHISPER_API int whisper_encode_stream_with_state(struct whisper_context * ctx, struct whisper_state * state, int f0, int f1, int block, int extra_blocks, int n_threads);
     WHISPER_API int whisper_debug_get_embd_conv(struct whisper_context * ctx, float * out, int n_floats);
     WHISPER_API int whisper_debug_get_embd_enc(struct whisper_context * ctx, float * out, int n_floats);
     // whisper_decode, but logits for every token from index first_logit on (rows of n_vocab in whisper_get_logits)
     // Run `reps` fixed 2048x2048x1024 matmuls on the GPU: keeps Apple GPU clocks up between chunks.
     WHISPER_API int whisper_gpu_warm(struct whisper_context * ctx, int reps);
+    WHISPER_API int whisper_gpu_warm_with_state(struct whisper_state * state, int reps);
     WHISPER_API int whisper_decode_logits_from(struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
+    WHISPER_API int whisper_decode_logits_from_with_state(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
 
     WHISPER_API int whisper_n_audio_ctx     (struct whisper_context * ctx);
     WHISPER_API int whisper_is_multilingual (struct whisper_context * ctx);

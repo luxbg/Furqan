@@ -6,9 +6,12 @@ import Foundation
 /// is block-causal, so each 300 ms chunk only encodes its own frames. Needs the patched whisper.cpp
 /// (careless-whisper-quran/cpp/whisper.cpp-streaming.patch, built with scripts/build_whisper.sh): encoder and
 /// cross-attention caches (`whisper_encode_stream`) and per-position logits (`whisper_decode_logits_from`).
-/// One whisper state, so one stream decodes at a time.
+/// One whisper state, so one stream decodes at a time. A second instance made with `sharing:` has its own state on
+/// the same context, so the weights are in memory once.
 nonisolated final class CausalWhisperModel {
     let context: OpaquePointer
+    let state: OpaquePointer
+    private let owner: CausalWhisperModel?  // whose context this shares; kept alive while this state is
     let melFilters: [Float]  // nMels x 201
     let nVocab: Int
     let nMels: Int
@@ -20,7 +23,14 @@ nonisolated final class CausalWhisperModel {
     private var closed = false  // guarded by `lock`
 
     /// nil when the model is not in the bundle or will not load: the app stays up and a session simply cannot start (the error state is #51).
-    init?() {
+    init?(sharing owner: CausalWhisperModel? = nil) {
+        if let owner {
+            guard let st = whisper_init_state_stream(owner.context) else { print("failed to create whisper state"); return nil }
+            (context, state, self.owner) = (owner.context, st, owner)
+            (melFilters, nVocab, nMels, eot, prefix) = (owner.melFilters, owner.nVocab, owner.nMels, owner.eot, owner.prefix)
+            _ = Tier0ASR(model: self, shadowModel: self).push([Float](repeating: 0, count: 16_000))  // see below
+            return
+        }
         guard let modelPath = Bundle.main.path(forResource: "ggml-quran-ep3-q5_1", ofType: "bin"),
               let melURL = Bundle.main.url(forResource: "mel_filters_128", withExtension: "f32"),
               let melData = try? Data(contentsOf: melURL)
@@ -28,10 +38,13 @@ nonisolated final class CausalWhisperModel {
         var cparams = whisper_context_default_params()
         cparams.use_gpu = true
         cparams.flash_attn = false  // the decoder's flash cross-attention reads padded rows past the audio
-        guard let ctx = whisper_init_from_file_with_params(modelPath, cparams) else {
+        guard let ctx = whisper_init_from_file_with_params_no_state(modelPath, cparams) else {
             print("failed to load whisper model at \(modelPath)"); return nil
         }
+        guard let st = whisper_init_state_stream(ctx) else { whisper_free(ctx); print("failed to create whisper state"); return nil }
         context = ctx
+        state = st
+        self.owner = nil
         melFilters = melData.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         nVocab = Int(whisper_n_vocab(ctx))
         nMels = Int(whisper_model_n_mels(ctx))
@@ -45,11 +58,12 @@ nonisolated final class CausalWhisperModel {
     /// The GPU drops its clocks between 300 ms chunks and a cold encoder call costs ~10 ms more: a short matmul burst
     /// 120 ms after each chunk keeps them up for the next one.
     func keepWarm() {
+        if let owner { return owner.keepWarm() }  // one warm-up graph per process, on the owner's state
         let item = DispatchWorkItem { [self] in
             lock.lock()
             defer { lock.unlock() }
             guard !closed else { return }
-            _ = whisper_gpu_warm(context, 4)
+            _ = whisper_gpu_warm_with_state(state, 4)
         }
         warmLock.lock()
         warmWork?.cancel()
@@ -58,8 +72,9 @@ nonisolated final class CausalWhisperModel {
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.12, execute: item)
     }
 
-    /// Frees the whisper context (and its Metal buffers) now, once. Waits for an in-flight decode via `lock`. Needed
-    /// before `exit()`: ggml's static Metal teardown aborts if a context is still alive.
+    /// Frees the whisper state, and the context unless it is shared (its Metal buffers) now, once. Waits for an in-flight
+    /// decode via `lock`. Needed before `exit()`: ggml's static Metal teardown aborts if a context is still alive. Close
+    /// the `sharing:` instances first.
     func close() {
         warmLock.lock()
         warmWork?.cancel()
@@ -69,7 +84,8 @@ nonisolated final class CausalWhisperModel {
         defer { lock.unlock() }
         guard !closed else { return }
         closed = true
-        whisper_free(context)
+        whisper_free_state(state)
+        if owner == nil { whisper_free(context) }
     }
 
     deinit { close() }
