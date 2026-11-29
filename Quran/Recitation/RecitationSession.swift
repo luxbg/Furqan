@@ -198,14 +198,15 @@ nonisolated final class RecitationSession {
 /// uses them: the weights and both whisper states (~1.4 GB) are freed between sessions and reloaded at the next start.
 nonisolated enum RecitationResources {
     private static let lock = NSLock()
+    private static let databaseLock = NSLock()
     private static var cachedDatabase: QuranDatabase?
     private static var models: (main: CausalWhisperModel, shadow: CausalWhisperModel)?
     private static var users = 0
     private static var trackerReference: TrackerReference?
 
     static func database() -> QuranDatabase {
-        lock.lock()
-        defer { lock.unlock() }
+        databaseLock.lock()  // not `lock`: main-thread callers must not wait out a model load
+        defer { databaseLock.unlock() }
         if let cachedDatabase { return cachedDatabase }
         let db = autoreleasepool { QuranDatabase() }  // the build's bridged temporaries go now, not at some later pool drain
         cachedDatabase = db
@@ -250,8 +251,8 @@ nonisolated enum RecitationResources {
     /// The tracker's parsed copy of the Quran text.
     static func reference() -> TrackerReference {
         let database = database()
-        lock.lock()
-        defer { lock.unlock() }
+        databaseLock.lock()
+        defer { databaseLock.unlock() }
         if let trackerReference { return trackerReference }
         let reference = TrackerReference(database: database)
         trackerReference = reference

@@ -85,12 +85,14 @@ nonisolated final class QuranDatabase {
         defer { sqlite3_close(db) }
 
         var loaded: [Ayah] = []
-        // Words repeat (78k words, far fewer spellings): equal strings share one storage.
-        var pool: [String: String] = [:]
+        // Words repeat (78k words, far fewer spellings): byte-equal strings share one storage. Keyed on the bytes, since
+        // String == also matches other mark orders (canonical equivalence) and the stored bytes must not change.
+        var pool: [Data: String] = [:]
         func intern(_ words: [String]) -> [String] {
             words.map { w in
-                if let shared = pool[w] { return shared }
-                pool[w] = w
+                let key = Data(w.utf8)
+                if let shared = pool[key] { return shared }
+                pool[key] = w
                 return w
             }
         }
