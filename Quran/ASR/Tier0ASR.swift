@@ -77,12 +77,13 @@ nonisolated final class Tier0ASR {
             blocks = nCtx / 15
         }
 
-        /// Decoder pass over `tokens` from position `nPast`; returns rows of logits, valid until the next call.
-        func decode(_ tokens: [Int32], nPast: Int) -> UnsafePointer<Float>? {
+        /// Decoder pass over `tokens` from position `nPast`; returns the logits rows of tokens `firstRow...` (row 0 = token
+        /// `firstRow`), valid until the next call.
+        func decode(_ tokens: [Int32], nPast: Int, firstRow: Int = 0) -> UnsafePointer<Float>? {
             model.lock.lock()
             defer { model.lock.unlock() }
             let rc = tokens.withUnsafeBufferPointer {
-                whisper_decode_logits_from_with_state(model.context, model.state, $0.baseAddress, Int32(tokens.count), Int32(nPast), 4, 0)
+                whisper_decode_logits_from_with_state(model.context, model.state, $0.baseAddress, Int32(tokens.count), Int32(nPast), 4, Int32(firstRow))
             }
             guard rc == 0, let rows = whisper_get_logits_from_state(model.state) else {
                 print("[tier0] decode failed")
@@ -190,11 +191,12 @@ nonisolated final class Tier0ASR {
         let p = pre.count
         let seq = pre + w.tokens
         let first = min(max(0, seq.count - Self.lookBack - 1), w.cacheCount)
-        guard let rows = enc.decode(Array(seq[first...]), nPast: first) else { return }
+        let lo = max(0, p + max(0, w.tokens.count - Self.lookBack) - 1 - first)  // first logits row read below
+        guard let rows = enc.decode(Array(seq[first...]), nPast: first, firstRow: lo) else { return }
         w.cacheCount = seq.count
-        var row = seq.count - first - 1
-        for i in max(0, w.tokens.count - Self.lookBack)..<max(0, w.tokens.count) where enc.best(rows, p + i - 1 - first) != w.tokens[i] {
-            row = p + i - 1 - first
+        var row = seq.count - first - 1 - lo
+        for i in max(0, w.tokens.count - Self.lookBack)..<max(0, w.tokens.count) where enc.best(rows, p + i - 1 - first - lo) != w.tokens[i] {
+            row = p + i - 1 - first - lo
             w.tokens.removeSubrange(i...)
             w.born.removeSubrange(i...)
             w.probs.removeSubrange(i...)
@@ -349,9 +351,9 @@ nonisolated final class Tier0ASR {
             guard n >= 6 else { return nil }
             let prompt = promptFor(upTo: e)
             let pre = (prompt.isEmpty ? [] : [whisper_token_prev(enc.model.context)] + prompt) + enc.model.prefix
-            guard let rows = enc.decode(pre + w.tokens[e..<e + n], nPast: 0) else { return nil }
-            var hits = (0..<n).map { enc.best(rows, pre.count - 1 + $0) == w.tokens[e + $0] }
-            hits[0] = hits[0] || enc.topTokens(rows, pre.count - 1, count: 8).contains(w.tokens[e])  // the join's first token may lose its onset
+            guard let rows = enc.decode(pre + w.tokens[e..<e + n], nPast: 0, firstRow: pre.count - 1) else { return nil }
+            var hits = (0..<n).map { enc.best(rows, $0) == w.tokens[e + $0] }
+            hits[0] = hits[0] || enc.topTokens(rows, 0, count: 8).contains(w.tokens[e])  // the join's first token may lose its onset
             let score = hits[0] ? Float(hits.filter { $0 }.count) / Float(n) : 0
             if best == nil || score > best!.score { best = (score, j, prompt) }
         }
