@@ -85,6 +85,17 @@ nonisolated final class QuranDatabase {
         defer { sqlite3_close(db) }
 
         var loaded: [Ayah] = []
+        // Words repeat (78k words, far fewer spellings): byte-equal strings share one storage. Keyed on the bytes, since
+        // String == also matches other mark orders (canonical equivalence) and the stored bytes must not change.
+        var pool: [Data: String] = [:]
+        func intern(_ words: [String]) -> [String] {
+            words.map { w in
+                let key = Data(w.utf8)
+                if let shared = pool[key] { return shared }
+                pool[key] = w
+                return w
+            }
+        }
         // ORDER BY id (surah*1000 + ayah_number) guarantees canonical mushaf
         // order, which `flatWords`/`ayahFlatStart` below rely on.
         let sql = """
@@ -116,11 +127,11 @@ nonisolated final class QuranDatabase {
             let tokensAlt = textImlaeiTashkeelAlt.split(separator: " ").map(String.init).filter(isRealArabicWordToken)
             // A space + waqf mark is one Character, so it stays glued to its token; the raw word stops at the space.
             let upToSpace = { (word: String) in String(String.UnicodeScalarView(word.unicodeScalars.prefix { $0 != " " })) }
-            let rawWords = tokens.map(upToSpace)
-            let rawWordsAlt = tokensAlt.map(upToSpace)
-            let groundTruthWords = tokens.map(normalizeGroundTruthTashkeel)
-            let groundTruthWordsAlt = tokensAlt.map(normalizeGroundTruthTashkeel)
-            let groundTruthSkeletonWords = groundTruthWords.map(normalizeArabicSkeleton)
+            let rawWords = intern(tokens.map(upToSpace))
+            let rawWordsAlt = intern(tokensAlt.map(upToSpace))
+            let groundTruthWords = intern(tokens.map(normalizeGroundTruthTashkeel))
+            let groundTruthWordsAlt = intern(tokensAlt.map(normalizeGroundTruthTashkeel))
+            let groundTruthSkeletonWords = intern(groundTruthWords.map(normalizeArabicSkeleton))
 
             guard groundTruthWords.count == groundTruthWordsAlt.count else {
                 fatalError("tashkeel word-count mismatch at \(surah):\(ayahNumber) - plain/assimilated Tanzil sources drifted")

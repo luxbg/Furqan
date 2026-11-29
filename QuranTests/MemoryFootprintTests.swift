@@ -1,16 +1,21 @@
 import XCTest
 @testable import Quran
 
-/// Opt-in (loads the model): QURAN_MEM=<output file>. Loads the models the way the app does, streams the Tier0 parity
-/// fixtures and prints the process footprint; writes every final/tentative word (text, times, confidence) to the file so
-/// two builds can be diffed for identical ASR output.
+/// Opt-in (loads the model): QURAN_E2E=1 or QURAN_MEM=<output file>. Loads the models the way the app does, streams the
+/// Tier0 parity fixtures with seeded lead-in noise and prints the process footprint. Every update (text, times, confidence)
+/// must equal Fixtures/tier0/seeded-stream.txt byte for byte: a memory change must not touch recognition. QURAN_MEM also
+/// writes the stream to that file. The golden file comes from main on an M3 Pro (Metal); another GPU may round differently.
 final class MemoryFootprintTests: XCTestCase {
     func testFootprintAndOutput() throws {
-        guard let outPath = ProcessInfo.processInfo.environment["QURAN_MEM"] else { throw XCTSkip("set QURAN_MEM=<file>") }
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(env["QURAN_E2E"] == "1" || env["QURAN_MEM"] != nil, "set QURAN_E2E=1 or QURAN_MEM=<file>")
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         let base = Self.footprintMB()
-        let model = try XCTUnwrap(RecitationResources.load().1)
-        let shadow = try XCTUnwrap(RecitationResources.shadowModel())
+        _ = RecitationResources.database()
+        let withDatabase = Self.footprintMB()
+        let t0 = Date()
+        let (model, shadow) = try XCTUnwrap(RecitationResources.acquireModels())
+        let loadSeconds = Date().timeIntervalSince(t0)
         let loaded = Self.footprintMB()
         var peak = loaded
         var out = ""
@@ -27,8 +32,12 @@ final class MemoryFootprintTests: XCTestCase {
                 out += " T " + u.tentative.map { "\($0.text)@\($0.start)-\($0.end):\($0.confidence)" }.joined(separator: " ") + "\n"
             }
         }
-        try out.write(toFile: outPath, atomically: true, encoding: .utf8)
-        print(String(format: "[mem] base %.0f MB, models loaded %.0f MB, peak while decoding %.0f MB", base, loaded, peak))
+        if let outPath = env["QURAN_MEM"] { try out.write(toFile: outPath, atomically: true, encoding: .utf8) }
+        let golden = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/seeded-stream.txt"), encoding: .utf8)
+        XCTAssertTrue(out == golden, "ASR output differs from the golden seeded stream (diff with QURAN_MEM=<file>)")
+        RecitationResources.releaseModels()
+        print(String(format: "[mem] base %.0f MB, database %.0f MB, models loaded %.0f MB (%.1f s), peak while decoding %.0f MB, released %.0f MB",
+                     base, withDatabase, loaded, loadSeconds, peak, Self.footprintMB()))
     }
 
     /// phys_footprint, what Activity Monitor and jetsam count (includes Metal buffers).

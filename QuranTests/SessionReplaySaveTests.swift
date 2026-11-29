@@ -22,7 +22,7 @@ final class SessionReplaySaveTests: XCTestCase {
         let session = RecitationSession(audio: source, barState: state, recordingFolder: { nil })
         let finished = expectation(description: "finished")
         session.onFinished = { f in
-            box.outcome = SessionSaveOutcome.persist(f, database: RecitationResources.load().0, makeStore: { box.store }, discard: { _ in })
+            box.outcome = SessionSaveOutcome.persist(f, database: RecitationResources.database(), makeStore: { box.store }, discard: { _ in })
             finished.fulfill()
         }
         session.start()

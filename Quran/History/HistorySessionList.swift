@@ -262,7 +262,7 @@ struct HistorySessionList: View {
         HistoryText(language: envLocale.language.languageCode?.identifier == "ar" ? .arabic : .english, digits: AppSettings.shared.digitStyle)
     }
 
-    private static let database = RecitationResources.load().0
+    private static let database = RecitationResources.database()
 
     private static func locate(_ flat: Int) -> VersePosition {
         let words = database.flatWords

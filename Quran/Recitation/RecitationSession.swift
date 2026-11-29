@@ -9,6 +9,8 @@ nonisolated final class RecitationSession {
     private let audio: AudioSource
     /// nil = no model. Otherwise builds the recogniser once the mic has started (tests pass a stub that is never called).
     private let loadModels: () -> (() -> Tier0ASR)?
+    /// Called once when the session is done with what `loadModels` gave it (non-nil only).
+    private let releaseModels: () -> Void
     private let barState: RecitationBarState
 
     private var loopTask: Task<Void, Never>?
@@ -53,10 +55,12 @@ nonisolated final class RecitationSession {
              try RecordingStore.defaultFolder(keep: await MainActor.run { AppSettings.shared.keepRecordings })
          },
          loadModels: @escaping () -> (() -> Tier0ASR)? = {
-             guard let model = RecitationResources.load().1, let shadow = RecitationResources.shadowModel() else { return nil }
-             return { Tier0ASR(model: model, shadowModel: shadow) }
-         }) {
+             guard let m = RecitationResources.acquireModels() else { return nil }
+             return { Tier0ASR(model: m.main, shadowModel: m.shadow) }
+         },
+         releaseModels: @escaping () -> Void = RecitationResources.releaseModels) {
         self.loadModels = loadModels
+        self.releaseModels = releaseModels
         self.audio = audio
         self.recordingFolder = recordingFolder
         self.barState = barState
@@ -75,6 +79,7 @@ nonisolated final class RecitationSession {
                 await MainActor.run { barState.failToStart(.modelMissing) }
                 return
             }
+            defer { releaseModels() }  // idle app: no whisper memory
             guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
             var config = TrackerConfig.live
             config.strictness = await MainActor.run { AppSettings.shared.strictness }  // read at start: a change applies to the next session
@@ -189,50 +194,65 @@ nonisolated final class RecitationSession {
     }
 }
 
-/// Database + streaming Whisper model, loaded once per process (the model
-/// load and Metal warm-up take seconds) and reused by every session.
+/// The Quran database (loaded once per process) and the streaming Whisper models, which are held only while a session
+/// uses them: the weights and both whisper states (~1.4 GB) are freed between sessions and reloaded at the next start.
 nonisolated enum RecitationResources {
     private static let lock = NSLock()
-    private static var cached: (QuranDatabase, CausalWhisperModel?)?
-
-    /// The model is nil when it is missing from the bundle or fails to load; the database is always there.
-    static func load() -> (QuranDatabase, CausalWhisperModel?) {
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached, cached.1 != nil { return cached }
-        // A failed model load is not kept: the next session tries again (the database is reused).
-        let loaded = (cached?.0 ?? QuranDatabase(), CausalWhisperModel())
-        cached = loaded
-        return loaded
-    }
-
-    private static var shadow: CausalWhisperModel?
+    private static let databaseLock = NSLock()
+    private static var cachedDatabase: QuranDatabase?
+    private static var models: (main: CausalWhisperModel, shadow: CausalWhisperModel)?
+    private static var users = 0
     private static var trackerReference: TrackerReference?
 
-    /// Second whisper state for tier0's shadow window (decodes the next window ahead of a cut), on the main model's
-    /// weights: call `load()` first.
-    static func shadowModel() -> CausalWhisperModel? {
-        lock.lock()
-        defer { lock.unlock() }
-        if let shadow { return shadow }
-        guard let main = cached?.1, let m = CausalWhisperModel(sharing: main) else { return nil }
-        shadow = m
-        return m
+    static func database() -> QuranDatabase {
+        databaseLock.lock()  // not `lock`: main-thread callers must not wait out a model load
+        defer { databaseLock.unlock() }
+        if let cachedDatabase { return cachedDatabase }
+        let db = autoreleasepool { QuranDatabase() }  // the build's bridged temporaries go now, not at some later pool drain
+        cachedDatabase = db
+        return db
     }
 
-    /// Frees the whisper models (see `CausalWhisperModel.close`). Waits out a model still loading, via the lock.
+    /// The main model and tier0's shadow (a second whisper state on the same weights, decoding the next window ahead
+    /// of a cut), loaded if needed; nil when the model is missing from the bundle or fails to load. Pair each non-nil
+    /// result with one `releaseModels()`.
+    static func acquireModels() -> (main: CausalWhisperModel, shadow: CausalWhisperModel)? {
+        lock.lock()
+        defer { lock.unlock() }
+        if models == nil {
+            guard let main = CausalWhisperModel(), let shadow = CausalWhisperModel(sharing: main) else { return nil }
+            models = (main, shadow)
+        }
+        users += 1
+        return models
+    }
+
+    /// Frees the models once no session holds them (see `CausalWhisperModel.close`). Waits out a model still loading.
+    static func releaseModels() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard users > 0 else { return }
+        users -= 1
+        guard users == 0, let m = models else { return }
+        m.shadow.close()  // before the context it shares
+        m.main.close()
+        models = nil
+        malloc_zone_pressure_relief(nil, 0)  // hand the freed whisper heap back to the OS, else it stays in our footprint
+    }
+
+    /// App quit: frees the models even if a session still holds them (it has stopped by now).
     static func shutdown() {
         lock.lock()
         defer { lock.unlock() }
-        shadow?.close()  // before the context it shares
-        cached?.1?.close()
+        models?.shadow.close()
+        models?.main.close()
     }
 
     /// The tracker's parsed copy of the Quran text.
     static func reference() -> TrackerReference {
-        let database = load().0
-        lock.lock()
-        defer { lock.unlock() }
+        let database = database()
+        databaseLock.lock()
+        defer { databaseLock.unlock() }
         if let trackerReference { return trackerReference }
         let reference = TrackerReference(database: database)
         trackerReference = reference

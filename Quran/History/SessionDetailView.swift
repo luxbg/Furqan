@@ -38,7 +38,7 @@ struct SessionDetailScreen: View {
     /// nil = no recording, or the file is gone: playback and "Hear it" are then hidden.
     @State private var player: SessionPlayer?
 
-    private static let database = RecitationResources.load().0
+    private static let database = RecitationResources.database()
     private static let amber = Color(hex: "e0b04a")
     private static let undoBlue = Color(hex: "6ea8ff")
 

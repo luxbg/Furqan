@@ -7,14 +7,14 @@ enum HistoryFixtures {
     /// QURAN_HISTORY_SAVING=1: a placeholder row as if a session had just stopped.
     static func pending(environment: [String: String] = ProcessInfo.processInfo.environment) -> PendingSession? {
         guard environment["QURAN_HISTORY_SAVING"] != nil else { return nil }
-        let w = RecitationResources.load().0.flatWords
+        let w = RecitationResources.database().flatWords
         guard let a = w.firstIndex(where: { $0.surah == 67 && $0.ayahNumber == 1 }), let b = w.lastIndex(where: { $0.surah == 67 && $0.ayahNumber == 12 }) else { return nil }
         return PendingSession(date: Date(), firstFlat: a, lastFlat: b)
     }
 
     static func store(environment: [String: String] = ProcessInfo.processInfo.environment) -> SessionStore? {
         guard let kind = environment["QURAN_HISTORY_FIXTURE"], let store = try? SessionStore(path: ":memory:") else { return nil }
-        let db = RecitationResources.load().0
+        let db = RecitationResources.database()
         func flat(_ surah: Int, _ ayah: Int, last: Bool) -> Int {
             let i = last ? db.flatWords.lastIndex { $0.surah == surah && $0.ayahNumber == ayah } : db.flatWords.firstIndex { $0.surah == surah && $0.ayahNumber == ayah }
             return i ?? 0

@@ -412,7 +412,9 @@ extern "C" {
     WHISPER_API int whisper_gpu_warm(struct whisper_context * ctx, int reps);
     WHISPER_API int whisper_gpu_warm_with_state(struct whisper_state * state, int reps);
     WHISPER_API int whisper_decode_logits_from(struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
-    WHISPER_API int whisper_decode_logits_from_with_state(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
+    // Like whisper_decode_logits_from on a state, but only the rows from first_logit on are kept, packed: row 0 of
+    // whisper_get_logits_from_state = token first_logit (a new name, so a lib with the old unpacked layout fails to link)
+    WHISPER_API int whisper_decode_logits_packed_with_state(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
 
     WHISPER_API int whisper_n_audio_ctx     (struct whisper_context * ctx);
     WHISPER_API int whisper_is_multilingual (struct whisper_context * ctx);
