@@ -20,6 +20,7 @@ final class BundledModelTests: XCTestCase {
 
     func testModelLoadsAndTheSessionResourcesHaveIt() throws {
         try requireModel()
-        XCTAssertNotNil(RecitationResources.load().1)
+        XCTAssertNotNil(RecitationResources.acquireModels())
+        RecitationResources.releaseModels()
     }
 }

@@ -9,8 +9,11 @@ final class MemoryFootprintTests: XCTestCase {
         guard let outPath = ProcessInfo.processInfo.environment["QURAN_MEM"] else { throw XCTSkip("set QURAN_MEM=<file>") }
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         let base = Self.footprintMB()
-        let model = try XCTUnwrap(RecitationResources.load().1)
-        let shadow = try XCTUnwrap(RecitationResources.shadowModel())
+        _ = RecitationResources.database()
+        let withDatabase = Self.footprintMB()
+        let t0 = Date()
+        let (model, shadow) = try XCTUnwrap(RecitationResources.acquireModels())
+        let loadSeconds = Date().timeIntervalSince(t0)
         let loaded = Self.footprintMB()
         var peak = loaded
         var out = ""
@@ -28,7 +31,9 @@ final class MemoryFootprintTests: XCTestCase {
             }
         }
         try out.write(toFile: outPath, atomically: true, encoding: .utf8)
-        print(String(format: "[mem] base %.0f MB, models loaded %.0f MB, peak while decoding %.0f MB", base, loaded, peak))
+        RecitationResources.releaseModels()
+        print(String(format: "[mem] base %.0f MB, database %.0f MB, models loaded %.0f MB (%.1f s), peak while decoding %.0f MB, released %.0f MB",
+                     base, withDatabase, loaded, loadSeconds, peak, Self.footprintMB()))
     }
 
     /// phys_footprint, what Activity Monitor and jetsam count (includes Metal buffers).

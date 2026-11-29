@@ -109,7 +109,7 @@ final class RecitationBarState {
         let showAll = showsWholePage  // read before the cache lookup, so the page view depends on the eye even on a hit
         guard let tracking else { return nil }
         if let cached = renderStates[page] { return cached.states }
-        let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.load().0,
+        let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.database(),
                                      showAll: showAll, markedCorrect: markedCorrect)
         renderStates[page] = (states, states.values.filter { $0 == WordRenderState.ahead.rawValue }.count)
         return states

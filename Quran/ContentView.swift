@@ -249,7 +249,7 @@ struct ContentView: View {
         }
         // QURAN_TRACK=page,n: a page recited up to its n-th word, two red, the rest ahead; no microphone.
         if let n = ProcessInfo.processInfo.environment["QURAN_TRACK"]?.split(separator: ",").compactMap({ Int($0) }), n.count == 2,
-           let flats = RecitationResources.load().0.flatIndicesByPage[n[0]], n[1] < flats.count {
+           let flats = RecitationResources.database().flatIndicesByPage[n[0]], n[1] < flats.count {
             var snapshot = TrackerSnapshot()
             snapshot.phase = .tracking
             snapshot.bound = flats[0]
@@ -413,7 +413,7 @@ struct ContentView: View {
         withAnimation(.easeOut(duration: 0.2)) { recitationBar.toggle() }
     }
 
-    private static let database = RecitationResources.load().0
+    private static let database = RecitationResources.database()
 
     /// True when a popover opened; a click on anything else falls through to the bar toggle.
     private func showMistake(id: String, page: Int, rect: CGRect, in view: NSView) -> Bool {
@@ -723,7 +723,7 @@ struct ContentView: View {
     /// Keeps the page of the next expected word on screen.
     private func followCursor(_ cursor: Int?) {
         guard settings.followCursor, let cursor, let tracking = recitationBar.tracking, tracking.phase == .tracking, dragOffset == 0 else { return }  // never mid-drag; off = the reader turns pages
-        let database = RecitationResources.load().0
+        let database = RecitationResources.database()
         let page = database.slot(atFlatIndex: min(cursor, database.flatWords.count - 1)).page
         let target = singlePage ? page : oddPageAtOrBelow(page)
         if target == adjacentRightPage(after: rightPage) {
@@ -811,7 +811,7 @@ struct ContentView: View {
         saveTicket = ticket
         // Saved on the session's own thread, before the session counts as finished: quitting waits for it.
         session.onFinished = { finished in
-            let outcome = SessionSaveOutcome.persist(finished, database: RecitationResources.load().0, makeStore: SessionSaving.defaultStore,
+            let outcome = SessionSaveOutcome.persist(finished, database: RecitationResources.database(), makeStore: SessionSaving.defaultStore,
                                                      discard: SessionSaving.defaultDiscard)
             Task { @MainActor in saving.present(outcome, ticket: ticket) }
         }

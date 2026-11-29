@@ -92,7 +92,7 @@ final class SessionSaving {
 
     init(state: RecitationBarState,
          makeStore: @escaping @Sendable () throws -> SessionStore = SessionSaving.defaultStore,
-         database: @escaping () -> QuranDatabase = { RecitationResources.load().0 },
+         database: @escaping () -> QuranDatabase = { RecitationResources.database() },
          discard: @escaping @Sendable (String) -> Void = SessionSaving.defaultDiscard,
          tooShortFor: Duration = SessionSaving.tooShortDuration) {
         self.state = state; self.makeStore = makeStore; self.database = database; self.discard = discard; self.tooShortFor = tooShortFor
