@@ -1,5 +1,5 @@
 diff --git a/include/whisper.h b/include/whisper.h
-index 545084e..38e3497 100644
+index 545084e..3247c99 100644
 --- a/include/whisper.h
 +++ b/include/whisper.h
 @@ -239,6 +239,9 @@ extern "C" {
@@ -12,7 +12,7 @@ index 545084e..38e3497 100644
  
      // Given a context, enable use of OpenVINO for encode inference.
      // model_path: Optional path to OpenVINO encoder IR model. If set to nullptr,
-@@ -392,6 +395,26 @@ extern "C" {
+@@ -392,6 +395,27 @@ extern "C" {
      WHISPER_API int whisper_n_len_from_state(struct whisper_state * state); // mel length
      WHISPER_API int whisper_n_vocab         (struct whisper_context * ctx);
      WHISPER_API int whisper_n_text_ctx      (struct whisper_context * ctx);
@@ -33,14 +33,15 @@ index 545084e..38e3497 100644
 +    WHISPER_API int whisper_gpu_warm(struct whisper_context * ctx, int reps);
 +    WHISPER_API int whisper_gpu_warm_with_state(struct whisper_state * state, int reps);
 +    WHISPER_API int whisper_decode_logits_from(struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
-+    // _with_state: only the rows from first_logit on are kept, packed (row 0 of whisper_get_logits_from_state = token first_logit)
-+    WHISPER_API int whisper_decode_logits_from_with_state(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
++    // Like whisper_decode_logits_from on a state, but only the rows from first_logit on are kept, packed: row 0 of
++    // whisper_get_logits_from_state = token first_logit (a new name, so a lib with the old unpacked layout fails to link)
++    WHISPER_API int whisper_decode_logits_packed_with_state(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);
 +
      WHISPER_API int whisper_n_audio_ctx     (struct whisper_context * ctx);
      WHISPER_API int whisper_is_multilingual (struct whisper_context * ctx);
  
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 1675f33..dd42397 100644
+index 1675f33..89a377d 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -618,6 +618,9 @@ struct whisper_layer_encoder {
@@ -626,7 +627,7 @@ index 1675f33..dd42397 100644
 +    return whisper_decode_logits_from_impl(ctx, ctx->state, tokens, n_tokens, n_past, n_threads, first_logit, false);
 +}
 +
-+int whisper_decode_logits_from_with_state(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit) {
++int whisper_decode_logits_packed_with_state(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit) {
 +    return whisper_decode_logits_from_impl(ctx, state, tokens, n_tokens, n_past, n_threads, first_logit, true);
 +}
 +

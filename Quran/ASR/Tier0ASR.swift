@@ -83,7 +83,7 @@ nonisolated final class Tier0ASR {
             model.lock.lock()
             defer { model.lock.unlock() }
             let rc = tokens.withUnsafeBufferPointer {
-                whisper_decode_logits_from_with_state(model.context, model.state, $0.baseAddress, Int32(tokens.count), Int32(nPast), 4, Int32(firstRow))
+                whisper_decode_logits_packed_with_state(model.context, model.state, $0.baseAddress, Int32(tokens.count), Int32(nPast), 4, Int32(firstRow))
             }
             guard rc == 0, let rows = whisper_get_logits_from_state(model.state) else {
                 print("[tier0] decode failed")
