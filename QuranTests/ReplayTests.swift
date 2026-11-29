@@ -12,7 +12,8 @@ final class ReplayTests: XCTestCase {
         let samples = try WAVLoader.load(url: URL(fileURLWithPath: path)) + [Float](repeating: 0, count: 16_000)
         let database = QuranDatabase()
         let reference = TrackerReference(database: database)
-        let asr = Tier0ASR(model: CausalWhisperModel()!, shadowModel: CausalWhisperModel()!)
+        let model = CausalWhisperModel()!
+        let asr = Tier0ASR(model: model, shadowModel: CausalWhisperModel(sharing: model)!)
         var detector = SilenceDetector(config: .live)
         var config = TrackerConfig.live
         config.strictness = ProcessInfo.processInfo.environment["QURAN_STRICTNESS"].flatMap(StrictnessLevel.init(rawValue:)) ?? .strict

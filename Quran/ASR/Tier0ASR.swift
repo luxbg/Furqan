@@ -68,8 +68,8 @@ nonisolated final class Tier0ASR {
             let f0 = framesDone < 30 ? 0 : 15 * (framesDone / 15)
             model.lock.lock()
             defer { model.lock.unlock() }
-            _ = flat.withUnsafeBufferPointer { whisper_set_mel(model.context, $0.baseAddress, Int32(nLen), Int32(model.nMels)) }
-            guard whisper_encode_stream(model.context, Int32(f0), Int32(nCtx), 15, 1, 4) == 0 else {
+            _ = flat.withUnsafeBufferPointer { whisper_set_mel_with_state(model.context, model.state, $0.baseAddress, Int32(nLen), Int32(model.nMels)) }
+            guard whisper_encode_stream_with_state(model.context, model.state, Int32(f0), Int32(nCtx), 15, 1, 4) == 0 else {
                 print("[tier0] encode failed at frames \(f0)..<\(nCtx)")
                 return
             }
@@ -82,9 +82,9 @@ nonisolated final class Tier0ASR {
             model.lock.lock()
             defer { model.lock.unlock() }
             let rc = tokens.withUnsafeBufferPointer {
-                whisper_decode_logits_from(model.context, $0.baseAddress, Int32(tokens.count), Int32(nPast), 4, 0)
+                whisper_decode_logits_from_with_state(model.context, model.state, $0.baseAddress, Int32(tokens.count), Int32(nPast), 4, 0)
             }
-            guard rc == 0, let rows = whisper_get_logits(model.context) else {
+            guard rc == 0, let rows = whisper_get_logits_from_state(model.state) else {
                 print("[tier0] decode failed")
                 return nil
             }
@@ -133,6 +133,8 @@ nonisolated final class Tier0ASR {
     }
 
     private var free: [CausalWhisperModel]
+    /// Lead-in noise source; tests seed it so runs repeat exactly.
+    var noiseSource: any RandomNumberGenerator = SystemRandomNumberGenerator()
     private var buffer: [Float] = []
     private var bufferStart = 0                // absolute sample of buffer[0]
     private var history: [Int32] = []          // last tokens of closed windows, for prompts
@@ -247,7 +249,7 @@ nonisolated final class Tier0ASR {
         var rms: Float = 1e-4
         if !seg.isEmpty { rms = sqrt(seg.reduce(0) { $0 + $1 * $1 } / Float(seg.count)) }
         return (0..<Self.leadIn).map { _ in
-            sqrt(-2 * log(Float.random(in: Float.leastNonzeroMagnitude...1))) * cos(2 * .pi * Float.random(in: 0..<1)) * rms
+            sqrt(-2 * log(Float.random(in: Float.leastNonzeroMagnitude...1, using: &noiseSource))) * cos(2 * .pi * Float.random(in: 0..<1, using: &noiseSource)) * rms
         }
     }
 

@@ -1,7 +1,7 @@
 import XCTest
 @testable import Quran
 
-/// Opt-in (loads the model twice): QURAN_E2E=1. Same word list as tier0/stream.py (Fixtures/tier0, from
+/// Opt-in (loads the model): QURAN_E2E=1. Same word list as tier0/stream.py (Fixtures/tier0, from
 /// `tier0/stream.py --backend cpp --wav`) except near handovers, with no dropped or duplicated words at joins.
 final class Tier0ParityTests: XCTestCase {
     private static let fixtures = [
@@ -14,7 +14,7 @@ final class Tier0ParityTests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         let model = CausalWhisperModel()!
-        let shadow = CausalWhisperModel()!
+        let shadow = CausalWhisperModel(sharing: model)!
         for (name, path) in Self.fixtures {
             let expected = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/\(name).txt"), encoding: .utf8)
                 .split(whereSeparator: \.isWhitespace).map(String.init)
