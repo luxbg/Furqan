@@ -40,7 +40,7 @@ index 545084e..38e3497 100644
      WHISPER_API int whisper_is_multilingual (struct whisper_context * ctx);
  
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 1675f33..b546fa7 100644
+index 1675f33..dd42397 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -618,6 +618,9 @@ struct whisper_layer_encoder {
@@ -342,7 +342,7 @@ index 1675f33..b546fa7 100644
  
  #ifdef WHISPER_USE_COREML
          if (state->ctx_coreml != nullptr) {
-@@ -4058,6 +4191,237 @@ int whisper_encode_with_state(struct whisper_context * ctx, struct whisper_state
+@@ -4058,6 +4191,246 @@ int whisper_encode_with_state(struct whisper_context * ctx, struct whisper_state
      return 0;
  }
  
@@ -488,6 +488,15 @@ index 1675f33..b546fa7 100644
 +                    hparams.n_audio_state, hparams.n_audio_layer, GGML_PAD(hparams.n_audio_ctx, 256)) ||
 +            !whisper_conv_cache_init(wstate.enc_stream_conv, wstate.backends[0], hparams.n_audio_state, hparams.n_audio_ctx + 1) ||
 +            !whisper_init_qkv(wctx, wstate)) {
++            // all or nothing: a half-built cache would pass the check above next call
++            whisper_kv_cache_free(wstate.enc_stream_kv);
++            whisper_kv_cache_free(wstate.enc_stream_conv);
++            wstate.enc_stream_kv.buffer = wstate.enc_stream_conv.buffer = nullptr;
++            if (wstate.qkv_buf) ggml_backend_buffer_free(wstate.qkv_buf);
++            if (wstate.qkv_ctx) ggml_free(wstate.qkv_ctx);
++            wstate.qkv_buf = nullptr;
++            wstate.qkv_ctx = nullptr;
++            wstate.qkv_b.clear();
 +            return 1;
 +        }
 +    }
@@ -580,7 +589,7 @@ index 1675f33..b546fa7 100644
  int whisper_encode(struct whisper_context * ctx, int offset, int n_threads) {
      if (!whisper_encode_internal(*ctx, *ctx->state, offset, n_threads, nullptr, nullptr)) {
          WHISPER_LOG_ERROR("%s: failed to eval\n", __func__);
-@@ -4080,6 +4444,60 @@ int whisper_decode_with_state(struct whisper_context * ctx, struct whisper_state
+@@ -4080,6 +4453,60 @@ int whisper_decode_with_state(struct whisper_context * ctx, struct whisper_state
      return 0;
  }
  
@@ -641,7 +650,7 @@ index 1675f33..b546fa7 100644
  int whisper_decode(struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads) {
      if (ctx->state == nullptr) {
          WHISPER_LOG_ERROR("%s: ERROR state was not loaded.\n", __func__);
-@@ -4332,6 +4750,15 @@ int whisper_n_text_ctx(struct whisper_context * ctx) {
+@@ -4332,6 +4759,15 @@ int whisper_n_text_ctx(struct whisper_context * ctx) {
      return ctx->model.hparams.n_text_ctx;
  }
  
