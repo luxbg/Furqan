@@ -10,6 +10,8 @@ nonisolated enum WordRenderState: Int {
     /// Standard's wrong word: its text drawn red at once, no underline (the owner's call; VoiceOver announces the mistake). Ranks and
     /// counts as a mistake like `underlined`, so it wins a shared glyph and stays tappable.
     case redUnderlined = 8
+    /// A word shown by the hint key (#44): plum, counted as a mistake. `hintBlurred` is its first step, drawn at a light blur.
+    case hinted = 4, hintBlurred = 9
 
     init(_ status: WordStatus) {
         switch status {
@@ -17,6 +19,7 @@ nonisolated enum WordRenderState: Int {
         case .hidden, .pending: self = .masked
         case .correctAfterMistake: self = .red
         case .mistakeLive, .mistakeCommitted: self = .underlined
+        case .hinted: self = .hinted
         }
     }
 
@@ -29,6 +32,7 @@ nonisolated enum WordRenderState: Int {
         case .red: return 2
         case .fixed: return 1
         case .masked: return 3
+        case .hinted, .hintBlurred: return 4  // a hint shows a shared glyph at once; a live mistake's underline still wins
         case .underlined, .redUnderlined: return 5
         }
     }
@@ -38,14 +42,16 @@ nonisolated enum WordRenderState: Int {
 
 /// Glyph id -> render state for one page's words and their stop marks. Ayah markers, juz stars and sajda marks stay
 /// visible. `showAll` (the eye) draws masked words dimmed instead of hidden, and a live mistake as a red word instead of a hidden one with an
-/// underline; it changes nothing else, and never the tracker.
-nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database: QuranDatabase, showAll: Bool = false, markedCorrect: Set<Int> = []) -> [String: Int] {
+/// underline; it changes nothing else, and never the tracker. `blurredHint`: the word at the hint's first step, blurred until the next press.
+nonisolated func wordRenderStates(page: Int, snapshot: TrackerSnapshot, database: QuranDatabase, showAll: Bool = false, markedCorrect: Set<Int> = [],
+                                  blurredHint: Int? = nil) -> [String: Int] {
     var states: [String: WordRenderState] = [:]
     for flat in database.flatIndicesByPage[page] ?? [] {
         var state = flat == snapshot.currentWord ? WordRenderState.current : WordRenderState(snapshot.status(of: flat))
         // Standard shows the wrong word, red, the moment it is judged; Strict keeps it hidden under an underline.
         if snapshot.strictness == .standard, state == .underlined { state = .redUnderlined }
         if markedCorrect.contains(flat), state == .underlined || state == .red || state == .redUnderlined { state = .fixed }
+        if flat == blurredHint { state = .hintBlurred }  // before the tracker's snapshot even has the hint
         for id in database.slot(atFlatIndex: flat).svgElementIds {
             states[id] = states[id].map { .merged($0, state) } ?? state
         }

@@ -18,7 +18,7 @@ struct MistakeReviewSheet {
         switch reason {
         case .wrongWord: s.committed.attempts = [Attempt(flat: flat, heard: "الكتاب", start: 0, end: 1)]
         case .vowelMarks: s.committed.attempts = [Attempt(flat: flat, heard: "الحِمد", start: 0, end: 1)]
-        case .skipped: break
+        case .skipped, .hinted: break
         }
         return try #require(MistakeInfo(flat: flat, snapshot: s, database: db))
     }
