@@ -58,9 +58,10 @@ final class SessionDetailTests: XCTestCase {
         XCTAssertTrue(far.heardSomething)
     }
 
-    func testRevealedAndEmptyHeardCountAsSkipped() {
+    /// `.revealed` is a hint (#44; the old Reveal button was one too).
+    func testRevealedIsAHintAndEmptyHeardIsSkipped() {
         let f = flat(32, 3, 2)
-        XCTAssertEqual(SessionDetail(record: record([mistake(f, heard: nil, .revealed)]), database: db).groups[0].mistakes[0].reason, .skipped)
+        XCTAssertEqual(SessionDetail(record: record([mistake(f, heard: nil, .revealed)]), database: db).groups[0].mistakes[0].reason, .hinted)
         XCTAssertEqual(SessionDetail(record: record([mistake(f, heard: "  ")]), database: db).groups[0].mistakes[0].reason, .skipped)
     }
 

@@ -854,6 +854,11 @@ struct ContentView: View {
         case .consumed: return nil
         case .page: break
         }
+        if BarShortcut.isHint(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode, modifiers: event.modifierFlags),
+           recitationBar.isRecording {
+            if let flat = recitationBar.hintPressed() { recitationSession?.hint(flat) }
+            return nil
+        }
         switch event.keyCode {
         case 123:  // left arrow -> forward in reading order (right-to-left)
             if adjacentRightPage(after: rightPage) != nil {
