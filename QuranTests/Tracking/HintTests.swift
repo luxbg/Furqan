@@ -85,8 +85,16 @@ final class HintTests: XCTestCase {
         XCTAssertNil(bar.blurredHint)
         XCTAssertEqual(bar.hintPressed(), start + 4)
 
-        bar.blurredHint = nil
+        // Said while blurred: it clears by itself.
+        t.hint(start + 4)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [word(Q.text(start + 3), 30), word(Q.text(start + 4), 31)]))
+        bar.tracking = t.snapshot
+        XCTAssertNil(bar.blurredHint)
+
+        bar.blurredHint = start + 5
         bar.showsWholePage = true
+        XCTAssertNil(bar.hintPressed(), "the eye on: a press still clears")
+        XCTAssertNil(bar.blurredHint)
         XCTAssertNil(bar.hintPressed())
         XCTAssertNil(bar.blurredHint)
     }

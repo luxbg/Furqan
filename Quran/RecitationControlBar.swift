@@ -55,8 +55,8 @@ final class RecitationBarState {
     /// The hint key (#44), only while the page hides what is ahead: the first press shows the next hidden word blurred and returns it, for
     /// the tracker to count as a mistake; the second shows it clear. Manual only.
     func hintPressed() -> Int? {
+        if blurredHint != nil { blurredHint = nil; return nil }  // also with the eye on, so a blurred word can always be cleared
         guard isRecording, !showsWholePage, let t = tracking, t.phase == .tracking, let cursor = t.cursor else { return nil }
-        if blurredHint != nil { blurredHint = nil; return nil }
         let words = RecitationResources.database().flatWords.count
         guard let next = (cursor..<words).first(where: { [.hidden, .pending, .mistakeLive, .mistakeCommitted].contains(t.status(of: $0)) }) else { return nil }
         speechHeard()  // asking for a hint answers the stall nudge too
@@ -115,7 +115,11 @@ final class RecitationBarState {
 
     /// The tracker's latest state; nil before the first session, when the pages show plain text.
     var tracking: TrackerSnapshot? {
-        didSet { renderStates = [:] }
+        didSet {
+            renderStates = [:]
+            // The blurred hint was said: it shows clear, and the next press hints the next word.
+            if let b = blurredHint, let cursor = tracking?.cursor, cursor > b { blurredHint = nil }
+        }
     }
     /// Per-page results for `tracking`: SwiftUI asks again for every mounted page on every drag frame.
     @ObservationIgnored private var renderStates: [Int: (states: [String: Int], ahead: Int)] = [:]
