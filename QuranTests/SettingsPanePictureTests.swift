@@ -46,7 +46,7 @@ final class SettingsPanePictureTests: XCTestCase {
             try shot("reading", ReadingPane().padding(.horizontal, 40).padding(.vertical, 24), language, size: size)
             try shot("appearance", AppearancePane(settings: warm).padding(.horizontal, 40).padding(.vertical, 24), language, size: CGSize(width: 570, height: 480))
             try shot("about", AboutPane().padding(.horizontal, 40).padding(.vertical, 24), language, size: CGSize(width: 570, height: 480))
-            try shot("credits", CreditsSheet(close: {}), language, size: CGSize(width: 440, height: 380))
+            try shot("credits", CreditsSheet(close: {}), language, size: CGSize(width: 440, height: 460))
             for shade in PageShade.allCases {
                 let page = PageCanvas(scene: try XCTUnwrap(PageScenes.scene(page: 1)), page: 1, opener: true, states: nil, shade: shade).background(shade.background)
                 try shot("page-\(shade.rawValue)", page, language, size: CGSize(width: 520, height: 760))

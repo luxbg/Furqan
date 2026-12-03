@@ -46,6 +46,13 @@ struct CreditsSheet: View {
                     row("Uthmanic Hafs font", "King Fahd Glorious Quran Printing Complex")
                     KitDivider()
                     row("Surah and juz information", "Quranic Universal Library (Tarteel)")
+                    KitDivider()
+                    // Tanzil's terms: name the project and link to it.
+                    VStack(alignment: .leading, spacing: 0) {
+                        row("Quran text used for checking", "Tanzil Project · CC BY 3.0")
+                        Link(destination: URL(string: "https://tanzil.net")!) { Text(verbatim: "tanzil.net") }
+                            .font(.system(size: 12)).foregroundStyle(Theme.link).padding(.horizontal, 18).padding(.bottom, 10)
+                    }
                 }
             }
             HStack {
@@ -57,7 +64,8 @@ struct CreditsSheet: View {
         .frame(width: 440)
         .background(Theme.background)
         .preferredColorScheme(.dark)
-        .onExitCommand(perform: close)
+        // Esc closes too; Done keeps Return. `onExitCommand` needs focus, which the sheet may not have.
+        .background { Button("Done", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
     }
 
     private func row(_ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {

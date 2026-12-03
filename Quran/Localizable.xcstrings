@@ -4566,6 +4566,40 @@
           }
         }
       }
+    },
+    "Quran text used for checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quran text used for checking"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نص القرآن المستخدم في المراجعة"
+          }
+        }
+      }
+    },
+    "Tanzil Project · CC BY 3.0": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanzil Project · CC BY 3.0"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مشروع تنزيل · CC BY 3.0"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
