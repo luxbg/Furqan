@@ -2,7 +2,7 @@ import XCTest
 import SwiftUI
 @testable import Quran
 
-/// Review pictures of the History and data and Reading panes, English and Arabic; written only when QURAN_SHOT_DIR is set.
+/// Review pictures of the History and data, Reading, Appearance and About panes, English and Arabic; written only when QURAN_SHOT_DIR is set.
 @MainActor
 final class SettingsPanePictureTests: XCTestCase {
     private func shot(_ name: String, _ view: some View, _ language: AppLanguage, size: CGSize) throws {
@@ -37,10 +37,20 @@ final class SettingsPanePictureTests: XCTestCase {
 
     func testPanePictures() throws {
         guard ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] != nil else { throw XCTSkip("QURAN_SHOT_DIR not set") }  // before anything is built
+        _ = PageScenes.scene(page: 1)  // the previews draw from the cache in a one-pass picture
+        let warm = AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: "shots-\(UUID().uuidString)")))
+        warm.pageShade = .warm
         for language in AppLanguage.allCases {
             let size = CGSize(width: 570, height: 760)
             try shot("history-data", HistoryDataPane(model: try model()).padding(.horizontal, 40).padding(.vertical, 24), language, size: CGSize(width: 570, height: 880))
             try shot("reading", ReadingPane().padding(.horizontal, 40).padding(.vertical, 24), language, size: size)
+            try shot("appearance", AppearancePane(settings: warm).padding(.horizontal, 40).padding(.vertical, 24), language, size: CGSize(width: 570, height: 480))
+            try shot("about", AboutPane().padding(.horizontal, 40).padding(.vertical, 24), language, size: CGSize(width: 570, height: 480))
+            try shot("credits", CreditsSheet(close: {}), language, size: CGSize(width: 440, height: 380))
+            for shade in PageShade.allCases {
+                let page = PageCanvas(scene: try XCTUnwrap(PageScenes.scene(page: 1)), page: 1, opener: true, states: nil, shade: shade).background(shade.background)
+                try shot("page-\(shade.rawValue)", page, language, size: CGSize(width: 520, height: 760))
+            }
             let m = try model()
             try shot("sheet-everything", DeleteSheet(kind: .everything, summary: DataSummary(storage: m.storage, language: language, locale: language.locale), language: language, onExport: {}, onDelete: { _ in }, onCancel: {}), language, size: CGSize(width: 400, height: 230))
         }

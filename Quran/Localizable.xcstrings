@@ -2663,57 +2663,6 @@
         }
       }
     },
-    "Welcome tour": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Welcome tour"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "جولة التعريف"
-          }
-        }
-      }
-    },
-    "See the first-run introduction again": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "See the first-run introduction again"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "شاهد مقدمة التشغيل الأول مرة أخرى"
-          }
-        }
-      }
-    },
-    "Show again": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show again"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "عرض مجددًا"
-          }
-        }
-      }
-    },
     "%@ pts vs last month": {
       "extractionState": "manual",
       "localizations": {
@@ -4308,6 +4257,312 @@
           "stringUnit": {
             "state": "translated",
             "value": "يُطبَّق ابتداءً من تلاوتك التالية."
+          }
+        }
+      }
+    },
+    "Page colour": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page colour"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لون الصفحة"
+          }
+        }
+      }
+    },
+    "Charcoal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charcoal"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فحمي"
+          }
+        }
+      }
+    },
+    "Warm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warm"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دافئ"
+          }
+        }
+      }
+    },
+    "Black": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Black"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أسود"
+          }
+        }
+      }
+    },
+    "Colours the Quran page only. Brightness is in Reading.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colours the Quran page only. Brightness is in Reading."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يلوّن صفحة المصحف فقط. السطوع في «القراءة»."
+          }
+        }
+      }
+    },
+    "Furqan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furqan"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فرقان"
+          }
+        }
+      }
+    },
+    "Recitation is checked on this Mac. Audio is never uploaded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recitation is checked on this Mac. Audio is never uploaded."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تُراجَع تلاوتك على هذا الجهاز، ولا يُرفع الصوت أبدًا."
+          }
+        }
+      }
+    },
+    "Show welcome tour": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show welcome tour"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عرض جولة الترحيب"
+          }
+        }
+      }
+    },
+    "Credits…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Credits…"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شكر وتقدير…"
+          }
+        }
+      }
+    },
+    "Credits": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Credits"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شكر وتقدير"
+          }
+        }
+      }
+    },
+    "Speech model": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech model"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نموذج التعرف على الكلام"
+          }
+        }
+      }
+    },
+    "Based on OpenAI Whisper large-v3 turbo and naazimsnh02’s Quran fine-tune, trained on Tarteel’s everyayah data": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Based on OpenAI Whisper large-v3 turbo and naazimsnh02’s Quran fine-tune, trained on Tarteel’s everyayah data"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مبني على OpenAI Whisper large-v3 turbo وعلى ضبط naazimsnh02 للقرآن، ودُرّب على بيانات everyayah من Tarteel"
+          }
+        }
+      }
+    },
+    "whisper.cpp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "whisper.cpp"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مكتبة whisper.cpp"
+          }
+        }
+      }
+    },
+    "ggml authors · MIT licence": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ggml authors · MIT licence"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مؤلفو ggml · رخصة MIT"
+          }
+        }
+      }
+    },
+    "Uthmanic Hafs font": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uthmanic Hafs font"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خط حفص العثماني"
+          }
+        }
+      }
+    },
+    "King Fahd Glorious Quran Printing Complex": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "King Fahd Glorious Quran Printing Complex"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مجمع الملك فهد لطباعة المصحف الشريف"
+          }
+        }
+      }
+    },
+    "Surah and juz information": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Surah and juz information"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بيانات السور والأجزاء"
+          }
+        }
+      }
+    },
+    "Quranic Universal Library (Tarteel)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quranic Universal Library (Tarteel)"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مكتبة QUL من Tarteel"
           }
         }
       }

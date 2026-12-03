@@ -15,7 +15,6 @@ enum PageLayout: String, CaseIterable {
         }
     }
 }
-enum AppTheme: String, CaseIterable { case system, light, dark }
 
 /// Every setting in the Settings window. Each property reads its default if the key is unset and writes through on change.
 /// The eye in the bar only shows or hides the page (`startPageHidden` sets its start state); it never changes scoring.
@@ -42,7 +41,7 @@ final class AppSettings {
     // Audio and model
     var inputDeviceUID: String? { didSet { defaults.set(inputDeviceUID, forKey: "inputDeviceUID") } }  // nil = system default
     // Appearance
-    var theme: AppTheme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    var pageShade: PageShade { didSet { defaults.set(pageShade.rawValue, forKey: "pageShade") } }
     // First run
     var onboardingDone: Bool { didSet { defaults.set(onboardingDone, forKey: "onboardingDone") } }
     var seenEyeHint: Bool { didSet { defaults.set(seenEyeHint, forKey: "seenEyeHint") } }
@@ -76,7 +75,7 @@ final class AppSettings {
         hintDelaySeconds = min(10, max(1, n("hintDelaySeconds", 3)))
         startPageHidden = b("startPageHidden", true)
         inputDeviceUID = defaults.string(forKey: "inputDeviceUID")
-        theme = e("theme", .system)
+        pageShade = e("pageShade", .charcoal)
         onboardingDone = b("onboardingDone", false)
         seenEyeHint = b("seenEyeHint", false)
         seenRedWordHint = b("seenRedWordHint", false)

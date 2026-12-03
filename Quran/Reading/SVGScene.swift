@@ -34,7 +34,7 @@ nonisolated struct SVGScene {
     /// Attributes of the root svg element (viewBox).
     var rootAttrs: [String: String] = [:]
 
-    /// The default fill of a shape that sets none (the page web view's `.crop { fill: #FFF }`).
+    /// The default fill of a shape that sets none (the page web view's `.crop { fill: #FFF }`). Drawn in the page shade's ink.
     static let defaultFill = Color.white
 
     /// Bounding box of the shapes `range`, each moved by `transform(op)`, exact (tight) bounds of the curves.
@@ -45,6 +45,11 @@ nonisolated struct SVGScene {
             if let moved = ops[i].path.copy(using: &t) { box = box.union(moved.boundingBoxOfPath) }
         }
         return box
+    }
+
+    /// The bounds in document space of the shapes at `indices`.
+    func bbox(of indices: [Int]) -> CGRect {
+        indices.reduce(.null) { $0.union(bbox($1..<$1 + 1) { ops[$0].ctm }) }
     }
 
     /// `getBBox` of the group `id`: in the group's own space (its transform attribute not applied).
@@ -132,7 +137,7 @@ nonisolated struct SVGScene {
             guard v.hasPrefix("#") else { return nil }  // "none"
             var h = String(v.dropFirst())
             if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
-            return Color(hex: h)
+            return h.lowercased() == "ffffff" ? SVGScene.defaultFill : Color(hex: h)  // white written out is page ink too (ayah numbers)
         }
 
         /// `translate(a b) scale(a b) rotate(a cx cy) matrix(...)`, applied right to left like the SVG attribute.
