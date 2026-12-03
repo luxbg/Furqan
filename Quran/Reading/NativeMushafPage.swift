@@ -74,7 +74,7 @@ nonisolated enum PageRenderer {
     static func stateColor(_ state: Int) -> Color? {
         switch state {
         case 2, 8: return Color(hex: String(MushafPage.mistakeRedHex.dropFirst()))
-        case 4: return Color(hex: "6FB3F2")
+        case 4, 9: return Color(hex: String(MushafPage.hintPlumHex.dropFirst()))
         case 5: return Color(hex: "FFC94A")
         case 6: return Color(hex: ahead)
         case 7: return Color(hex: "7FC08A")  // marked correct (#66)
@@ -121,7 +121,12 @@ nonisolated enum PageRenderer {
                     }
                 } else {
                     let state = states[word] ?? 0
-                    if !isHidden(state) { for k in i..<j { one(k, ctx, fill: stateColor(state)) } }
+                    if state == WordReveal.hintBlurredState {
+                        ctx.drawLayer { layer in
+                            layer.addFilter(.blur(radius: RevealTiming.blur * Double(WordReveal.hintBlurStep) / 8 * sqrt(abs(moved(i).a * moved(i).d - moved(i).b * moved(i).c))))
+                            for k in i..<j { one(k, layer, fill: stateColor(state)) }
+                        }
+                    } else if !isHidden(state) { for k in i..<j { one(k, ctx, fill: stateColor(state)) } }
                 }
                 i = j
             }

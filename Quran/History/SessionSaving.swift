@@ -15,6 +15,9 @@ nonisolated enum SessionRecordBuilder {
         func page(_ flat: Int) -> Int { database.flatIndicesByPage.first { $0.value.contains(flat) }?.key ?? 1 }
         let pages = [page(first), page(last)]
         let mistakes: [MistakeRecord] = c.mistakeWords.sorted().map { flat in
+            if snapshot.status(of: flat) == .hinted {  // shown by the hint key (#44): nothing heard counts
+                return MistakeRecord(flat: flat, expected: database.flatWords[flat].rawWord, heard: nil, type: .revealed, audioOffset: offset(flat))
+            }
             guard let info = MistakeInfo(flat: flat, snapshot: snapshot, database: database) else {
                 return MistakeRecord(flat: flat, expected: database.flatWords[flat].rawWord, heard: nil, type: .wrong, audioOffset: offset(flat))
             }

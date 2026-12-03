@@ -4,12 +4,15 @@ import Foundation
 nonisolated struct MistakeInfo: Equatable {
     enum Reason: Equatable {
         case wrongWord, skipped, vowelMarks
+        /// Shown by the hint key (#44). Only from a saved session: the live popover is for red words.
+        case hinted
         /// String-catalog key of the title.
         var key: String {
             switch self {
             case .wrongWord: "Wrong word"
             case .skipped: "Skipped"
             case .vowelMarks: "Vowel marks"
+            case .hinted: "Hint"
             }
         }
         /// For VoiceOver, which reads plain strings: in the app's language, not the system's.

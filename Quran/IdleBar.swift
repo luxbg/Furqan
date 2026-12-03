@@ -44,6 +44,12 @@ enum BarShortcut: Equatable {
         }
     }
 
+    /// The hint key (#44): plain H, by the same rule (an Arabic layout falls back to the key at ANSI H). Shift and Option are left alone.
+    static func isHint(characters: String?, keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty, let c = characters?.lowercased(), !c.isEmpty else { return false }
+        return c == "h" || (!c.unicodeScalars.contains(where: isLatin) && keyCode == 4)  // kVK_ANSI_H
+    }
+
     /// Latin script: ASCII, Latin-1, Latin Extended A/B and Extended Additional. A Turkish ö on the comma key is Latin, so the key
     /// position does not decide; only a layout typing another script (Arabic) falls back to the key.
     private static func isLatin(_ s: Unicode.Scalar) -> Bool {

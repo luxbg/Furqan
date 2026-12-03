@@ -29,6 +29,8 @@ nonisolated final class RecitationSession {
     private var quiet = false
     private var finalWords: [String] = []
     private var published: TrackerSnapshot?
+    /// Hint key presses (#44) waiting for the loop, which owns the tracker.
+    private let hints = OSAllocatedUnfairLock<[Int]>(initialState: [])
     /// Where recordings go; nil = off. Default: the real folder when the "keep recordings" setting is on.
     private let recordingFolder: () async throws -> URL?
     private var recording: SessionRecording?
@@ -127,6 +129,9 @@ nonisolated final class RecitationSession {
         }
     }
 
+    /// The hint key showed `flat`: the tracker counts it as a mistake on the loop's next tick.
+    func hint(_ flat: Int) { hints.withLock { $0.append(flat) } }
+
     func stop() {
         loopTask?.cancel()
         loopTask = nil
@@ -148,6 +153,10 @@ nonisolated final class RecitationSession {
     }
 
     private func tick() {
+        let pressed = hints.withLock { defer { $0 = [] }; return $0 }
+        for flat in pressed { tracker?.hint(flat) }
+        if !pressed.isEmpty { publish() }
+
         let (samples, total) = audio.snapshot()
         let count = min(total - fed, samples.count)
         // Chunks are 300 ms; polling every ~50 ms keeps the added wait small.

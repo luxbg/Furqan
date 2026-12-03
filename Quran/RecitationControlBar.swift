@@ -49,6 +49,21 @@ final class RecitationBarState {
     var showsWholePage = false {
         didSet { renderStates = [:] }
     }
+    /// The word at the hint's first step (#44): drawn blurred until the next press shows it clear.
+    var blurredHint: Int? { didSet { renderStates = [:] } }
+
+    /// The hint key (#44), only while the page hides what is ahead: the first press shows the next hidden word blurred and returns it, for
+    /// the tracker to count as a mistake; the second shows it clear. Manual only.
+    func hintPressed() -> Int? {
+        if blurredHint != nil { blurredHint = nil; return nil }  // also with the eye on, so a blurred word can always be cleared
+        guard isRecording, !showsWholePage, let t = tracking, t.phase == .tracking, let cursor = t.cursor else { return nil }
+        let words = RecitationResources.database().flatWords.count
+        guard let next = (cursor..<words).first(where: { [.hidden, .pending, .mistakeLive, .mistakeCommitted].contains(t.status(of: $0)) }) else { return nil }
+        speechHeard()  // asking for a hint answers the stall nudge too
+        blurredHint = next
+        return next
+    }
+
     /// True for a moment after the eye is tapped: the bar shows a one-line hint about the new state.
     private(set) var eyeHintVisible = false
     @ObservationIgnored private var eyeHintTask: Task<Void, Never>?
@@ -100,7 +115,11 @@ final class RecitationBarState {
 
     /// The tracker's latest state; nil before the first session, when the pages show plain text.
     var tracking: TrackerSnapshot? {
-        didSet { renderStates = [:] }
+        didSet {
+            renderStates = [:]
+            // The blurred hint was said: it shows clear, and the next press hints the next word.
+            if let b = blurredHint, let cursor = tracking?.cursor, cursor > b { blurredHint = nil }
+        }
     }
     /// Per-page results for `tracking`: SwiftUI asks again for every mounted page on every drag frame.
     @ObservationIgnored private var renderStates: [Int: (states: [String: Int], ahead: Int)] = [:]
@@ -110,7 +129,7 @@ final class RecitationBarState {
         guard let tracking else { return nil }
         if let cached = renderStates[page] { return cached.states }
         let states = wordRenderStates(page: page, snapshot: tracking, database: RecitationResources.database(),
-                                     showAll: showAll, markedCorrect: markedCorrect)
+                                     showAll: showAll, markedCorrect: markedCorrect, blurredHint: blurredHint)
         renderStates[page] = (states, states.values.filter { $0 == WordRenderState.ahead.rawValue }.count)
         return states
     }
@@ -166,6 +185,7 @@ final class RecitationBarState {
         afterDone = nil
         reviewSession = nil
         markedCorrect = []
+        blurredHint = nil
         afterDoneEpoch += 1
         eyeHintVisible = false
         showsWholePage = !settings.startPageHidden
@@ -187,6 +207,7 @@ final class RecitationBarState {
         stallTask?.cancel()
         stall.stop()
         stallNudgeVisible = false
+        blurredHint = nil
         if startedAt != nil, endedAt == nil { endedAt = Date() }
     }
 }

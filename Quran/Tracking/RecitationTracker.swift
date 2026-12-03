@@ -8,6 +8,8 @@ nonisolated struct SilenceEvent: Equatable {
 
 nonisolated enum WordStatus: Equatable {
     case hidden, shown, pending, correct, correctAfterMistake, mistakeLive, mistakeCommitted
+    /// Shown by the hint key (#44): counts as a mistake whether or not it is then recited.
+    case hinted
 }
 
 nonisolated enum TrackerPhase: Equatable {
@@ -188,6 +190,8 @@ nonisolated struct RecitationTracker {
     private var stopLabel: [Int: Bool] = [:]
     /// Every word a layer ever revealed, committed or not.
     private var stuck: Set<Int> = []
+    /// Words shown by the hint key. Scored as mistakes in the snapshot only: matching never reads them.
+    private var hinted: Set<Int> = []
     private var lastWindowID = 0
     private var lastWindowSet = false
     private var now: Sample = 0
@@ -244,6 +248,14 @@ nonisolated struct RecitationTracker {
         replay()
     }
 
+    /// The hint key showed `flat` (#44): it counts as a mistake. Matching is untouched; the reciter still says the word.
+    mutating func hint(_ flat: Int) {
+        guard phase == .tracking, flat >= bound, flat < reference.words.count,
+              !committed.revealed.union(stuck).union(live.revealed).contains(flat) else { return }
+        hinted.insert(flat)
+        offsets[flat] = offsets[flat] ?? now
+    }
+
     mutating func end() {
         guard phase != .finished else { return }
         ending = true
@@ -262,7 +274,7 @@ nonisolated struct RecitationTracker {
         guard phase != .locating else { return out }
         out.bound = bound
         out.committed = CommittedState(bound: bound, cursor: committed.cursor, revealed: committed.revealed,
-                                       mistakeWords: committed.mistakeWords, attempts: committed.attempts, endSample: endSample, offsets: offsets)
+                                       mistakeWords: committed.mistakeWords.union(hinted), attempts: committed.attempts, endSample: endSample, offsets: offsets)
         var cursor = live.cursor
         while stuck.contains(cursor) { cursor += 1 }
         out.cursor = cursor
@@ -277,6 +289,7 @@ nonisolated struct RecitationTracker {
         if phase == .finished {
             for flat in red { statuses[flat] = .correctAfterMistake }
         }
+        for flat in hinted { statuses[flat] = .hinted }
         out.statuses = statuses
         out.liveAttempts = live.attempts
         if phase == .tracking {

@@ -46,13 +46,14 @@ nonisolated struct SessionDetail: Equatable {
             func same(_ w: FlatWord) -> Bool { ArabicMatch.sameLetters(heard, w.rawWord) || ArabicMatch.sameLetters(heard, w.rawWordAlt) }
             var reason = MistakeInfo.Reason.wrongWord
             var heardFlat: Int?
-            if m.type != .wrong || heard.isEmpty { reason = .skipped }
+            if m.type == .revealed { reason = .hinted }
+            else if m.type != .wrong || heard.isEmpty { reason = .skipped }
             else if same(word) { reason = .vowelMarks }
             else {
                 heardFlat = (max(0, m.flat - Self.heardWindow)...min(count - 1, m.flat + Self.heardWindow)).first { $0 != m.flat && same(database.flatWords[$0]) }
             }
             items.append(Mistake(flat: m.flat, reason: reason, markedCorrect: marked.contains(m.flat), heardFlat: heardFlat,
-                                 heardSomething: reason != .skipped))
+                                 heardSomething: reason != .skipped && reason != .hinted))
         }
         var groups: [Group] = []
         for item in items {
@@ -72,7 +73,7 @@ nonisolated struct SessionDetail: Equatable {
 }
 
 /// How a glyph is coloured: the text colour, green (a mistake the reader marked correct), red (a mistake), or gold (the word being played).
-nonisolated enum GlyphTone: Int, Equatable, Hashable { case normal = 0, fixed = 1, red = 2, playing = 3 }
+nonisolated enum GlyphTone: Int, Equatable, Hashable { case normal = 0, fixed = 1, red = 2, playing = 3, hinted = 4 }
 
 /// A glyph of the page, named by the page it is drawn on and its SVG id (ids repeat from page to page).
 nonisolated struct GlyphRef: Equatable, Hashable {
@@ -112,6 +113,6 @@ nonisolated enum GlyphPicker {
 
     /// The tone of each mistake word of `mistakes`, by flat index.
     static func tones(_ mistakes: [SessionDetail.Mistake]) -> [Int: GlyphTone] {
-        Dictionary(uniqueKeysWithValues: mistakes.map { ($0.flat, $0.markedCorrect ? GlyphTone.fixed : .red) })
+        Dictionary(uniqueKeysWithValues: mistakes.map { ($0.flat, $0.markedCorrect ? GlyphTone.fixed : $0.reason == .hinted ? .hinted : .red) })
     }
 }

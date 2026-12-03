@@ -321,7 +321,7 @@ struct SessionDetailScreen: View {
     }
 
     private func mistakeRow(_ m: SessionDetail.Mistake, detail: SessionDetail) -> some View {
-        let tone: GlyphTone = m.markedCorrect ? .fixed : .red
+        let tone: GlyphTone = m.markedCorrect ? .fixed : m.reason == .hinted ? .hinted : .red
         let word = Self.database.flatWords[m.flat].rawWord
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -346,7 +346,7 @@ struct SessionDetailScreen: View {
         if let h = m.heardFlat {
             GlyphText(refs: GlyphPicker.word(flat: h, tone: .red, database: Self.database), px: 48, wraps: false, accessibilityText: Self.database.flatWords[h].rawWord)
         } else {
-            let key: LocalizedStringKey = m.reason == .skipped ? "Nothing" : m.reason == .vowelMarks ? "Other vowel marks" : "Another word"
+            let key: LocalizedStringKey = m.reason == .skipped || m.reason == .hinted ? "Nothing" : m.reason == .vowelMarks ? "Other vowel marks" : "Another word"
             Text(key).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
         }
     }
@@ -368,7 +368,7 @@ struct SessionDetailScreen: View {
             if m.markedCorrect {
                 Button { mark(m.flat, false) } label: { Text("Undo").font(.system(size: 13, weight: .semibold)).foregroundStyle(Self.undoBlue).padding(.horizontal, 8).frame(height: 34) }
                     .buttonStyle(.plain)
-            } else {
+            } else if m.reason != .hinted {  // a hint was asked for, so there is nothing to mark as said right
                 Button { mark(m.flat, true) } label: {
                     Text("I said it right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good).padding(.horizontal, 12).frame(height: 34)
                         .overlay(Capsule().strokeBorder(Theme.line))
