@@ -2,13 +2,21 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// One recitation has the microphone at a time (#45): the reading window's, or the Settings test's.
+/// One recitation has the microphone at a time (#45): a reading window's, or the Settings test's.
 @Observable final class MicUse {
     static let shared = MicUse()
-    weak var reading: RecitationBarState?
-    weak var test: TryVerse?
-    var readingBusy: Bool { reading.map { $0.isRecording || $0.isPreparing } ?? false }
-    var testBusy: Bool { test?.holdsMic ?? false }
+    private struct Bar { weak var state: RecitationBarState? }
+    /// Every reading window's bar: any of them may be the one recording.
+    private var readers: [Bar] = []
+    /// Test sessions not yet over. One left by Back or a closed window still counts until it has let go of the mic and the models.
+    fileprivate(set) var testSessions = 0
+
+    func register(_ bar: RecitationBarState) {
+        readers.removeAll { $0.state == nil || $0.state === bar }
+        readers.append(Bar(state: bar))
+    }
+    var readingBusy: Bool { readers.contains { $0.state.map { $0.isRecording || $0.isPreparing } ?? false } }
+    var testBusy: Bool { testSessions > 0 }
 }
 
 /// "Try it on a verse" (#45): a read of Al-Fatiha with the current settings, through the same session, tracker and page as the reading
@@ -37,8 +45,6 @@ import SwiftUI
         return bar.isRecording ? .listening : .starting
     }
 
-    var holdsMic: Bool { session != nil && !finished && bar.startFailure == nil }
-
     /// What the read came to; nil when nothing was recited. Hinted words are listed apart from the other mistakes.
     var score: (percent: Int, mistakes: Int, hints: Int)? {
         guard let stats = bar.stats, let t = bar.tracking else { return nil }
@@ -46,9 +52,9 @@ import SwiftUI
         return (stats.percent, stats.mistakes - hints, hints)
     }
 
-    /// false: the reading window has the microphone, nothing started.
+    /// false: a reading window or an earlier test still has the microphone, nothing started.
     @discardableResult func start() -> Bool {
-        guard !mic.readingBusy else { return false }
+        guard !mic.readingBusy, !mic.testBusy else { return false }
         cancel()
         reads += 1
         let read = reads
@@ -57,15 +63,16 @@ import SwiftUI
         finished = false
         bar.beginPreparing()
         let s = makeSession(bar)
-        // No `onRecording`/History save: this only records that the last words are in.
-        s.onFinished = { [weak self] _ in
+        // No `onFinished`: nothing goes to History.
+        s.onEnded = { [weak self, mic] in
             Task { @MainActor in
+                mic.testSessions -= 1
                 guard let self, self.reads == read else { return }
                 self.finished = true
             }
         }
         session = s
-        mic.test = self
+        mic.testSessions += 1
         s.start()
         return true
     }
@@ -245,7 +252,7 @@ struct TryVerseView: View {
         switch phase {
         case .listening: AccessibilityNotification.Announcement(text("Listening · press H for a hint")).post()
         case .result:
-            let said = test.score.map { text("\($0.percent)% \u{00B7} \($0.mistakes) mistakes") } ?? text("Nothing was recited")
+            let said = test.score.map { text("\($0.percent)% \u{00B7} \($0.mistakes) mistakes") + ($0.hints > 0 ? ", " + text("\($0.hints) hints") : "") } ?? text("Nothing was recited")
             AccessibilityNotification.Announcement(said).post()
         case .failed(let failure): AccessibilityNotification.Announcement(failure.announcement(in: l)).post()
         case .starting, .finishing: break

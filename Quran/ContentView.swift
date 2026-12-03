@@ -225,7 +225,7 @@ struct ContentView: View {
     .onChange(of: recitationBar.stats?.mistakes) { refreshHint() }
     .onChange(of: recitationBar.showsWholePage) { _, whole in if whole, hints.active == .eye { actedOnHint(.eye) } }
     .onAppear {
-        MicUse.shared.reading = recitationBar
+        MicUse.shared.register(recitationBar)
         onboarding.launch(settings: .shared, existingUser: Onboarding.isExistingUser(hasSessions: Onboarding.hasSavedSessions()),
                           override: Onboarding.launchOverride, reopenPending: takeReopen())
     }

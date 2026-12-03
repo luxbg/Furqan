@@ -36,9 +36,11 @@ final class TryVerseTests: XCTestCase {
         return t.snapshot
     }
 
-    func testRefusedWhileTheReadingWindowHasTheMicrophone() {
+    func testRefusedWhileAReadingWindowHasTheMicrophone() {
         let mic = MicUse(), reading = RecitationBarState()
-        mic.reading = reading
+        let other = RecitationBarState()
+        mic.register(reading)
+        mic.register(other)  // a second window opened later must not hide the first one's recording
         reading.beginPreparing()
         let test = make(mic)
         XCTAssertFalse(test.start())
@@ -47,6 +49,23 @@ final class TryVerseTests: XCTestCase {
         XCTAssertTrue(test.start())
         XCTAssertTrue(mic.testBusy)
         test.cancel()
+    }
+
+    /// Back while the session is still starting: the mic stays taken until that session is over.
+    func testACancelledSessionHoldsTheMicrophoneUntilItEnds() async throws {
+        let mic = MicUse(), test = make(mic)
+        test.start()
+        test.cancel()
+        XCTAssertTrue(mic.testBusy)
+        XCTAssertFalse(make(mic).start())
+        try await drained(mic)
+        XCTAssertTrue(test.start())
+        test.cancel()
+        try await drained(mic)
+    }
+
+    private func drained(_ mic: MicUse) async throws {
+        for _ in 0..<1200 where mic.testBusy { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertFalse(mic.testBusy)
     }
 
@@ -62,7 +81,6 @@ final class TryVerseTests: XCTestCase {
         XCTAssertEqual(test.phase, .finishing)
         XCTAssertTrue(mic.testBusy, "until the last words are in")
         test.cancel()
-        XCTAssertFalse(mic.testBusy)
     }
 
     func testAFailedStartFreesTheMicrophone() async throws {
@@ -70,7 +88,7 @@ final class TryVerseTests: XCTestCase {
         test.start()
         for _ in 0..<200 where test.phase == .starting { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(test.phase, .failed(.micFailed))
-        XCTAssertFalse(mic.testBusy)
+        try await drained(mic)
     }
 
     func testHintsAreCountedApartFromMistakes() {

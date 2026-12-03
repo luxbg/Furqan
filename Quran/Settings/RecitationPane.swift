@@ -31,7 +31,7 @@ struct RecitationPane: View {
             }
             Spacer(minLength: 0)
             GoldPillButton(label: "Start test", action: onTry)
-                .disabled(mic.readingBusy).opacity(mic.readingBusy ? 0.4 : 1)
+                .disabled(mic.readingBusy || mic.testBusy).opacity(mic.readingBusy || mic.testBusy ? 0.4 : 1)
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
