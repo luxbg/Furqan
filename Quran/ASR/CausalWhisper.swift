@@ -22,6 +22,10 @@ nonisolated final class CausalWhisperModel {
     private var warmWork: DispatchWorkItem?
     private var closed = false  // guarded by `lock`
 
+    static var bundledURL: URL? { Bundle.main.url(forResource: "ggml-quran-ep3-q5_1", withExtension: "bin") }
+    /// The model file's size in bytes (Settings > Audio and model); nil when it is missing.
+    static var bundledSize: Int? { (try? bundledURL?.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
+
     /// nil when the model is not in the bundle or will not load: the app stays up and a session simply cannot start (the error state is #51).
     init?(sharing owner: CausalWhisperModel? = nil) {
         if let owner {
@@ -31,7 +35,7 @@ nonisolated final class CausalWhisperModel {
             _ = Tier0ASR(model: self, shadowModel: self).push([Float](repeating: 0, count: 16_000))  // see below
             return
         }
-        guard let modelPath = Bundle.main.path(forResource: "ggml-quran-ep3-q5_1", ofType: "bin"),
+        guard let modelPath = Self.bundledURL?.path,
               let melURL = Bundle.main.url(forResource: "mel_filters_128", withExtension: "f32"),
               let melData = try? Data(contentsOf: melURL)
         else { print("streaming ASR model missing from bundle"); return nil }

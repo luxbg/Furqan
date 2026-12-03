@@ -18,6 +18,8 @@ nonisolated final class RecitationSession {
     private let loopExited = DispatchSemaphore(value: 0)
     private static let current = OSAllocatedUnfairLock<WeakSession>(initialState: WeakSession())
     private struct WeakSession { weak var session: RecitationSession? }
+    /// A session is running or still finishing (the Audio pane keeps its meter off the mic meanwhile).
+    static var isActive: Bool { current.withLock { $0.session != nil } }
     private var asr: Tier0ASR?
     private var detector = SilenceDetector(config: .live)
     private var tracker: RecitationTracker?
