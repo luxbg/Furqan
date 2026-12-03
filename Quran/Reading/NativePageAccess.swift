@@ -99,11 +99,11 @@ final class NativePageContainer: NSView {
 enum NativePageRegistry {
     static let live = NSHashTable<NativePageContainer>.weakObjects()
 
-    /// Is the point (default: the mouse now) over a red word on any page? If so reports it to that page's `onMistakeTap` and calls
+    /// Is the point (default: the mouse now) over a red word on any page of `window` (nil: any window)? If so reports it to that page's `onMistakeTap` and calls
     /// `completion(true)`; otherwise `completion(false)`.
-    @MainActor static func hitTestMistake(atWindowPoint windowPoint: NSPoint? = nil, completion: @escaping (Bool) -> Void) {
+    @MainActor static func hitTestMistake(in only: NSWindow? = nil, atWindowPoint windowPoint: NSPoint? = nil, completion: @escaping (Bool) -> Void) {
         for view in live.allObjects {
-            guard let window = view.window, !view.isHiddenOrHasHiddenAncestor else { continue }
+            guard let window = view.window, only == nil || window === only, !view.isHiddenOrHasHiddenAncestor else { continue }
             let p = view.convert(windowPoint ?? window.mouseLocationOutsideOfEventStream, from: nil)
             guard view.bounds.contains(p), let spot = MistakeSpot.hit(view.spots(), at: p), view.onMistakeTap(spot.id, spot.rect, view) else { continue }
             return completion(true)
