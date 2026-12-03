@@ -48,7 +48,7 @@ final class SettingsPanePictureTests: XCTestCase {
                 s.inputDeviceUID = chosen; s.inputDeviceName = chosen == "gone" ? "USB Audio Device" : nil
                 let meter = MicMeter(settings: s, access: { access }, devices: { mics }, makeCapture: { _ in ToneSource() }, reciting: { false })
                 for _ in 0..<15 { await meter.tick(visible: true) }
-                try shot(name, AudioPane(settings: s, meter: meter, modelBytes: 624_065_675).padding(.horizontal, 40).padding(.vertical, 24), language, size: CGSize(width: 570, height: 480))
+                try shot(name, AudioPane(settings: s, meter: meter, modelBytes: 624_065_675, live: false).padding(.horizontal, 40).padding(.vertical, 24), language, size: CGSize(width: 570, height: 480))
             }
             let m = try model()
             try shot("sheet-everything", DeleteSheet(kind: .everything, summary: DataSummary(storage: m.storage, language: language, locale: language.locale), language: language, onExport: {}, onDelete: { _ in }, onCancel: {}), language, size: CGSize(width: 400, height: 230))

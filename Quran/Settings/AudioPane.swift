@@ -6,6 +6,8 @@ struct AudioPane: View {
     var settings = AppSettings.shared
     @State var meter = MicMeter()
     var modelBytes: Int? = CausalWhisperModel.bundledSize
+    /// False only for review pictures: their window is never shown, so the meter would close at once.
+    var live = true
     @State private var window: NSWindow?
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
@@ -32,6 +34,7 @@ struct AudioPane: View {
         }
         .background(WindowReader { window = $0 })
         .task {
+            guard live else { return }
             defer { meter.stop() }
             while !Task.isCancelled {
                 // A closed Settings window keeps its views, so visibility is asked each time: no hidden open mic.

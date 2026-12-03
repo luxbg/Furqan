@@ -49,6 +49,14 @@ final class AudioPaneTests: XCTestCase {
         XCTAssertEqual(d.effective(nil), builtIn)
     }
 
+    /// Reads the real device list (listing opens no mic and asks no permission).
+    func testRealDeviceListIsWellFormed() {
+        let d = InputDevices.current()
+        XCTAssertEqual(Set(d.all.map(\.uid)).count, d.all.count)
+        for m in d.all { XCTAssertFalse(m.uid.isEmpty); XCTAssertFalse(m.name.isEmpty); XCTAssertGreaterThan(InputDevices.sampleRate(m.id) ?? 0, 0) }
+        if let def = d.systemDefault { XCTAssertFalse(def.name.isEmpty) }
+    }
+
     private final class World { var access = MicAccess.authorized; var reciting = false; var made: [String?] = []; var sources: [ToneSource] = []; var fails = false }
 
     private func meter(_ world: World, settings: AppSettings) -> MicMeter {
