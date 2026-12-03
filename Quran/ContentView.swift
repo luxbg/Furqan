@@ -152,7 +152,7 @@ struct ContentView: View {
                     TapGesture().onEnded {
                         // This layer takes every click, so a click on a red word is forwarded to its page.
                         guard recitationBar.mistakesReachable, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
-                        NativePageRegistry.hitTestMistake { if !$0 { toggleBar() } }
+                        NativePageRegistry.hitTestMistake(in: hostWindow) { if !$0 { toggleBar() } }
                     }
                 )
         }
@@ -225,6 +225,7 @@ struct ContentView: View {
     .onChange(of: recitationBar.stats?.mistakes) { refreshHint() }
     .onChange(of: recitationBar.showsWholePage) { _, whole in if whole, hints.active == .eye { actedOnHint(.eye) } }
     .onAppear {
+        MicUse.shared.register(recitationBar)
         onboarding.launch(settings: .shared, existingUser: Onboarding.isExistingUser(hasSessions: Onboarding.hasSavedSessions()),
                           override: Onboarding.launchOverride, reopenPending: takeReopen())
     }
@@ -795,6 +796,7 @@ struct ContentView: View {
 
     /// Starts a session from the bar or from History's empty state.
     private func startReciting() {
+        guard !MicUse.shared.testBusy else { recitationBar.endRecording(); return }  // the Settings test has the microphone (#45)
         // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
         // instead of the mic (dev/testing).
         var audio: AudioSource = MicrophoneCapture()
@@ -877,7 +879,7 @@ struct ContentView: View {
 }
 
 /// Hands back the window a view lives in as soon as it has one (and nil if it leaves).
-private struct WindowReader: NSViewRepresentable {
+struct WindowReader: NSViewRepresentable {
     let onWindow: (NSWindow?) -> Void
 
     private final class Tracker: NSView {

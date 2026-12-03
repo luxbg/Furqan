@@ -4,6 +4,8 @@ import SwiftUI
 /// Read when a recitation starts, so a change applies to the next one.
 struct RecitationPane: View {
     var settings = AppSettings.shared
+    var mic = MicUse.shared
+    var onTry: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -15,7 +17,24 @@ struct RecitationPane: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text("Strictness"))
             Text("Applies from your next recitation.").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            tryRow.padding(.top, 8)
         }
+    }
+
+    /// "Try it on a verse" (#45). Off while the reading window has the microphone.
+    private var tryRow: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Try it on a verse").font(.system(size: 14)).foregroundStyle(Theme.text)
+                Text(mic.readingBusy ? "Finish your recitation first" : "Read Al-Fatiha once to see how your settings feel")
+                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            GoldPillButton(label: "Start test", action: onTry)
+                .disabled(mic.readingBusy || mic.testBusy).opacity(mic.readingBusy || mic.testBusy ? 0.4 : 1)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
     }
 
     private func card(_ value: StrictnessLevel, _ title: LocalizedStringKey, _ subtitle: LocalizedStringKey) -> some View {

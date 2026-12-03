@@ -49,6 +49,9 @@ nonisolated final class RecitationSession {
     /// app saves the History row here, so quitting (which waits for it, see `shutdown`) cannot lose the session.
     var onFinished: (@Sendable (Finished) -> Void)?
     private let persisted = DispatchSemaphore(value: 0)
+    /// Called once when the session is over on every path, a cancel while it was still starting too: mic stopped, models let go.
+    /// Set before `start()`.
+    var onEnded: (@Sendable () -> Void)?
     private let recordingOutcome = OSAllocatedUnfairLock<Result<Recording, Error>??>(initialState: nil)
     private var startedAt = Date()
 
@@ -73,7 +76,9 @@ nonisolated final class RecitationSession {
 
         let barState = barState
         Self.current.withLock { $0.session = self }
+        let ended = onEnded
         loopTask = Task {
+            defer { ended?() }  // declared first, so it runs after the models are released
             // Models first (the slow part; cached after the first session), then the mic, then flip the UI to
             // recording - so the button shows loading until the pipeline can keep up.
             guard let makeASR = loadModels() else {  // no model: fail safely, no recording, and say so

@@ -14,7 +14,9 @@ struct IdleBar: View {
         VStack(spacing: 14) {
             RoundIconButton(label: "History", help: "Show history (\u{2318}Y)", glyph: { HistoryGlyph() }, action: onHistory)
                 .disabled(isPreparing)
-            RoundIconButton(systemImage: "mic", label: "Start reciting", style: .primary, isBusy: isPreparing, action: onStart)
+            RoundIconButton(systemImage: "mic", label: "Start reciting", style: .primary,
+                            help: MicUse.shared.testBusy ? "The Settings test is using the microphone" : nil, isBusy: isPreparing, action: onStart)
+                .disabled(MicUse.shared.testBusy)
             RoundIconButton(systemImage: "gearshape", label: "Settings", help: "Open settings (\u{2318},)", action: onSettings)
                 .disabled(isPreparing)
         }
