@@ -7,6 +7,7 @@ import AVFoundation
 nonisolated final class MicrophoneCapture {
     private var engine = AVAudioEngine()
     private let deviceUID: String?
+    private let fallsBack: Bool
     private var converter: AVAudioConverter?
     private var monoFormat: AVAudioFormat?
     private let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
@@ -17,9 +18,11 @@ nonisolated final class MicrophoneCapture {
     /// Samples ever appended since `start` (monotonic; buffer is capped).
     private var totalAppended = 0
 
-    /// `deviceUID` nil, or a device that is not connected: the system default.
-    init(deviceUID: String? = UserDefaults.standard.string(forKey: "inputDeviceUID")) {
+    /// `deviceUID` nil: the system default. A chosen device that is missing or fails also ends on the default, unless
+    /// `fallsBack` is false (the Audio pane's meter must not measure another mic under the chosen one's name).
+    init(deviceUID: String? = UserDefaults.standard.string(forKey: "inputDeviceUID"), fallsBack: Bool = true) {
         self.deviceUID = deviceUID
+        self.fallsBack = fallsBack
     }
 
     /// Must request/confirm mic authorization *before* touching
@@ -31,16 +34,30 @@ nonisolated final class MicrophoneCapture {
     func start() async throws {
         try await requestAuthorizationIfNeeded()
 
-        if let device = InputDevices.current().all.first(where: { $0.uid == deviceUID }) {
-            do {
-                if select(device) { return try run() }
-            } catch {
-                print("chosen microphone failed, using the default: \(error)")
-                engine.inputNode.removeTap(onBus: 0)
+        let device = InputDevices.current().all.first { $0.uid == deviceUID }
+        try Self.open(wantsChosen: deviceUID != nil, fallsBack: fallsBack, chosen: device.map { device in {
+            guard self.select(device) else { throw MicrophoneCaptureError.noInput }
+            try self.run()
+        } }, systemDefault: {
+            if device != nil {
+                self.engine.inputNode.removeTap(onBus: 0)
+                self.engine = AVAudioEngine()
             }
-            engine = AVAudioEngine()
+            try self.run()
+        })
+    }
+
+    /// Which input opens: the chosen one (`chosen` is nil while it is not connected), else the system default when allowed.
+    static func open(wantsChosen: Bool, fallsBack: Bool, chosen: (() throws -> Void)?, systemDefault: () throws -> Void) throws {
+        guard wantsChosen else { return try systemDefault() }
+        do {
+            guard let chosen else { throw MicrophoneCaptureError.noInput }
+            try chosen()
+        } catch {
+            guard fallsBack else { throw error }
+            print("chosen microphone unavailable, using the default: \(error)")
+            try systemDefault()
         }
-        try run()
     }
 
     /// Points a fresh engine at `device`. False if the engine does not take it, or still reports another sample rate:

@@ -49,6 +49,27 @@ final class AudioPaneTests: XCTestCase {
         XCTAssertEqual(d.effective(nil), builtIn)
     }
 
+    func testOnlyARecitationFallsBackToTheDefaultMic() {
+        func opened(wants: Bool = true, fallsBack: Bool, chosen: Bool?) -> [String] {
+            var log: [String] = []
+            let pick: (() throws -> Void)? = chosen.map { works in { log.append("chosen"); if !works { throw MicrophoneCaptureError.noInput } } }
+            do { try MicrophoneCapture.open(wantsChosen: wants, fallsBack: fallsBack, chosen: pick, systemDefault: { log.append("default") }) }
+            catch { log.append("failed") }
+            return log
+        }
+        XCTAssertEqual(opened(wants: false, fallsBack: false, chosen: nil), ["default"])
+        XCTAssertEqual(opened(fallsBack: true, chosen: true), ["chosen"])
+        XCTAssertEqual(opened(fallsBack: true, chosen: false), ["chosen", "default"])
+        XCTAssertEqual(opened(fallsBack: true, chosen: nil), ["default"])
+        XCTAssertEqual(opened(fallsBack: false, chosen: false), ["chosen", "failed"])
+        XCTAssertEqual(opened(fallsBack: false, chosen: nil), ["failed"])
+    }
+
+    func testVerdictWordsFollowTheLanguage() {
+        XCTAssertEqual(AudioPane.title(.good, language: .english), "Good level")
+        XCTAssertEqual(AudioPane.title(.good, language: .arabic), "المستوى جيد")
+    }
+
     /// Reads the real device list (listing opens no mic and asks no permission).
     func testRealDeviceListIsWellFormed() {
         let d = InputDevices.current()

@@ -33,6 +33,9 @@ struct AudioPane: View {
             }
         }
         .background(WindowReader { window = $0 })
+        .onChange(of: meter.level.verdict) { _, verdict in
+            if verdict != .listening { AccessibilityNotification.Announcement(Self.title(verdict, language: language)).post() }
+        }
         .task {
             guard live else { return }
             defer { meter.stop() }
@@ -70,7 +73,7 @@ struct AudioPane: View {
         case .authorized:
             VStack(spacing: 12) {
                 LevelBars(fraction: meter.level.fraction)
-                Text(Self.title(meter.level.verdict)).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(verbatim: Self.title(meter.level.verdict, language: language)).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 note("Say a few words. Listening now, nothing is saved.")
             }
@@ -88,14 +91,18 @@ struct AudioPane: View {
         }
     }
 
-    static func title(_ v: MicVerdict) -> LocalizedStringKey {
-        switch v {
+    private var language: AppLanguage { locale.language.languageCode?.identifier == "ar" ? .arabic : .english }
+
+    /// The verdict in words: shown, and announced to VoiceOver when it changes.
+    static func title(_ v: MicVerdict, language: AppLanguage) -> String {
+        let key: String.LocalizationValue = switch v {
         case .listening: "Listening…"
         case .good: "Good level"
         case .tooQuiet: "Too quiet. Move closer or raise the input volume."
         case .tooLoud: "Too loud. Move back a little."
         case .noSignal: "No signal. Check that this is the right microphone."
         }
+        return String(localized: key, bundle: language.bundle, locale: language.locale)
     }
 
     private func message(_ text: LocalizedStringKey) -> some View {

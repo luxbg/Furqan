@@ -24,7 +24,7 @@ final class MicMeter {
     @ObservationIgnored private var stalled = 0
 
     init(settings: AppSettings = .shared, access: @escaping () -> MicAccess = { .current }, devices: @escaping () -> InputDevices = InputDevices.current,
-         makeCapture: @escaping (String?) -> AudioSource = { MicrophoneCapture(deviceUID: $0) }, reciting: @escaping () -> Bool = { RecitationSession.isActive }) {
+         makeCapture: @escaping (String?) -> AudioSource = { MicrophoneCapture(deviceUID: $0, fallsBack: false) }, reciting: @escaping () -> Bool = { RecitationSession.isActive }) {
         self.settings = settings
         readAccess = access; readDevices = devices; self.makeCapture = makeCapture; isReciting = reciting
         self.access = access()
