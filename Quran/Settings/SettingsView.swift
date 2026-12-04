@@ -5,6 +5,8 @@ import SwiftUI
 struct SettingsView: View {
     @State private var pane = SettingsPane.general
     @FocusState private var sidebarFocused: Bool
+    /// "Try it on a verse" (#45) while it replaces the Recitation pane.
+    @State private var trying: TryVerse?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -16,6 +18,7 @@ struct SettingsView: View {
         .background(Theme.background)
         .preferredColorScheme(.dark)
         .onAppear { sidebarFocused = true }
+        .onChange(of: pane) { endTry() }
     }
 
     private var sidebar: some View {
@@ -66,7 +69,26 @@ struct SettingsView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private func startTry() {
+        let test = TryVerse()
+        if test.start() { trying = test }
+    }
+
+    private func endTry() {
+        trying?.cancel()
+        trying = nil
+        sidebarFocused = true
+    }
+
     @ViewBuilder private var detail: some View {
+        if pane == .recitation, let trying {
+            TryVerseView(test: trying, onBack: endTry).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            scrolling
+        }
+    }
+
+    private var scrolling: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Text(pane.title).font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.text)
@@ -74,11 +96,11 @@ struct SettingsView: View {
                 switch pane {
                 case .general: GeneralPane()
                 case .reading: ReadingPane()
-                case .recitation: RecitationPane()
+                case .recitation: RecitationPane(onTry: startTry)
                 case .history: HistoryDataPane()
+                case .audio: AudioPane()
                 case .appearance: AppearancePane()
                 case .about: AboutPane()
-                default: PlaceholderPane()
                 }
             }
             .padding(.horizontal, 40).padding(.vertical, 36)
@@ -98,11 +120,5 @@ extension SettingsPane {
         case .history: "History and data"
         case .about: "About Furqan"
         }
-    }
-}
-
-private struct PlaceholderPane: View {
-    var body: some View {
-        Text("This pane arrives in a later update.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Settings sidebar (#42): two groups of panes, About pinned below. A pane not built yet shows a placeholder.
+/// The Settings sidebar (#42): two groups of panes, About pinned below.
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general, reading, recitation, audio, appearance, history, about
 
@@ -8,7 +8,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     static let groups: [[SettingsPane]] = [[.general, .reading, .recitation], [.audio, .appearance, .history]]
     /// Every pane in sidebar order (top to bottom), for arrow-key movement.
     static let ordered: [SettingsPane] = groups.flatMap { $0 } + [.about]
-    var isBuilt: Bool { [.general, .reading, .recitation, .appearance, .history, .about].contains(self) }
 
     var symbol: String {
         switch self {

@@ -2,9 +2,8 @@ import XCTest
 @testable import Quran
 
 final class SettingsTests: XCTestCase {
-    func testSidebarOrderAndBuiltPanes() {
+    func testSidebarOrder() {
         XCTAssertEqual(SettingsPane.ordered, [.general, .reading, .recitation, .audio, .appearance, .history, .about])
-        XCTAssertEqual(SettingsPane.allCases.filter(\.isBuilt), [.general, .reading, .recitation, .appearance, .history, .about])
     }
 
     func testArrowMovementStopsAtEnds() {

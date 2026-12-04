@@ -40,6 +40,7 @@ final class AppSettings {
     var startPageHidden: Bool { didSet { defaults.set(startPageHidden, forKey: "startPageHidden") } }
     // Audio and model
     var inputDeviceUID: String? { didSet { defaults.set(inputDeviceUID, forKey: "inputDeviceUID") } }  // nil = system default
+    var inputDeviceName: String? { didSet { defaults.set(inputDeviceName, forKey: "inputDeviceName") } }  // to name it while unplugged
     // Appearance
     var pageShade: PageShade { didSet { defaults.set(pageShade.rawValue, forKey: "pageShade") } }
     // First run
@@ -75,6 +76,7 @@ final class AppSettings {
         hintDelaySeconds = min(10, max(1, n("hintDelaySeconds", 3)))
         startPageHidden = b("startPageHidden", true)
         inputDeviceUID = defaults.string(forKey: "inputDeviceUID")
+        inputDeviceName = defaults.string(forKey: "inputDeviceName")
         pageShade = e("pageShade", .charcoal)
         onboardingDone = b("onboardingDone", false)
         seenEyeHint = b("seenEyeHint", false)
