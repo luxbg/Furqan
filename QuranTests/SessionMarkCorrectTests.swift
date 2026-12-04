@@ -99,7 +99,7 @@ final class PlaybackOverrideTests: XCTestCase {
         player.plan = PlaybackPlan(record: try XCTUnwrap(store.session(id: id)), database: db)
         XCTAssertEqual(player.plan.ticks.map(\.flat), [15])
         player.next()
-        XCTAssertEqual(player.position, 15 - PlaybackPlan.lead, accuracy: 0.001)       // lands on 15, not the cleared 12
+        XCTAssertEqual(player.position, 11 - PlaybackPlan.lead, accuracy: 0.001)       // 15's lead-in (11, 13, 14; 12 skipped), not the cleared 12's
         try store.setMarked(sessionID: id, flat: 12, false)
         player.plan = PlaybackPlan(record: try XCTUnwrap(store.session(id: id)), database: db)
         XCTAssertEqual(player.plan.ticks.map(\.flat), [12, 15])
