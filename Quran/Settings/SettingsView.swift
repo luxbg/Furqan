@@ -100,6 +100,7 @@ struct SettingsView: View {
                 case .history: HistoryDataPane()
                 case .audio: AudioPane()
                 case .about: AboutPane()
+                default: PlaceholderPane()
                 }
             }
             .padding(.horizontal, 40).padding(.vertical, 36)
