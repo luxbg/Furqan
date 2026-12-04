@@ -7,9 +7,11 @@ import Foundation
 nonisolated struct PlaybackPlan: Equatable {
     struct Mark: Equatable { var flat: Int; var time: Double }
     struct VerseMark: Equatable { var ayah: Int; var time: Double }
-    /// Seconds "Hear it" and the mistake jumps start before the word. Offsets are stamped at ASR commit, a little after the word
-    /// is spoken; 0.8 s (about two words) started too early, so keep this a hair: at most 0.3 s.
-    static let lead = 0.25
+    /// "Hear it" and the mistake jumps start this many recited words before the mistake (fewer if there are not that many).
+    static let wordsBefore = 3
+    /// Offsets are the ASR's word starts, in 0.3 s steps and late: on real recordings, after a pause, median 0.3 s behind
+    /// the voice, 3 in 4 within 0.45 s. Starting this much earlier catches that first word's onset.
+    static let lead = 0.5
 
     /// Every timed word, by time.
     let words: [Mark]
@@ -17,6 +19,11 @@ nonisolated struct PlaybackPlan: Equatable {
     let ticks: [Mark]
     /// The first timed word of each verse, by time.
     let verses: [VerseMark]
+    /// The distinct times a word was heard at, ascending. Skipped and hint-shown words are left out (their time is not their
+    /// speech), and words stamped together count once. A repeat keeps only its first time, so it just lengthens the lead-in.
+    private let heard: [Double]
+    /// Where each tick's playback starts, ascending.
+    private let starts: [Double]
 
     init(record: SessionRecord, database: QuranDatabase) {
         var at: [Int: Double] = [:]
@@ -25,6 +32,10 @@ nonisolated struct PlaybackPlan: Equatable {
         words = at.map { Mark(flat: $0.key, time: $0.value) }.sorted { ($0.time, $0.flat) < ($1.time, $1.flat) }
         let marked = Set(record.words.filter(\.markedCorrect).map(\.flat)), red = Set(record.mistakes.map(\.flat))
         ticks = words.filter { red.contains($0.flat) && !marked.contains($0.flat) }
+        let unheard = Set(record.mistakes.filter { $0.type == .skipped || $0.type == .revealed }.map(\.flat))
+        let heard = Set(words.filter { !unheard.contains($0.flat) }.map(\.time)).sorted()
+        self.heard = heard
+        starts = ticks.map { Self.start(before: $0.time, heard: heard) }
         var seen = Set<Int>(), verses: [VerseMark] = []
         for m in words where database.flatWords.indices.contains(m.flat) {
             let a = database.flatWords[m.flat]
@@ -36,19 +47,29 @@ nonisolated struct PlaybackPlan: Equatable {
     /// The word being said at `t`: the last one committed at or before it.
     func flat(at t: Double) -> Int? { words.last { $0.time <= t }?.flat }
 
-    func start(of flat: Int) -> Double? { words.first { $0.flat == flat }.map { max(0, $0.time - Self.lead) } }
+    /// Where playback of the word `flat` starts; nil when it has no time.
+    func start(of flat: Int) -> Double? { words.first { $0.flat == flat }.map { Self.start(before: $0.time, heard: heard) } }
 
-    /// Where a "Hear it" for `flat` stops: just after the next word starts. nil = play on (last word).
-    func stop(after flat: Int) -> Double? {
-        guard let i = words.firstIndex(where: { $0.flat == flat }), i + 1 < words.count else { return nil }
-        return words[i + 1].time + 0.3
+    private static func start(before time: Double, heard: [Double]) -> Double {
+        max(0, (heard.filter { $0 < time }.suffix(wordsBefore).first ?? time) - lead)
     }
 
-    /// Start of the first red word after `t`, or nil.
-    func nextMistake(after t: Double) -> Double? { ticks.map { max(0, $0.time - Self.lead) }.first { $0 > t + 0.1 } }
+    /// Where a "Hear it" for `flat` stops: just after the next later time (a skipped word shares its time with the word that
+    /// exposed it). nil = play on (last word).
+    func stop(after flat: Int) -> Double? {
+        guard let t = words.first(where: { $0.flat == flat })?.time else { return nil }
+        return words.first { $0.time > t }.map { $0.time + 0.3 }
+    }
 
-    /// Start of the last red word that began more than a second before `t`, or nil.
-    func previousMistake(before t: Double) -> Double? { ticks.map { max(0, $0.time - Self.lead) }.last { $0 < t - 1 } }
+    /// The first mistake playback start after `t`, or nil.
+    func nextMistake(after t: Double) -> Double? { starts.first { $0 > t + 0.1 } }
+
+    /// The current mistake's start once more than a second past it, else the one before it, or nil. Close mistakes have starts
+    /// under a second apart, so none is stepped over.
+    func previousMistake(before t: Double) -> Double? {
+        guard let current = starts.last(where: { $0 <= t + 0.05 }) else { return nil }
+        return t - current > 1 ? current : starts.last { $0 < current - 0.05 }
+    }
 
     /// Verse of the word at `t`, for the scrubber's spoken value.
     func ayah(at t: Double, database: QuranDatabase) -> Int? {

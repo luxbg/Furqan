@@ -53,9 +53,10 @@ final class SessionPlaybackTests: XCTestCase {
         let plan = PlaybackPlan(record: record(), database: db)
         XCTAssertNil(plan.flat(at: 0.5))
         XCTAssertEqual(plan.flat(at: 12.5), flat(32, 2, 2))
-        XCTAssertEqual(plan.start(of: flat(32, 2, 2)) ?? -1, 12 - PlaybackPlan.lead, accuracy: 0.001)
-        XCTAssertEqual(plan.start(of: flat(32, 1, 1)) ?? -1, 1 - PlaybackPlan.lead, accuracy: 0.001)
-        XCTAssertLessThanOrEqual(PlaybackPlan.lead, 0.3)
+        // Verse 32:1 is one word, so the recited times before 32:2's second word are 1 and 11: fewer than 3, from the first.
+        XCTAssertEqual(plan.start(of: flat(32, 2, 2)) ?? -1, 1 - PlaybackPlan.lead, accuracy: 0.001)
+        XCTAssertEqual(plan.start(of: flat(32, 3, 3)) ?? -1, 11 - PlaybackPlan.lead, accuracy: 0.001)   // 3 back from 23 (22 skipped): 21, 13, 11
+        XCTAssertEqual(plan.start(of: flat(32, 1, 1)) ?? -1, 1 - PlaybackPlan.lead, accuracy: 0.001)    // none earlier
         XCTAssertNil(plan.start(of: flat(32, 9, 9)))
     }
 
@@ -80,7 +81,7 @@ final class SessionPlaybackTests: XCTestCase {
     func testHearItStartsBeforeWordAndStopsAfterIt() {
         let (p, clip, _) = make()
         XCTAssertTrue(p.hear(flat: flat(32, 2, 2)))
-        XCTAssertEqual(clip.currentTime, (12 - PlaybackPlan.lead), accuracy: 0.001)
+        XCTAssertEqual(clip.currentTime, (1 - PlaybackPlan.lead), accuracy: 0.001)
         XCTAssertTrue(p.isPlaying)
         clip.currentTime = 13.0; p.tick()                       // next word starts at 13: still within its grace
         XCTAssertTrue(p.isPlaying)
@@ -93,14 +94,43 @@ final class SessionPlaybackTests: XCTestCase {
         let (p, clip, _) = make()
         XCTAssertTrue(p.hasNext); XCTAssertFalse(p.hasPrevious)
         p.next()
-        XCTAssertEqual(clip.currentTime, (12 - PlaybackPlan.lead), accuracy: 0.001)
+        XCTAssertEqual(clip.currentTime, (1 - PlaybackPlan.lead), accuracy: 0.001)
         XCTAssertTrue(p.isPlaying)
         XCTAssertFalse(p.hasNext)
         p.seek(to: 30)
         XCTAssertTrue(p.hasPrevious)
         p.previous()
-        XCTAssertEqual(clip.currentTime, (12 - PlaybackPlan.lead), accuracy: 0.001)
+        XCTAssertEqual(clip.currentTime, (1 - PlaybackPlan.lead), accuracy: 0.001)
         p.close()
+    }
+
+    /// Skipped and hint-shown words do not count as recited, words stamped together count once, untimed words are ignored.
+    func testLeadInCountsOnlyRecitedTimes() {
+        var r = record()
+        let times: [Double?] = [2, 4, 6, 7, 10, 10, nil, 12, 12]
+        r.words = times.enumerated().map { WordResult(flat: 100 + $0, outcome: .correct, audioOffset: $1) }
+        r.mistakes = [(103, MistakeType.revealed, 7.0), (107, .skipped, 12), (108, .wrong, 12)].map {
+            MistakeRecord(flat: $0.0, expected: "x", heard: nil, type: $0.1, audioOffset: $0.2)
+        }
+        let plan = PlaybackPlan(record: r, database: db)
+        XCTAssertEqual(plan.start(of: 107), 4 - PlaybackPlan.lead)      // 10, 6, 4
+        XCTAssertEqual(plan.start(of: 108), 4 - PlaybackPlan.lead)
+        XCTAssertEqual(plan.start(of: 101), 2 - PlaybackPlan.lead)
+        XCTAssertNil(plan.start(of: 106))
+        XCTAssertEqual(plan.stop(after: 104), 12.3)                     // past the word stamped with it
+        XCTAssertNil(plan.stop(after: 107))
+    }
+
+    func testPreviousDoesNotStepOverCloseMistakes() {
+        var r = record()
+        r.words = (0..<10).map { WordResult(flat: 100 + $0, outcome: .correct, audioOffset: Double($0) * 0.6 + 1) }
+        r.mistakes = [103, 108, 109].map { MistakeRecord(flat: $0, expected: "x", heard: nil, type: .wrong, audioOffset: Double($0 - 100) * 0.6 + 1) }
+        let plan = PlaybackPlan(record: r, database: db)
+        let a = plan.start(of: 103)!, b = plan.start(of: 108)!, c = plan.start(of: 109)!
+        XCTAssertEqual(plan.previousMistake(before: c), b)
+        XCTAssertEqual(plan.previousMistake(before: b), a)
+        XCTAssertEqual(plan.previousMistake(before: c + 1.5), c)
+        XCTAssertNil(plan.previousMistake(before: a))
     }
 
     func testSpeedCyclesAndSeekClamps() {
