@@ -18,6 +18,8 @@ nonisolated final class RecitationSession {
     private let loopExited = DispatchSemaphore(value: 0)
     private static let current = OSAllocatedUnfairLock<WeakSession>(initialState: WeakSession())
     private struct WeakSession { weak var session: RecitationSession? }
+    /// A session is running or still finishing (the Audio pane keeps its meter off the mic meanwhile).
+    static var isActive: Bool { current.withLock { $0.session != nil } }
     private var asr: Tier0ASR?
     private var detector = SilenceDetector(config: .live)
     private var tracker: RecitationTracker?
@@ -79,6 +81,8 @@ nonisolated final class RecitationSession {
         let ended = onEnded
         loopTask = Task {
             defer { ended?() }  // declared first, so it runs after the models are released
+            // Done, or failed to start: no longer active, though the app may still hold this session.
+            defer { Self.current.withLock { if $0.session === self { $0.session = nil } } }
             // Models first (the slow part; cached after the first session), then the mic, then flip the UI to
             // recording - so the button shows loading until the pipeline can keep up.
             guard let makeASR = loadModels() else {  // no model: fail safely, no recording, and say so

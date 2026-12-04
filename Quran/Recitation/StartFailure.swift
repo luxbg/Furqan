@@ -11,7 +11,7 @@ enum StartFailure: Equatable {
         switch error as? MicrophoneCaptureError {
         case .permissionDenied: .micDenied
         case .restricted: .micRestricted
-        case nil: .micFailed
+        case .noInput, nil: .micFailed
         }
     }
 

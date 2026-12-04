@@ -98,6 +98,7 @@ struct SettingsView: View {
                 case .reading: ReadingPane()
                 case .recitation: RecitationPane(onTry: startTry)
                 case .history: HistoryDataPane()
+                case .audio: AudioPane()
                 case .about: AboutPane()
                 default: PlaceholderPane()
                 }

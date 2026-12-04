@@ -1,11 +1,13 @@
 import AVFoundation
 
-/// Taps the default input device, converts whatever native format the
+/// Taps the chosen input device (the system default unless one is picked in Settings), converts whatever native format the
 /// device gives (typically 44.1/48kHz) to 16kHz mono Float32, and keeps a
 /// rolling 30-second window of samples that RecitationSession reads the new
 /// ones from, rather than growing the buffer for the whole session.
 nonisolated final class MicrophoneCapture {
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
+    private let deviceUID: String?
+    private let fallsBack: Bool
     private var converter: AVAudioConverter?
     private var monoFormat: AVAudioFormat?
     private let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
@@ -16,6 +18,13 @@ nonisolated final class MicrophoneCapture {
     /// Samples ever appended since `start` (monotonic; buffer is capped).
     private var totalAppended = 0
 
+    /// `deviceUID` nil: the system default. A chosen device that is missing or fails also ends on the default, unless
+    /// `fallsBack` is false (the Audio pane's meter must not measure another mic under the chosen one's name).
+    init(deviceUID: String? = UserDefaults.standard.string(forKey: "inputDeviceUID"), fallsBack: Bool = true) {
+        self.deviceUID = deviceUID
+        self.fallsBack = fallsBack
+    }
+
     /// Must request/confirm mic authorization *before* touching
     /// `engine.inputNode` - reading its format (let alone installing a tap
     /// on it) while authorization is still `.notDetermined` gets back an
@@ -25,8 +34,46 @@ nonisolated final class MicrophoneCapture {
     func start() async throws {
         try await requestAuthorizationIfNeeded()
 
+        let device = InputDevices.current().all.first { $0.uid == deviceUID }
+        try Self.open(wantsChosen: deviceUID != nil, fallsBack: fallsBack, chosen: device.map { device in {
+            guard self.select(device) else { throw MicrophoneCaptureError.noInput }
+            try self.run()
+        } }, systemDefault: {
+            if device != nil {
+                self.engine.inputNode.removeTap(onBus: 0)
+                self.engine = AVAudioEngine()
+            }
+            try self.run()
+        })
+    }
+
+    /// Which input opens: the chosen one (`chosen` is nil while it is not connected), else the system default when allowed.
+    static func open(wantsChosen: Bool, fallsBack: Bool, chosen: (() throws -> Void)?, systemDefault: () throws -> Void) throws {
+        guard wantsChosen else { return try systemDefault() }
+        do {
+            guard let chosen else { throw MicrophoneCaptureError.noInput }
+            try chosen()
+        } catch {
+            guard fallsBack else { throw error }
+            print("chosen microphone unavailable, using the default: \(error)")
+            try systemDefault()
+        }
+    }
+
+    /// Points a fresh engine at `device`. False if the engine does not take it, or still reports another sample rate:
+    /// `installTap` with a stale format raises an Objective-C exception nothing here can catch.
+    private func select(_ device: InputDevice) -> Bool {
+        guard let unit = engine.inputNode.audioUnit else { return false }
+        var id = device.id
+        guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout.size(ofValue: id))) == noErr
+        else { return false }
+        return engine.inputNode.inputFormat(forBus: 0).sampleRate == InputDevices.sampleRate(device.id)
+    }
+
+    private func run() throws {
         let input = engine.inputNode
         let inputFormat = input.inputFormat(forBus: 0)
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else { throw MicrophoneCaptureError.noInput }  // no mic at all: installTap would crash
         // AVAudioConverter can't downmix arbitrary channel counts (e.g. a
         // 16-channel BlackHole device), so channels are mixed to mono by
         // hand in `consume` and the converter only resamples mono -> 16 kHz.
@@ -147,4 +194,5 @@ nonisolated final class MicrophoneCapture {
 enum MicrophoneCaptureError: Error {
     case permissionDenied
     case restricted
+    case noInput
 }

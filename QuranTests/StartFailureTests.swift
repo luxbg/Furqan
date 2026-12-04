@@ -59,6 +59,20 @@ final class StartFailureTests: XCTestCase {
         XCTAssertFalse(bar.isRecording); XCTAssertFalse(bar.isPreparing)
     }
 
+    /// The Audio pane's meter pauses while a session is active: a failed start must not leave it so (#49).
+    func testAFailedStartIsNoLongerActive() async throws {
+        let bar = RecitationBarState()
+        bar.beginPreparing()
+        let session = RecitationSession(audio: FailingAudio(Busy()), barState: bar, recordingFolder: { nil },
+                                        loadModels: { { fatalError("the mic failed first, no recogniser is built") } })
+        session.start()
+        XCTAssertTrue(RecitationSession.isActive)
+        for _ in 0..<200 where RecitationSession.isActive { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(bar.startFailure, .micFailed)
+        XCTAssertFalse(RecitationSession.isActive)
+        withExtendedLifetime(session) {}  // held, as ContentView holds it
+    }
+
     func testStartFailureRoutesToTheToast() async throws {
         let (f, bar) = try await failure(audio: Busy(), models: true)
         XCTAssertEqual(f, .micFailed)

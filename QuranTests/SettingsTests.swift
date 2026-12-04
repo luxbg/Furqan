@@ -4,7 +4,7 @@ import XCTest
 final class SettingsTests: XCTestCase {
     func testSidebarOrderAndBuiltPanes() {
         XCTAssertEqual(SettingsPane.ordered, [.general, .reading, .recitation, .audio, .appearance, .history, .about])
-        XCTAssertEqual(SettingsPane.allCases.filter(\.isBuilt), [.general, .reading, .recitation, .history, .about])
+        XCTAssertEqual(SettingsPane.allCases.filter(\.isBuilt), [.general, .reading, .recitation, .audio, .history, .about])
     }
 
     func testArrowMovementStopsAtEnds() {
