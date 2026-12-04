@@ -44,11 +44,11 @@ struct GoldPillButton: View {
 
             var body: some View {
                 configuration.label
-                    .foregroundStyle(Theme.background)
+                    .foregroundStyle(Theme.onGold)
                     .padding(.horizontal, 20)
                     .frame(minWidth: 44, minHeight: 44)
                     .background(Capsule().fill(pressed ? Theme.goldPressed : (isHovering ? Theme.goldHover : Theme.gold)))
-                    .overlay { if ringShown { Capsule().inset(by: -4).strokeBorder(Theme.gold, lineWidth: 2) } }
+                    .overlay { if ringShown { Capsule().inset(by: -4).strokeBorder(Theme.goldInk, lineWidth: 2) } }
                     .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
                     .contentShape(Capsule())
                     .onHover { hovering = $0 }

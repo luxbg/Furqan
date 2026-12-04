@@ -50,14 +50,14 @@ struct HistoryDataPane: View {
                 Text(summary.total).font(.system(size: 30, weight: .semibold)).foregroundStyle(Theme.text)
                 GeometryReader { g in
                     HStack(spacing: 0) {
-                        Rectangle().fill(Theme.gold).frame(width: g.size.width * summary.recordingShare)
+                        Rectangle().fill(Theme.goldInk).frame(width: g.size.width * summary.recordingShare)
                         Rectangle().fill(Theme.textSecondary)
                     }
                     .clipShape(Capsule())
                 }
                 .frame(height: 6).background(Capsule().fill(Theme.raised)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    legend(Theme.gold, "Recordings", summary.recordingsLine)
+                    legend(Theme.goldInk, "Recordings", summary.recordingsLine)
                     legend(Theme.textSecondary, "Scores and progress", summary.historyLine)
                 }
             }

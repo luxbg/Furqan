@@ -30,7 +30,6 @@ enum MistakePopover {
         close()
         let popover = NSPopover()
         popover.behavior = .transient
-        popover.appearance = NSAppearance(named: .darkAqua)  // the app is dark whatever the system is
         popover.delegate = delegate
         popover.contentViewController = NSHostingController(rootView: MistakeCard(info: info, actions: actions, close: { [weak popover] in popover?.close() }).appLanguage())
         current = popover
@@ -100,7 +99,7 @@ struct MistakeCard: View {
                 HStack(spacing: 6) {
                     if let hear = actions.hear { pill("Hear it", Theme.text, systemImage: "play.fill", hear) }
                     if actions.marked {
-                        pill("Undo", Color(hex: "6ea8ff")) { actions.set(false) }
+                        pill("Undo", Theme.link) { actions.set(false) }
                     } else {
                         pill("I said it right", Theme.good) { actions.set(true) }
                     }

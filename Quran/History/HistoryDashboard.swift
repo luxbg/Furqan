@@ -164,7 +164,7 @@ struct HistoryDashboard: View {
             VStack(alignment: .leading, spacing: 2) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Streak").font(.callout).foregroundStyle(Theme.textSecondary)
-                    Text(text.daysCount(m.current)).font(.title.weight(.semibold)).foregroundStyle(m.current == 0 ? Theme.textTertiary : Theme.gold)
+                    Text(text.daysCount(m.current)).font(.title.weight(.semibold)).foregroundStyle(m.current == 0 ? Theme.textTertiary : Theme.goldInk)
                     Group { if m.current == 0 { Text("Recite once to start your streak") } else { Text(verbatim: text.longest(m.longest)) } }
                         .font(.callout).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -193,7 +193,7 @@ struct HistoryDashboard: View {
     /// GitHub-style: a neutral dot for no sessions, then four steps of gold, stronger with more sessions that day.
     private func cell(_ d: DashboardModel.Day, text: HistoryText) -> some View {
         Circle()
-            .fill(d.level == 0 ? Theme.raised : Theme.gold.opacity([0, 0.3, 0.5, 0.75, 1][d.level]))
+            .fill(d.level == 0 ? Theme.raised : Theme.goldInk.opacity([0, 0.45, 0.6, 0.8, 1][d.level]))  // from 0.45: fainter is lost against an empty day on light
             .frame(width: dot, height: dot)
             .padding(2)
             .overlay(Circle().strokeBorder(d.isToday ? Theme.text : .clear, lineWidth: 1.5))

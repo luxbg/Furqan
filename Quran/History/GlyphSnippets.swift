@@ -184,7 +184,10 @@ nonisolated enum GlyphShapes {
                     members = [:]; band = .null; line = nil
                 }
             } else if tag.starts(with: g), tag.count > 2, tag[tag.startIndex + 2] == 32 || tag[tag.startIndex + 2] == 62 {
-                let id = attr("id", in: tag), fill = attr("fill", in: tag).map { Color(hex: $0.replacingOccurrences(of: "#", with: "")) }
+                let id = attr("id", in: tag), fill = attr("fill", in: tag).map { raw in
+                    let hex = raw.replacingOccurrences(of: "#", with: "")
+                    return hex.lowercased() == "ffffff" ? Theme.text : Color(hex: hex)  // white written out is the text colour
+                }
                 if line == nil, let id, id.hasPrefix("md-line-") { line = (id, stack.count) }
                 stack.append((id, fill))
             } else if line != nil, tag.starts(with: path), let d = attr("d", in: tag) {
@@ -209,8 +212,9 @@ nonisolated struct GlyphRun {
     var items: [Item]
     var size: CGSize
 
-    static let textHex = "#f2efe8", fixedHex = "#7fc08a", playingHex = "#c9a24a"
-    static let colors = [textHex, fixedHex, MushafPage.mistakeRedHex, playingHex, MushafPage.hintPlumHex].map { Color(hex: $0.replacingOccurrences(of: "#", with: "")) }
+    /// In `GlyphTone` order: text, marked correct, mistake, playing, hint.
+    static let colors = [Theme.text, Theme.good, Theme.dynamic("a51d17", String(MushafPage.mistakeRedHex.dropFirst())), Theme.goldInk,
+                         Theme.dynamic("6d1f7a", String(MushafPage.hintPlumHex.dropFirst()))]
 
     /// `px` is the height of one line of text. `width`: where a wrapping run breaks; ignored when `wraps` is false.
     init(_ refs: [GlyphRef], px: Double, width: CGFloat, wraps: Bool) {

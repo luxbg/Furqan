@@ -358,9 +358,9 @@ struct HistorySessionList: View {
                 Button { play(r) } label: {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: 13))
                         .frame(width: 34, height: 34)
-                        .foregroundStyle(isPlaying ? Theme.background : Theme.gold)
+                        .foregroundStyle(isPlaying ? Theme.onGold : Theme.goldInk)
                         .background(Circle().fill(isPlaying ? Theme.gold : .clear))
-                        .overlay(Circle().strokeBorder(Theme.gold, lineWidth: 1.5))
+                        .overlay(Circle().strokeBorder(Theme.goldInk, lineWidth: 1.5))
                         .environment(\.layoutDirection, .leftToRight)  // a media glyph points right in every language
                 }
                 .buttonStyle(.plain).focusable(false).accessibilityHidden(true)
@@ -371,7 +371,7 @@ struct HistorySessionList: View {
         }
         .padding(.vertical, 12).padding(.horizontal, 14)
         .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(hovered == r.id && !r.isSaving ? Theme.raised : Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.gold, lineWidth: isCursor ? 2 : 0))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.goldInk, lineWidth: isCursor ? 2 : 0))
         .padding(.bottom, 8)
         .contentShape(Rectangle())
         .onHover { hovered = $0 ? r.id : (hovered == r.id ? nil : hovered) }

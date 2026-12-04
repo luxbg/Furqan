@@ -9,7 +9,7 @@ struct KitCard<Content: View>: View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(selected ? Theme.gold : Theme.raised, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(selected ? Theme.goldInk : Theme.raised, lineWidth: 1))
     }
 }
 

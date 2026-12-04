@@ -20,7 +20,7 @@ struct OptionCard<Face: View>: View {
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
                 .overlay(alignment: .topTrailing) {
-                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.gold).padding(10).accessibilityHidden(true) }
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.goldInk).padding(10).accessibilityHidden(true) }
                 }
             }
             .contentShape(Rectangle())

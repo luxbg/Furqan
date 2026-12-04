@@ -60,7 +60,8 @@ struct ContentView: View {
 
     private static let singlePageMaxWidth: CGFloat = PageFit.singlePageMaxWidth
     private let settings = AppSettings.shared
-    private var pageBackground: Color { settings.pageShade.background }
+    @Environment(\.colorScheme) private var colorScheme
+    private var pageBackground: Color { settings.pageShade(dark: colorScheme == .dark).background }
     private func wantsSinglePage(width: CGFloat) -> Bool { settings.pageLayout.usesSinglePage(width: width, autoBelow: Self.singlePageMaxWidth) }
     private static let lastReadPageKey = "lastReadPage"
 
@@ -472,7 +473,7 @@ struct ContentView: View {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good).accessibilityHidden(true)
             Text("Marked correct").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
             Button { if let f = markToast { markReview(f, false) } } label: {
-                Text("Undo").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(hex: "6ea8ff")).padding(.horizontal, 8).frame(minHeight: 36)
+                Text("Undo").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.link).padding(.horizontal, 8).frame(minHeight: 36)
             }
             .buttonStyle(.plain)
         }

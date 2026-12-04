@@ -7,7 +7,7 @@ struct KitSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
                 Capsule()
-                    .fill(configuration.isOn ? Theme.gold : Theme.raised)
+                    .fill(configuration.isOn ? Theme.goldInk : Theme.raised)
                     .frame(width: 44, height: 26)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                         Circle()

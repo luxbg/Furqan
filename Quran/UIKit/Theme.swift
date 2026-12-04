@@ -1,24 +1,42 @@
+import AppKit
 import SwiftUI
 
 /// App palette and sizes from the design canvas ("all boards"). Every screen is built from these.
+/// Each colour is a light and a dark one; which shows follows the window's appearance (Settings > Appearance, #50).
 enum Theme {
-    static let background = Color(hex: "242322")
-    static let surface = Color(hex: "2c2b2a")
-    static let raised = Color(hex: "3b3a38")
-    static let line = Color(hex: "4a4845")
+    static let background = dynamic("f4f2ec", "242322")
+    static let surface = dynamic("ffffff", "2c2b2a")
+    static let raised = dynamic("e3dfd5", "3b3a38")
+    static let line = dynamic("d6d1c5", "4a4845")
+    /// Gold as a fill, the same in both: what is written on it is `onGold`.
     static let gold = Color(hex: "c9a24a")
     static let goldHover = Color(hex: "d6b25c")
     static let goldPressed = Color(hex: "b08a36")
-    static let good = Color(hex: "7fc08a")
-    static let bad = Color(hex: "ef7b6f")
-    static let link = Color(hex: "6ea8ff")
-    static let text = Color(hex: "f2efe8")
-    static let icon = Color(hex: "C7C2B8")
-    static let textSecondary = Color(hex: "a8a399")
-    static let textTertiary = Color(hex: "7d786f")
-    /// A secondary button's outline: 3.6:1 on the page, over the 3:1 non-text minimum. `raised` is only 1.4:1.
+    static let onGold = Color(hex: "242322")
+    /// Gold as text, icon, outline or bar on the app's own surfaces: darker in light, where `gold` is only 2.4:1.
+    static let goldInk = dynamic("8a6914", "c9a24a")
+    static let good = dynamic("1e6b3a", "7fc08a")
+    static let bad = dynamic("a51d17", "ef7b6f")
+    static let warning = dynamic("8a5a00", "e0b04a")
+    static let link = dynamic("1a5fb4", "6ea8ff")
+    static let text = dynamic("1f1d1a", "f2efe8")
+    static let icon = dynamic("4d4940", "c7c2b8")
+    static let textSecondary = dynamic("5f5a52", "a8a399")
+    static let textTertiary = dynamic("77726a", "7d786f")
+    /// A secondary button's outline: over the 3:1 non-text minimum on the page. `raised` is not.
     static let controlEdge = textTertiary
 
     static let cardRadius: CGFloat = 14
-    static let floatingShadow = Color.black.opacity(0.45)
+    static let floatingShadow = dynamic(NSColor(white: 0, alpha: 0.18), NSColor(white: 0, alpha: 0.45))
+
+    nonisolated static func dynamic(_ light: String, _ dark: String) -> Color { dynamic(nsColor(light), nsColor(dark)) }
+
+    private nonisolated static func dynamic(_ light: NSColor, _ dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light })
+    }
+
+    private nonisolated static func nsColor(_ hex: String) -> NSColor {
+        let v = UInt32(hex, radix: 16) ?? 0
+        return NSColor(srgbRed: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
 }

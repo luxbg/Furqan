@@ -69,29 +69,34 @@ nonisolated enum PageScenes {
 nonisolated enum PageRenderer {
     static let ahead = "8A857B"
     static let aheadState = 6
-    static let goldRGB = (r: 255.0, g: 201.0, b: 74.0)
-    /// The colour a word state gives its glyphs (WordRenderState raw values); nil = the page's own.
-    static func stateColor(_ state: Int) -> Color? {
+    static func goldRGB(_ shade: PageShade) -> (r: Double, g: Double, b: Double) { shade.isLight ? (138, 90, 0) : (255, 201, 74) }
+    /// The colour a word state gives its glyphs (WordRenderState raw values); nil = the page's own. A light page takes darker ones.
+    static func stateColor(_ state: Int, _ shade: PageShade = .original) -> Color? {
+        let light = shade.isLight
         switch state {
-        case 2, 8: return Color(hex: String(MushafPage.mistakeRedHex.dropFirst()))
-        case 4, 9: return Color(hex: String(MushafPage.hintPlumHex.dropFirst()))
-        case 5: return Color(hex: "FFC94A")
-        case 6: return Color(hex: ahead)
-        case 7: return Color(hex: "7FC08A")  // marked correct (#66)
+        case 2, 8: return Color(hex: light ? "A51D17" : String(MushafPage.mistakeRedHex.dropFirst()))
+        case 4, 9: return Color(hex: light ? "6D1F7A" : String(MushafPage.hintPlumHex.dropFirst()))
+        case 5: return Color(hex: light ? "8A5A00" : "FFC94A")
+        case 6: return Color(hex: light ? "77726A" : ahead)
+        case 7: return Color(hex: light ? "2F7D4B" : "7FC08A")  // marked correct (#66)
         default: return nil
         }
     }
+
+    /// The states drawn with a line under the word: the hidden mistake on every page, and on a light page the shown one too,
+    /// where red and the green of "marked correct" are close in brightness.
+    static func isUnderlined(_ state: Int, _ shade: PageShade) -> Bool { state == 3 || (shade.isLight && (state == 2 || state == 8)) }
 
     /// Words with state 1 (masked) or 3 (masked, underlined) are not drawn.
     static func isHidden(_ state: Int) -> Bool { state == 1 || state == 3 }
 
     static func goldToInk(_ p: Double, _ shade: PageShade) -> Color {
-        let ink = shade.inkRGB
+        let ink = shade.inkRGB, goldRGB = goldRGB(shade)
         return Color(red: (goldRGB.r + (ink.r - goldRGB.r) * p) / 255, green: (goldRGB.g + (ink.g - goldRGB.g) * p) / 255, blue: (goldRGB.b + (ink.b - goldRGB.b) * p) / 255)
     }
 
     /// A shape's own paint, with the page's white replaced by the shade's ink.
-    static func paint(_ c: Color, _ shade: PageShade) -> Color { c == SVGScene.defaultFill ? shade.ink : c }
+    static func paint(_ c: Color, _ shade: PageShade) -> Color { c == SVGScene.defaultFill ? shade.ink : shade.art(c) }
 
     /// A few lines of a page fitted into `rect`: the Appearance previews.
     static func drawLines(_ ctx: GraphicsContext, scene s: SVGScene, lines: [String], in rect: CGRect, shade: PageShade) {
@@ -107,7 +112,7 @@ nonisolated enum PageRenderer {
         }
     }
 
-    static func draw(_ ctx: GraphicsContext, scene s: SVGScene, art: SVGScene?, geo: PageGeometry, states: [String: Int]?, reveal: WordReveal = WordReveal(), now: Double = 0, shade: PageShade = .charcoal) {
+    static func draw(_ ctx: GraphicsContext, scene s: SVGScene, art: SVGScene?, geo: PageGeometry, states: [String: Int]?, reveal: WordReveal = WordReveal(), now: Double = 0, shade: PageShade = .black) {
         let states = states ?? [:]
         func shapes(_ scene: SVGScene, _ range: Range<Int>, _ ctx: GraphicsContext, _ moved: (Int) -> CGAffineTransform, words: Bool) {
             func one(_ i: Int, _ ctx: GraphicsContext, fill override: Color?) {
@@ -129,7 +134,7 @@ nonisolated enum PageRenderer {
                 while j < range.upperBound, scene.ops[j].word == word { j += 1 }
                 if let v = reveal.visual(of: word, at: now) {
                     // an animating word: its own layer, with the fade and blur
-                    let fill: Color? = { switch v.fill { case .state(let s): return stateColor(s); case .gold(let p): return goldToInk(p, shade) } }()
+                    let fill: Color? = { switch v.fill { case .state(let s): return stateColor(s, shade); case .gold(let p): return goldToInk(p, shade) } }()
                     if v.opacity > 0.004 {
                         ctx.drawLayer { layer in
                             layer.opacity = v.opacity
@@ -142,9 +147,9 @@ nonisolated enum PageRenderer {
                     if state == WordReveal.hintBlurredState {
                         ctx.drawLayer { layer in
                             layer.addFilter(.blur(radius: RevealTiming.blur * Double(WordReveal.hintBlurStep) / 8 * sqrt(abs(moved(i).a * moved(i).d - moved(i).b * moved(i).c))))
-                            for k in i..<j { one(k, layer, fill: stateColor(state)) }
+                            for k in i..<j { one(k, layer, fill: stateColor(state, shade)) }
                         }
-                    } else if !isHidden(state) { for k in i..<j { one(k, ctx, fill: stateColor(state)) } }
+                    } else if !isHidden(state) { for k in i..<j { one(k, ctx, fill: stateColor(state, shade)) } }
                 }
                 i = j
             }
@@ -161,12 +166,12 @@ nonisolated enum PageRenderer {
             if words { underlines(c, T) }
         }
         func underlines(_ c: GraphicsContext, _ T: CGAffineTransform) {
-            for (word, state) in states where state == 3 && reveal.items[word] == nil {
+            for (word, state) in states where isUnderlined(state, shade) && reveal.items[word] == nil {
                 guard let g = s.groups[word], let line = s.ops[safe: g.ops.lowerBound]?.line, let lg = s.groups[line],
                       let b = s.bbox(of: word), let lb = s.bbox(of: line) else { continue }
                 let dy = geo.lineShift[line] ?? 0
                 let m = lg.ctm.concatenating(CGAffineTransform(translationX: 0, y: dy)).concatenating(T)
-                c.fill(Path(CGRect(x: b.minX, y: lb.maxY, width: b.width, height: 1.2)).applying(m), with: .color(stateColor(2)!))
+                c.fill(Path(CGRect(x: b.minX, y: lb.maxY, width: b.width, height: 1.2)).applying(m), with: .color(stateColor(2, shade)!))
             }
         }
         region(geo.surah, id: "md-non-quranic-header-surah-name")
@@ -185,7 +190,7 @@ nonisolated enum PageRenderer {
             region(geo.hizb, id: "md-non-quranic-margin-juz-hisb")
         }
         if let n = geo.openerNumber {
-            let text = Text(n.text).font(.custom("Geeza Pro", size: 17)).foregroundColor(Color(hex: "C7C2B8"))
+            let text = Text(n.text).font(.custom("Geeza Pro", size: 17)).foregroundColor(Color(hex: shade.isLight ? "4D4940" : "C7C2B8"))
             ctx.draw(text, at: CGPoint(x: n.leading ? n.rect.minX : n.rect.maxX, y: n.rect.midY), anchor: n.leading ? .leading : .trailing)
         }
     }
@@ -208,7 +213,7 @@ struct PageCanvas: View {
     var reveal = WordReveal()
     var now = 0.0
     var memo = GeometryMemo()
-    var shade = PageShade.charcoal
+    var shade = PageShade.black
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -246,6 +251,7 @@ struct NativeMushafPage: View {
     @State private var memo = GeometryMemo()
     @State private var reveal = WordReveal()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     private var page: Int { Int(svgURL.lastPathComponent.prefix(3)) ?? 0 }
     private var align: PageGeometry.Align { textAlign == .leading ? .xMin : textAlign == .trailing ? .xMax : .xMid }
@@ -254,7 +260,7 @@ struct NativeMushafPage: View {
         let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page)
         TimelineView(.animation(paused: reveal.isEmpty)) { timeline in
             PageCanvas(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, reveal: reveal,
-                       now: timeline.date.timeIntervalSinceReferenceDate, memo: memo, shade: AppSettings.shared.pageShade)
+                       now: timeline.date.timeIntervalSinceReferenceDate, memo: memo, shade: AppSettings.shared.pageShade(dark: colorScheme == .dark))
         }
         .task(id: "\(page)-\(priority.rawValue)") {
             let p = page

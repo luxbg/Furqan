@@ -68,7 +68,7 @@ struct HistoryEmptyState: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "waveform").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.gold)
+            Image(systemName: "waveform").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.goldInk)
                 .accessibilityHidden(true)
             Text("No recitations yet").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
             Text("After you recite, each session shows up here with its accuracy and the words you missed.")

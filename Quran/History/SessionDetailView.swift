@@ -39,8 +39,6 @@ struct SessionDetailScreen: View {
     @State private var player: SessionPlayer?
 
     private static let database = RecitationResources.database()
-    private static let amber = Color(hex: "e0b04a")
-    private static let undoBlue = Color(hex: "6ea8ff")
 
     private var language: AppLanguage { envLocale.language.languageCode?.identifier == "ar" ? .arabic : .english }
     private var history: HistoryText { HistoryText(language: language, digits: AppSettings.shared.digitStyle) }
@@ -121,7 +119,7 @@ struct SessionDetailScreen: View {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good).accessibilityHidden(true)
             Text("Marked correct").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
             Spacer(minLength: 8)
-            Button { if let f = toast { mark(f, false) } } label: { Text("Undo").font(.system(size: 14, weight: .semibold)).foregroundStyle(Self.undoBlue).padding(.horizontal, 8).frame(minHeight: 36) }
+            Button { if let f = toast { mark(f, false) } } label: { Text("Undo").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.link).padding(.horizontal, 8).frame(minHeight: 36) }
                 .buttonStyle(.plain)
         }
         .padding(.horizontal, 14).frame(minHeight: 48)
@@ -232,16 +230,16 @@ struct SessionDetailScreen: View {
 
     private var noRecordingBanner: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "speaker.slash").foregroundStyle(Self.amber).padding(.top, 2).accessibilityHidden(true)
+            Image(systemName: "speaker.slash").foregroundStyle(Theme.warning).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Saved without audio").font(.system(size: 14, weight: .semibold)).foregroundStyle(Self.amber)
+                Text("Saved without audio").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.warning)
                 Text("There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.")
                     .font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Self.amber.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Self.amber.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.warning.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.warning.opacity(0.35)))
         .accessibilityElement(children: .combine)
     }
 
@@ -366,7 +364,7 @@ struct SessionDetailScreen: View {
                 .buttonStyle(.plain)
             }
             if m.markedCorrect {
-                Button { mark(m.flat, false) } label: { Text("Undo").font(.system(size: 13, weight: .semibold)).foregroundStyle(Self.undoBlue).padding(.horizontal, 8).frame(height: 34) }
+                Button { mark(m.flat, false) } label: { Text("Undo").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.link).padding(.horizontal, 8).frame(height: 34) }
                     .buttonStyle(.plain)
             } else if m.reason != .hinted {  // a hint was asked for, so there is nothing to mark as said right
                 Button { mark(m.flat, true) } label: {
