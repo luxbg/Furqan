@@ -54,13 +54,16 @@ extension View {
     func mushafStage<Overlay: View, Bar: View>(
         background: Color,
         pagesHidden: Bool = false,
+        brightness: Double = 1,
         @ViewBuilder overlay: () -> Overlay,
         @ViewBuilder bar: () -> Bar
     ) -> some View {
         mushafLayout()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .background(background)
+            .background(background)  // a colour background also fills the safe area: the strip beside the traffic lights
+            // Reading > Brightness: the pages and that strip, never History, the bar or the screen.
+            .overlay { PageDimmer(brightness: brightness).ignoresSafeArea() }
             .accessibilityHidden(pagesHidden)
             .overlay(content: overlay)
             .overlay(alignment: .trailing, content: bar)

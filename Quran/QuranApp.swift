@@ -25,6 +25,9 @@ struct QuranApp: App {
             .reviewWindowPlacement()
             #endif
         }
+        // No title bar (owner's call): only the traffic lights. The page colour runs to the top edge; the pages stay below them,
+        // and that strip still drags the window. The window keeps its title for VoiceOver and the Window menu.
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
 
         Settings {
