@@ -18,7 +18,7 @@ final class AppearanceScreenPictureTests: XCTestCase {
         let first = try XCTUnwrap(PageScenes.scene(page: 1)), second = try XCTUnwrap(PageScenes.scene(page: 2))
         let states = ["md-word-003": 2, "md-word-007": 4, "md-word-012": 7, "md-word-015": 5, "md-word-017": 6, "md-word-018": 6, "md-word-019": 3]
         for dark in [false, true] {
-            let shade: PageShade = dark ? .warm : .ivory
+            let shade: PageShade = dark ? .original : .ivory
             let window = HStack(spacing: 0) {
                 PageCanvas(scene: second, page: 2, opener: true, shade: shade)
                 PageCanvas(scene: first, page: 1, opener: true, states: states, shade: shade)

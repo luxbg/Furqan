@@ -8,7 +8,7 @@ struct AppearancePane: View {
 
     private static let modes: [(value: AppearanceMode, title: LocalizedStringKey)] = [(.light, "Light"), (.dark, "Dark"), (.system, "Match my Mac")]
     private static let lightPages: [(PageShade, LocalizedStringKey)] = [(.ivory, "Ivory"), (.white, "White")]
-    private static let darkPages: [(PageShade, LocalizedStringKey)] = [(.warm, "Warm"), (.black, "Pitch black")]
+    private static let darkPages: [(PageShade, LocalizedStringKey)] = [(.original, "Original"), (.black, "Pitch black")]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

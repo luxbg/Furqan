@@ -82,9 +82,9 @@ final class AppSettings {
         inputDeviceUID = defaults.string(forKey: "inputDeviceUID")
         inputDeviceName = defaults.string(forKey: "inputDeviceName")
         appearance = e("appearance", .dark)
-        let light: PageShade = e("lightPage", .ivory), dark: PageShade = e("darkPage", .warm)
+        let light: PageShade = e("lightPage", .ivory), dark: PageShade = e("darkPage", .original)
         lightPage = light.isLight ? light : .ivory
-        darkPage = dark.isLight ? .warm : dark
+        darkPage = dark.isLight ? .original : dark
         onboardingDone = b("onboardingDone", false)
         seenEyeHint = b("seenEyeHint", false)
         seenRedWordHint = b("seenRedWordHint", false)

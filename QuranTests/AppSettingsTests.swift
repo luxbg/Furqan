@@ -27,7 +27,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertNil(s.inputDeviceUID)
         XCTAssertEqual(s.appearance, .dark)
         XCTAssertEqual(s.lightPage, .ivory)
-        XCTAssertEqual(s.darkPage, .warm)
+        XCTAssertEqual(s.darkPage, .original)
         XCTAssertTrue(s.keepRecordings)
         XCTAssertEqual(s.deleteRecordingsAfterDays, 30)
         XCTAssertNil(s.keepHistoryDays)
@@ -119,12 +119,19 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(r.keepRecordings)
     }
 
+    func testRemovedDarkPagesReadAsOriginal() {
+        for old in ["warm", "charcoal"] {
+            suite.set(old, forKey: "darkPage")
+            XCTAssertEqual(AppSettings(defaults: suite).darkPage, .original, old)
+        }
+    }
+
     func testAPageOfTheWrongModeReadsAsTheDefault() {
         suite.set("black", forKey: "lightPage")
         suite.set("ivory", forKey: "darkPage")
         let s = AppSettings(defaults: suite)
         XCTAssertEqual(s.lightPage, .ivory)
-        XCTAssertEqual(s.darkPage, .warm)
+        XCTAssertEqual(s.darkPage, .original)
     }
 
     func testLowerAndUpperBoundsOnSet() {

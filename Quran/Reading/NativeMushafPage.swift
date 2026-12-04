@@ -71,7 +71,7 @@ nonisolated enum PageRenderer {
     static let aheadState = 6
     static func goldRGB(_ shade: PageShade) -> (r: Double, g: Double, b: Double) { shade.isLight ? (138, 90, 0) : (255, 201, 74) }
     /// The colour a word state gives its glyphs (WordRenderState raw values); nil = the page's own. A light page takes darker ones.
-    static func stateColor(_ state: Int, _ shade: PageShade = .warm) -> Color? {
+    static func stateColor(_ state: Int, _ shade: PageShade = .original) -> Color? {
         let light = shade.isLight
         switch state {
         case 2, 8: return Color(hex: light ? "A51D17" : String(MushafPage.mistakeRedHex.dropFirst()))

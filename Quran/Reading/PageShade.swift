@@ -20,7 +20,7 @@ enum AppearanceMode: String, CaseIterable {
 /// Appearance > Page colour: the Quran page's background, ink and word-state colours. Two light pages and two dark ones;
 /// each mode remembers its own.
 nonisolated enum PageShade: String, CaseIterable {
-    case ivory, white, warm, black
+    case ivory, white, original, black
 
     var isLight: Bool { self == .ivory || self == .white }
 
@@ -28,7 +28,7 @@ nonisolated enum PageShade: String, CaseIterable {
         switch self {
         case .ivory: ("f8f3e6", "26221a")
         case .white: ("ffffff", "1f1d1a")
-        case .warm: ("1c1a16", "e9dcbf")
+        case .original: ("242322", "ffffff")  // the page as it was before there was a choice
         case .black: ("000000", "ffffff")
         }
     }
@@ -37,7 +37,7 @@ nonisolated enum PageShade: String, CaseIterable {
 
     /// Ink as 0...255 components, so the gold-to-ink easing can interpolate towards it.
     var inkRGB: (r: Double, g: Double, b: Double) { Self.rgb(hex.ink) }
-    var ink: Color { self == .black ? SVGScene.defaultFill : Color(hex: hex.ink) }
+    var ink: Color { isLight ? Color(hex: hex.ink) : SVGScene.defaultFill }
 
     /// The page art's own greys and gold (frame, surah banner, ornaments) are drawn for a dark page; on a light one each
     /// becomes that much ink mixed into the paper.
@@ -45,7 +45,7 @@ nonisolated enum PageShade: String, CaseIterable {
         switch self {
         case .ivory: Self.ivoryArt[c] ?? c
         case .white: Self.whiteArt[c] ?? c
-        case .warm, .black: c
+        case .original, .black: c
         }
     }
 

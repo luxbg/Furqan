@@ -24,9 +24,10 @@ final class PageShadeTests: XCTestCase {
 
     func testEveryShadeDrawsItsOwnPaperAndInk() throws {
         XCTAssertGreaterThan(try count(render(.black), (255, 255, 255)), 500)
-        let warm = try render(.warm)
-        XCTAssertEqual(try count(warm, (255, 255, 255)), 0)
-        XCTAssertGreaterThan(try count(warm, (233, 220, 191)), 500)
+        let original = try render(.original)
+        XCTAssertGreaterThan(try count(original, (0x24, 0x23, 0x22)), 100_000)
+        XCTAssertGreaterThan(try count(original, (255, 255, 255)), 500)
+        XCTAssertGreaterThan(try count(original, (0x17, 0x16, 0x15)) + count(original, (0x1F, 0x1E, 0x1D)), 100, "the banner keeps its own fills")
         let ivory = try render(.ivory)
         XCTAssertGreaterThan(try count(ivory, (248, 243, 230)), 100_000)
         XCTAssertGreaterThan(try count(ivory, (38, 34, 26)), 500)
@@ -35,7 +36,7 @@ final class PageShadeTests: XCTestCase {
 
     func testWordStatesAreDarkerOnALightPage() throws {
         let red = ["md-word-002": 2]
-        XCTAssertGreaterThan(try count(render(.warm, states: red), (0xE5, 0x53, 0x4B)), 50)
+        XCTAssertGreaterThan(try count(render(.original, states: red), (0xE5, 0x53, 0x4B)), 50)
         XCTAssertGreaterThan(try count(render(.white, states: red), (0xA5, 0x1D, 0x17)), 50)
         XCTAssertEqual(try count(render(.white, states: red), (0xE5, 0x53, 0x4B)), 0)
     }
