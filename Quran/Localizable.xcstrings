@@ -3187,23 +3187,6 @@
         }
       }
     },
-    "This pane arrives in a later update.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This pane arrives in a later update."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "سيصل هذا القسم في تحديث لاحق."
-          }
-        }
-      }
-    },
     "Version %@": {
       "extractionState": "manual",
       "localizations": {
