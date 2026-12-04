@@ -142,8 +142,6 @@ struct ContentView: View {
                     )
             }
 
-            PageDimmer(brightness: settings.brightness)  // Reading > Brightness: the pages only, never the bar or the screen
-
             // Sits above the page page views so the drag is never
             // swallowed by their own event handling.
             Color.clear
@@ -180,7 +178,7 @@ struct ContentView: View {
             mountedRightPages = [rightPage]
             preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
         }
-    .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen) {
+    .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen, brightness: settings.brightness) {
         if let overlay = overlayRouter.current {
             OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting,
                         pendingSession: recitationBar.pendingSession)
