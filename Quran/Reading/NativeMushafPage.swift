@@ -85,22 +85,40 @@ nonisolated enum PageRenderer {
     /// Words with state 1 (masked) or 3 (masked, underlined) are not drawn.
     static func isHidden(_ state: Int) -> Bool { state == 1 || state == 3 }
 
-    static func goldToWhite(_ p: Double) -> Color {
-        Color(red: 1, green: (goldRGB.g + (255 - goldRGB.g) * p) / 255, blue: (goldRGB.b + (255 - goldRGB.b) * p) / 255)
+    static func goldToInk(_ p: Double, _ shade: PageShade) -> Color {
+        let ink = shade.inkRGB
+        return Color(red: (goldRGB.r + (ink.r - goldRGB.r) * p) / 255, green: (goldRGB.g + (ink.g - goldRGB.g) * p) / 255, blue: (goldRGB.b + (ink.b - goldRGB.b) * p) / 255)
     }
 
-    static func draw(_ ctx: GraphicsContext, scene s: SVGScene, art: SVGScene?, geo: PageGeometry, states: [String: Int]?, reveal: WordReveal = WordReveal(), now: Double = 0) {
+    /// A shape's own paint, with the page's white replaced by the shade's ink.
+    static func paint(_ c: Color, _ shade: PageShade) -> Color { c == SVGScene.defaultFill ? shade.ink : c }
+
+    /// A few lines of a page fitted into `rect`: the Appearance previews.
+    static func drawLines(_ ctx: GraphicsContext, scene s: SVGScene, lines: [String], in rect: CGRect, shade: PageShade) {
+        let ops = lines.compactMap { s.groups[$0]?.ops }.flatMap { $0 }
+        let box = s.bbox(of: ops)
+        guard !box.isNull, box.width > 0, box.height > 0 else { return }
+        let k = min(rect.width / box.width, rect.height / box.height)
+        let fit = CGAffineTransform(translationX: -box.midX, y: -box.midY).concatenating(CGAffineTransform(scaleX: k, y: k))
+            .concatenating(CGAffineTransform(translationX: rect.midX, y: rect.midY))
+        for i in ops {
+            var t = s.ops[i].ctm.concatenating(fit)
+            if let fill = s.ops[i].fill, let p = s.ops[i].path.copy(using: &t) { ctx.fill(Path(p), with: .color(paint(fill, shade))) }
+        }
+    }
+
+    static func draw(_ ctx: GraphicsContext, scene s: SVGScene, art: SVGScene?, geo: PageGeometry, states: [String: Int]?, reveal: WordReveal = WordReveal(), now: Double = 0, shade: PageShade = .charcoal) {
         let states = states ?? [:]
         func shapes(_ scene: SVGScene, _ range: Range<Int>, _ ctx: GraphicsContext, _ moved: (Int) -> CGAffineTransform, words: Bool) {
             func one(_ i: Int, _ ctx: GraphicsContext, fill override: Color?) {
                 let op = scene.ops[i]
                 var t = moved(i)
                 if let fill = op.fill, let p = op.path.copy(using: &t) {
-                    ctx.fill(Path(p), with: .color(op.fillExplicit ? fill : override ?? fill))
+                    ctx.fill(Path(p), with: .color(op.fillExplicit ? paint(fill, shade) : override ?? paint(fill, shade)))
                 }
                 if let stroke = op.stroke {
                     let outline = Path(op.path).strokedPath(StrokeStyle(lineWidth: op.strokeWidth, lineCap: op.cap, lineJoin: op.join)).applying(t)
-                    ctx.fill(outline, with: .color(stroke))
+                    ctx.fill(outline, with: .color(paint(stroke, shade)))
                 }
             }
             var i = range.lowerBound
@@ -111,7 +129,7 @@ nonisolated enum PageRenderer {
                 while j < range.upperBound, scene.ops[j].word == word { j += 1 }
                 if let v = reveal.visual(of: word, at: now) {
                     // an animating word: its own layer, with the fade and blur
-                    let fill: Color? = { switch v.fill { case .state(let s): return stateColor(s); case .gold(let p): return goldToWhite(p) } }()
+                    let fill: Color? = { switch v.fill { case .state(let s): return stateColor(s); case .gold(let p): return goldToInk(p, shade) } }()
                     if v.opacity > 0.004 {
                         ctx.drawLayer { layer in
                             layer.opacity = v.opacity
@@ -190,6 +208,7 @@ struct PageCanvas: View {
     var reveal = WordReveal()
     var now = 0.0
     var memo = GeometryMemo()
+    var shade = PageShade.charcoal
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -201,7 +220,7 @@ struct PageCanvas: View {
             DispatchQueue.main.async { PageBench.mark(drawnPage) }
             #endif
             let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: displayScale)
-            PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: states, reveal: reveal, now: now)
+            PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: states, reveal: reveal, now: now, shade: shade)
         }
     }
 }
@@ -235,7 +254,7 @@ struct NativeMushafPage: View {
         let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page)
         TimelineView(.animation(paused: reveal.isEmpty)) { timeline in
             PageCanvas(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, reveal: reveal,
-                       now: timeline.date.timeIntervalSinceReferenceDate, memo: memo)
+                       now: timeline.date.timeIntervalSinceReferenceDate, memo: memo, shade: AppSettings.shared.pageShade)
         }
         .task(id: "\(page)-\(priority.rawValue)") {
             let p = page

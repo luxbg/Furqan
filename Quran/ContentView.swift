@@ -58,9 +58,9 @@ struct ContentView: View {
     private let preloadLookahead = 2
     private let store = QuranPageStore()
 
-    private let pageBackground = Color(hex: "242322")
     private static let singlePageMaxWidth: CGFloat = PageFit.singlePageMaxWidth
     private let settings = AppSettings.shared
+    private var pageBackground: Color { settings.pageShade.background }
     private func wantsSinglePage(width: CGFloat) -> Bool { settings.pageLayout.usesSinglePage(width: width, autoBelow: Self.singlePageMaxWidth) }
     private static let lastReadPageKey = "lastReadPage"
 
@@ -361,7 +361,7 @@ struct ContentView: View {
     }
     }
 
-    /// "Show again" from Settings: only the window that was last in front takes it, and it comes forward so the sheet is seen.
+    /// "Show welcome tour" from Settings: only the window that was last in front takes it, and it comes forward so the sheet is seen.
     private func reopenOnboarding() {
         guard Onboarding.handlesReopen(host: hostWindow, last: Onboarding.lastWindow), let window = hostWindow else { return }
         _ = takeReopen()

@@ -1,6 +1,564 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Try it on a verse": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try it on a verse"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جرّب على آية"
+          }
+        }
+      }
+    },
+    "Read Al-Fatiha once to see how your settings feel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read Al-Fatiha once to see how your settings feel"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اقرأ الفاتحة مرة لترى أثر إعداداتك"
+          }
+        }
+      }
+    },
+    "Start test": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start test"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ التجربة"
+          }
+        }
+      }
+    },
+    "Finish your recitation first": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish your recitation first"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أنهِ تلاوتك أولًا"
+          }
+        }
+      }
+    },
+    "Back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رجوع"
+          }
+        }
+      }
+    },
+    "Starting…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting…"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ البدء…"
+          }
+        }
+      }
+    },
+    "Finishing…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finishing…"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ الإنهاء…"
+          }
+        }
+      }
+    },
+    "Listening · press H for a hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening · press H for a hint"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أستمع · اضغط H للتلميح"
+          }
+        }
+      }
+    },
+    "Read again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read again"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اقرأ مرة أخرى"
+          }
+        }
+      }
+    },
+    "Not saved to History": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not saved to History"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا تُحفظ في السجل"
+          }
+        }
+      }
+    },
+    "Nothing was recited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was recited"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُقرأ شيء"
+          }
+        }
+      }
+    },
+    "The Settings test is using the microphone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Settings test is using the microphone"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تجربة الإعدادات تستخدم الميكروفون"
+          }
+        }
+      }
+    },
+    "%lld hints": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld hint"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld hints"
+                }
+              }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لا تلميحات"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تلميح واحد"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تلميحان"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld تلميحات"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld تلميحًا"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld تلميح"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%@ is not connected. Using %@ until it is back.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is not connected. Using %2$@ until it is back."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ غير موصول. يُستخدم %2$@ إلى أن يعود."
+          }
+        }
+      }
+    },
+    "%@ (not connected)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (not connected)"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (غير موصول)"
+          }
+        }
+      }
+    },
+    "The chosen microphone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The chosen microphone"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الميكروفون المختار"
+          }
+        }
+      }
+    },
+    "A change applies from your next recitation.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A change applies from your next recitation."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يسري التغيير من تلاوتك القادمة."
+          }
+        }
+      }
+    },
+    "Not found": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not found"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير موجود"
+          }
+        }
+      }
+    },
+    "Paused while you recite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused while you recite"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متوقف أثناء التلاوة"
+          }
+        }
+      }
+    },
+    "No microphone found": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No microphone found"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يوجد ميكروفون"
+          }
+        }
+      }
+    },
+    "Furqan can’t open this microphone. Pick another one.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furqan can’t open this microphone. Pick another one."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر على فرقان فتح هذا الميكروفون. اختر غيره."
+          }
+        }
+      }
+    },
+    "Say a few words. Listening now, nothing is saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Say a few words. Listening now, nothing is saved."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قل بضع كلمات. يستمع الآن ولا يُحفظ شيء."
+          }
+        }
+      }
+    },
+    "Furqan has not asked for the microphone yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furqan has not asked for the microphone yet."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يطلب فرقان الميكروفون بعد."
+          }
+        }
+      }
+    },
+    "Allow microphone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow microphone"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "السماح بالميكروفون"
+          }
+        }
+      }
+    },
+    "Furqan can’t use the microphone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furqan can’t use the microphone"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يستطيع فرقان استخدام الميكروفون"
+          }
+        }
+      }
+    },
+    "Listening…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening…"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستمع…"
+          }
+        }
+      }
+    },
+    "Good level": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good level"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المستوى جيد"
+          }
+        }
+      }
+    },
+    "Too quiet. Move closer or raise the input volume.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too quiet. Move closer or raise the input volume."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصوت منخفض جدًا. اقترب أو ارفع مستوى الإدخال."
+          }
+        }
+      }
+    },
+    "Too loud. Move back a little.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too loud. Move back a little."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصوت مرتفع جدًا. ابتعد قليلًا."
+          }
+        }
+      }
+    },
+    "No signal. Check that this is the right microphone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No signal. Check that this is the right microphone."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد إشارة. تأكد من اختيار الميكروفون الصحيح."
+          }
+        }
+      }
+    },
     "Hint": {
       "extractionState": "manual",
       "localizations": {
@@ -2629,40 +3187,6 @@
         }
       }
     },
-    "Speech model": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Speech model"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "نموذج التعرف على الكلام"
-          }
-        }
-      }
-    },
-    "This pane arrives in a later update.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This pane arrives in a later update."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "سيصل هذا القسم في تحديث لاحق."
-          }
-        }
-      }
-    },
     "Version %@": {
       "extractionState": "manual",
       "localizations": {
@@ -2676,57 +3200,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "الإصدار %@"
-          }
-        }
-      }
-    },
-    "Welcome tour": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Welcome tour"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "جولة التعريف"
-          }
-        }
-      }
-    },
-    "See the first-run introduction again": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "See the first-run introduction again"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "شاهد مقدمة التشغيل الأول مرة أخرى"
-          }
-        }
-      }
-    },
-    "Show again": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show again"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "عرض مجددًا"
           }
         }
       }
@@ -4329,560 +4802,342 @@
         }
       }
     },
-    "Try it on a verse": {
+    "Page colour": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Try it on a verse"
+            "value": "Page colour"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "جرّب على آية"
+            "value": "لون الصفحة"
           }
         }
       }
     },
-    "Read Al-Fatiha once to see how your settings feel": {
+    "Charcoal": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read Al-Fatiha once to see how your settings feel"
+            "value": "Charcoal"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اقرأ الفاتحة مرة لترى أثر إعداداتك"
+            "value": "فحمي"
           }
         }
       }
     },
-    "Start test": {
+    "Warm": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start test"
+            "value": "Warm"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ابدأ التجربة"
+            "value": "دافئ"
           }
         }
       }
     },
-    "Finish your recitation first": {
+    "Black": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finish your recitation first"
+            "value": "Black"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أنهِ تلاوتك أولًا"
+            "value": "أسود"
           }
         }
       }
     },
-    "Back": {
+    "Colours the Quran page only. Brightness is in Reading.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Back"
+            "value": "Colours the Quran page only. Brightness is in Reading."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "رجوع"
+            "value": "يلوّن صفحة المصحف فقط. السطوع في «القراءة»."
           }
         }
       }
     },
-    "Starting…": {
+    "Furqan": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Starting…"
+            "value": "Furqan"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "جارٍ البدء…"
+            "value": "فرقان"
           }
         }
       }
     },
-    "Finishing…": {
+    "Recitation is checked on this Mac. Audio is never uploaded.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finishing…"
+            "value": "Recitation is checked on this Mac. Audio is never uploaded."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "جارٍ الإنهاء…"
+            "value": "تُراجَع تلاوتك على هذا الجهاز، ولا يُرفع الصوت أبدًا."
           }
         }
       }
     },
-    "Listening · press H for a hint": {
+    "Show welcome tour": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Listening · press H for a hint"
+            "value": "Show welcome tour"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أستمع · اضغط H للتلميح"
+            "value": "عرض جولة الترحيب"
           }
         }
       }
     },
-    "Read again": {
+    "Credits…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read again"
+            "value": "Credits…"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اقرأ مرة أخرى"
+            "value": "شكر وتقدير…"
           }
         }
       }
     },
-    "Not saved to History": {
+    "Credits": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not saved to History"
+            "value": "Credits"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "لا تُحفظ في السجل"
+            "value": "شكر وتقدير"
           }
         }
       }
     },
-    "Nothing was recited": {
+    "Speech model": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nothing was recited"
+            "value": "Speech model"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "لم يُقرأ شيء"
+            "value": "نموذج التعرف على الكلام"
           }
         }
       }
     },
-    "The Settings test is using the microphone": {
+    "Based on OpenAI Whisper large-v3 turbo and naazimsnh02’s Quran fine-tune, trained on Tarteel’s everyayah data": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Settings test is using the microphone"
+            "value": "Based on OpenAI Whisper large-v3 turbo and naazimsnh02’s Quran fine-tune, trained on Tarteel’s everyayah data"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تجربة الإعدادات تستخدم الميكروفون"
+            "value": "مبني على OpenAI Whisper large-v3 turbo وعلى ضبط naazimsnh02 للقرآن، ودُرّب على بيانات everyayah من Tarteel"
           }
         }
       }
     },
-    "%lld hints": {
+    "whisper.cpp": {
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld hint"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld hints"
-                }
-              }
-            }
+          "stringUnit": {
+            "state": "translated",
+            "value": "whisper.cpp"
           }
         },
         "ar": {
-          "variations": {
-            "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "لا تلميحات"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تلميح واحد"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تلميحان"
-                }
-              },
-              "few": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld تلميحات"
-                }
-              },
-              "many": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld تلميحًا"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld تلميح"
-                }
-              }
-            }
+          "stringUnit": {
+            "state": "translated",
+            "value": "مكتبة whisper.cpp"
           }
         }
       }
     },
-    "%@ is not connected. Using %@ until it is back.": {
+    "ggml authors · MIT licence": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ is not connected. Using %2$@ until it is back."
+            "value": "ggml authors · MIT licence"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ غير موصول. يُستخدم %2$@ إلى أن يعود."
+            "value": "مؤلفو ggml · رخصة MIT"
           }
         }
       }
     },
-    "%@ (not connected)": {
+    "Uthmanic Hafs font": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ (not connected)"
+            "value": "Uthmanic Hafs font"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ (غير موصول)"
+            "value": "خط حفص العثماني"
           }
         }
       }
     },
-    "The chosen microphone": {
+    "King Fahd Glorious Quran Printing Complex": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The chosen microphone"
+            "value": "King Fahd Glorious Quran Printing Complex"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "الميكروفون المختار"
+            "value": "مجمع الملك فهد لطباعة المصحف الشريف"
           }
         }
       }
     },
-    "A change applies from your next recitation.": {
+    "Surah and juz information": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A change applies from your next recitation."
+            "value": "Surah and juz information"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يسري التغيير من تلاوتك القادمة."
+            "value": "بيانات السور والأجزاء"
           }
         }
       }
     },
-    "Not found": {
+    "Quranic Universal Library (Tarteel)": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not found"
+            "value": "Quranic Universal Library (Tarteel)"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "غير موجود"
+            "value": "مكتبة QUL من Tarteel"
           }
         }
       }
     },
-    "Paused while you recite": {
+    "Quran text used for checking": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paused while you recite"
+            "value": "Quran text used for checking"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "متوقف أثناء التلاوة"
+            "value": "نص القرآن المستخدم في المراجعة"
           }
         }
       }
     },
-    "No microphone found": {
+    "Tanzil Project · CC BY 3.0": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No microphone found"
+            "value": "Tanzil Project · CC BY 3.0"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "لا يوجد ميكروفون"
-          }
-        }
-      }
-    },
-    "Furqan can’t open this microphone. Pick another one.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Furqan can’t open this microphone. Pick another one."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تعذّر على فرقان فتح هذا الميكروفون. اختر غيره."
-          }
-        }
-      }
-    },
-    "Say a few words. Listening now, nothing is saved.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Say a few words. Listening now, nothing is saved."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "قل بضع كلمات. يستمع الآن ولا يُحفظ شيء."
-          }
-        }
-      }
-    },
-    "Furqan has not asked for the microphone yet.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Furqan has not asked for the microphone yet."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لم يطلب فرقان الميكروفون بعد."
-          }
-        }
-      }
-    },
-    "Allow microphone": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow microphone"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "السماح بالميكروفون"
-          }
-        }
-      }
-    },
-    "Furqan can’t use the microphone": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Furqan can’t use the microphone"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لا يستطيع فرقان استخدام الميكروفون"
-          }
-        }
-      }
-    },
-    "Listening…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Listening…"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يستمع…"
-          }
-        }
-      }
-    },
-    "Good level": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Good level"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "المستوى جيد"
-          }
-        }
-      }
-    },
-    "Too quiet. Move closer or raise the input volume.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Too quiet. Move closer or raise the input volume."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "الصوت منخفض جدًا. اقترب أو ارفع مستوى الإدخال."
-          }
-        }
-      }
-    },
-    "Too loud. Move back a little.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Too loud. Move back a little."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "الصوت مرتفع جدًا. ابتعد قليلًا."
-          }
-        }
-      }
-    },
-    "No signal. Check that this is the right microphone.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No signal. Check that this is the right microphone."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "لا توجد إشارة. تأكد من اختيار الميكروفون الصحيح."
+            "value": "مشروع تنزيل · CC BY 3.0"
           }
         }
       }

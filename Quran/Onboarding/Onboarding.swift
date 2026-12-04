@@ -75,14 +75,14 @@ struct OnboardingState: Equatable {
 }
 
 enum Onboarding {
-    /// Posted by Settings' "Show again" row.
+    /// Posted by Settings' "Show welcome tour" button.
     static let reopenNotification = Notification.Name("FurqanShowWelcome")
     /// Set until a window takes the reopen; a window that appears later (after the last one was closed) takes it then.
     static var reopenPending = false
     /// The last recitation window to be in front: Settings is in front when it posts, so the target cannot be the key window.
     static weak var lastWindow: NSWindow?
 
-    /// "Show again". With a window up the notification reaches it; with none (all closed) a new one is requested and takes the
+    /// "Show welcome tour". With a window up the notification reaches it; with none (all closed) a new one is requested and takes the
     /// pending reopen when it appears. If nothing handles the request the flag is cleared, so the sheet cannot pop up later
     /// on its own. `hasWindow`, `newWindow` and `center` are seams for tests.
     static func reopen(hasWindow: Bool = lastWindow.map { $0.isVisible || $0.isMiniaturized } ?? false,
@@ -99,7 +99,7 @@ enum Onboarding {
     /// `AppSettings` writes their defaults on every install, so they count only when they differ from the defaults.
     static let priorKeys = [
         AppLanguage.key, "digitStyle", "pageLayout", "followCursor", "brightness", "strictness", "mistakeFeedback", "hintAfterPause",
-        "hintDelaySeconds", "startPageHidden", "inputDeviceUID", "theme", "keepRecordings", "lastReadPage",
+        "hintDelaySeconds", "startPageHidden", "inputDeviceUID", "theme", "pageShade", "keepRecordings", "lastReadPage",
     ]
 
     static func isExistingUser(defaults: UserDefaults = .standard, hasSessions: @autoclosure () -> Bool) -> Bool {

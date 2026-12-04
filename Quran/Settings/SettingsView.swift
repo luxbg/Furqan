@@ -99,8 +99,8 @@ struct SettingsView: View {
                 case .recitation: RecitationPane(onTry: startTry)
                 case .history: HistoryDataPane()
                 case .audio: AudioPane()
+                case .appearance: AppearancePane()
                 case .about: AboutPane()
-                default: PlaceholderPane()
                 }
             }
             .padding(.horizontal, 40).padding(.vertical, 36)
@@ -119,29 +119,6 @@ extension SettingsPane {
         case .appearance: "Appearance"
         case .history: "History and data"
         case .about: "About Furqan"
-        }
-    }
-}
-
-private struct PlaceholderPane: View {
-    var body: some View {
-        Text("This pane arrives in a later update.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-    }
-}
-
-private struct AboutPane: View {
-    @Environment(\.openWindow) private var openWindow
-    private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Version \(version)").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-            KitCard {
-                KitRow(title: "Welcome tour", subtitle: "See the first-run introduction again") {
-                    Button("Show again") { Onboarding.reopen(newWindow: { openWindow(id: QuranApp.mainWindowID); return true }) }
-                        .buttonStyle(.bordered).controlSize(.large)
-                }
-            }
         }
     }
 }
