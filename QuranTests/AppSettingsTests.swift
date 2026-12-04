@@ -25,7 +25,9 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s.hintDelaySeconds, 3)
         XCTAssertTrue(s.startPageHidden)
         XCTAssertNil(s.inputDeviceUID)
-        XCTAssertEqual(s.pageShade, .charcoal)
+        XCTAssertEqual(s.appearance, .dark)
+        XCTAssertEqual(s.lightPage, .ivory)
+        XCTAssertEqual(s.darkPage, .warm)
         XCTAssertTrue(s.keepRecordings)
         XCTAssertEqual(s.deleteRecordingsAfterDays, 30)
         XCTAssertNil(s.keepHistoryDays)
@@ -101,7 +103,9 @@ final class AppSettingsTests: XCTestCase {
         s.brightness = 0.4
         s.mistakeFeedback = .none
         s.hintAfterPause = false
-        s.pageShade = .warm
+        s.appearance = .system
+        s.lightPage = .white
+        s.darkPage = .black
         s.keepRecordings = false
         let r = AppSettings(defaults: suite)
         XCTAssertEqual(r.pageLayout, .facing)
@@ -109,8 +113,18 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(r.brightness, 0.4)
         XCTAssertEqual(r.mistakeFeedback, MistakeFeedback.none)
         XCTAssertFalse(r.hintAfterPause)
-        XCTAssertEqual(r.pageShade, .warm)
+        XCTAssertEqual(r.appearance, .system)
+        XCTAssertEqual(r.pageShade(dark: false), .white)
+        XCTAssertEqual(r.pageShade(dark: true), .black)
         XCTAssertFalse(r.keepRecordings)
+    }
+
+    func testAPageOfTheWrongModeReadsAsTheDefault() {
+        suite.set("black", forKey: "lightPage")
+        suite.set("ivory", forKey: "darkPage")
+        let s = AppSettings(defaults: suite)
+        XCTAssertEqual(s.lightPage, .ivory)
+        XCTAssertEqual(s.darkPage, .warm)
     }
 
     func testLowerAndUpperBoundsOnSet() {

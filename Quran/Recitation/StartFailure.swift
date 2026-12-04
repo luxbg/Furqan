@@ -116,7 +116,7 @@ struct StartFailureToast: View {
 
     private var card: some View {
         HStack(spacing: 12) {
-            Image(systemName: failure.symbol).font(.system(size: 16)).foregroundStyle(Theme.gold)
+            Image(systemName: failure.symbol).font(.system(size: 16)).foregroundStyle(Theme.goldInk)
                 .frame(width: 36, height: 36).background(Circle().fill(Theme.raised)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(LocalizedStringKey(failure.titleKey)).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)

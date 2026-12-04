@@ -48,7 +48,7 @@ struct ReadingPane: View {
                 Text("Dims the page only, not your Mac’s screen").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 8) {
                     Image(systemName: "sun.min").foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
-                    Slider(value: Binding(get: { PageBrightness.effective(settings.brightness) }, set: { settings.brightness = $0 }), in: Self.brightnessRange) { Text("Brightness") }.labelsHidden().tint(Theme.gold)
+                    Slider(value: Binding(get: { PageBrightness.effective(settings.brightness) }, set: { settings.brightness = $0 }), in: Self.brightnessRange) { Text("Brightness") }.labelsHidden().tint(Theme.goldInk)
                     Image(systemName: "sun.max").foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
                     Text(PageBrightness.effective(settings.brightness), format: .percent.precision(.fractionLength(0)))
                         .font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.textSecondary).frame(minWidth: 40, alignment: .trailing)

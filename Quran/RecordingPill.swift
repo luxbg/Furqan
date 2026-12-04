@@ -31,8 +31,10 @@ struct ScoreCircle: View {
     }
 
     static func color(percent: Int) -> Color {
-        let c = rgb(percent: percent)
-        return Color(.sRGB, red: c.r / 255, green: c.g / 255, blue: c.b / 255)
+        let t = badness(percent: percent), c = rgb(percent: percent)
+        func hex(_ r: Double, _ g: Double, _ b: Double) -> String { String(format: "%02x%02x%02x", Int(r.rounded()), Int(g.rounded()), Int(b.rounded())) }
+        // Light: the same slide between `Theme.good` and `Theme.bad` of a light window.
+        return Theme.dynamic(hex(30 + 135 * t, 107 - 78 * t, 58 - 35 * t), hex(c.r, c.g, c.b))
     }
 
     var body: some View {
@@ -124,7 +126,7 @@ private struct EyePulse: View {
     @State private var big = false
 
     var body: some View {
-        Circle().strokeBorder(Theme.gold, lineWidth: 2)
+        Circle().strokeBorder(Theme.goldInk, lineWidth: 2)
             .scaleEffect(big && !reduceMotion ? 1.18 : 1)
             .opacity(big && !reduceMotion ? 0.35 : 1)
             .allowsHitTesting(false)
@@ -195,8 +197,8 @@ struct DoneCircleButton: View {
                 VStack(spacing: 2) {
                     Circle().fill(pressed ? Theme.goldPressed : (isHovering ? Theme.goldHover : Theme.gold))
                         .frame(width: DoneCircleButton.diameter, height: DoneCircleButton.diameter)
-                        .overlay(Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.background))
-                        .overlay { if ringShown { Circle().inset(by: -4).strokeBorder(Theme.gold, lineWidth: 2) } }
+                        .overlay(Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.onGold))
+                        .overlay { if ringShown { Circle().inset(by: -4).strokeBorder(Theme.goldInk, lineWidth: 2) } }
                         .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
                     Text("Done").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                         .lineLimit(1).fixedSize().accessibilityHidden(true)

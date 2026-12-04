@@ -311,7 +311,7 @@ struct StallChip: View {
             .padding(.vertical, 7)
             .frame(minHeight: 32)
             .background(Capsule().fill(Theme.surface.opacity(0.96)))
-            .overlay(Capsule().strokeBorder(Theme.gold, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Theme.goldInk, lineWidth: 1))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear {

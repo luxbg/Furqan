@@ -57,7 +57,6 @@ struct OnboardingSheet: View {
             .keyboardShortcut(.cancelAction)
             .padding(.top, 6).padding(.trailing, 12)
         }
-        .environment(\.colorScheme, .dark)  // like the mistake popover: every Theme colour is a fixed dark one, so the sheet is dark in both system themes
         // VoiceOver hears the title once, as an announcement. Focus is not used: setting it before the accessibility tree has the title is
         // dropped, and doing both would read the title twice. Not checked with VoiceOver (it cannot be driven headless).
         .task {
@@ -102,7 +101,7 @@ private struct MicRow: View {
             switch mic.access {
             case .notDetermined:
                 Button { Task { mic.set(await MicAccess.request()) } } label: {
-                    Text("Allow").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.background)
+                    Text("Allow").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.onGold)
                         .padding(.horizontal, 16).frame(minHeight: 44)
                         .background(Capsule().fill(Theme.gold))
                 }

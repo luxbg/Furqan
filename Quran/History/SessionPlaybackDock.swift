@@ -19,7 +19,7 @@ struct PlaybackDock: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
                 Button { player.toggle() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 22)).foregroundStyle(Theme.background)
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 22)).foregroundStyle(Theme.onGold)
                         .frame(width: 52, height: 52).background(Circle().fill(Theme.gold))
                 }
                 .buttonStyle(.plain)
@@ -66,7 +66,7 @@ struct PlaybackDock: View {
             let x = ScrubberAxis.x(fraction: min(max(player.position / d, 0), 1), width: w, rtl: rtl)
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.raised).frame(height: 4)
-                Capsule().fill(Theme.gold).frame(width: rtl ? w - x : x, height: 4).offset(x: rtl ? x : 0)
+                Capsule().fill(Theme.goldInk).frame(width: rtl ? w - x : x, height: 4).offset(x: rtl ? x : 0)
                 ForEach(Array(player.plan.ticks.enumerated()), id: \.offset) { _, m in
                     RoundedRectangle(cornerRadius: 2).fill(Theme.bad).frame(width: 4, height: 20).offset(x: ScrubberAxis.x(fraction: min(m.time / d, 1), width: w, rtl: rtl) - 2)
                 }

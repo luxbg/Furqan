@@ -32,11 +32,11 @@ struct RoundIconButton<Glyph: View>: View {
     var body: some View {
         Button(action: action) {
             if isBusy {
-                BusySpinner(color: style == .primary ? Theme.background : Theme.icon)
+                BusySpinner(color: style == .primary ? Theme.onGold : Theme.icon)
             } else {
                 glyph
                     .font(.system(size: style == .primary ? 24 : 19, weight: style == .primary ? .semibold : .regular))
-                    .foregroundStyle(style == .primary ? Theme.background : Theme.icon)
+                    .foregroundStyle(style == .primary ? Theme.onGold : Theme.icon)
             }
         }
         .buttonStyle(RoundButtonStyle(kind: style, isOn: isOn == true, isBusy: isBusy, showsFocusRing: showsFocusRing))
@@ -89,7 +89,7 @@ private struct RoundButtonStyle: ButtonStyle {
                 .frame(width: kind.size, height: kind.size)
                 .background(background)
                 .overlay { if kind == .secondary { Circle().strokeBorder(isHovering ? Theme.textSecondary : Theme.controlEdge, lineWidth: 1) } }
-                .overlay { if ringShown { Circle().inset(by: -4).strokeBorder(Theme.gold, lineWidth: 2) } }
+                .overlay { if ringShown { Circle().inset(by: -4).strokeBorder(Theme.goldInk, lineWidth: 2) } }
                 .shadow(color: kind == .plain ? .clear : Theme.floatingShadow, radius: pressed ? 5 : (kind == .primary ? 15 : 12), y: pressed ? 3 : 8)
                 .scaleEffect(pressed && !reduceMotion ? 0.94 : 1)
                 .opacity(isEnabled || isBusy ? 1 : 0.4)

@@ -99,7 +99,7 @@ enum Onboarding {
     /// `AppSettings` writes their defaults on every install, so they count only when they differ from the defaults.
     static let priorKeys = [
         AppLanguage.key, "digitStyle", "pageLayout", "followCursor", "brightness", "strictness", "mistakeFeedback", "hintAfterPause",
-        "hintDelaySeconds", "startPageHidden", "inputDeviceUID", "theme", "pageShade", "keepRecordings", "lastReadPage",
+        "hintDelaySeconds", "startPageHidden", "inputDeviceUID", "theme", "appearance", "lightPage", "darkPage", "keepRecordings", "lastReadPage",
     ]
 
     static func isExistingUser(defaults: UserDefaults = .standard, hasSessions: @autoclosure () -> Bool) -> Bool {

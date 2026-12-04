@@ -42,7 +42,11 @@ final class AppSettings {
     var inputDeviceUID: String? { didSet { defaults.set(inputDeviceUID, forKey: "inputDeviceUID") } }  // nil = system default
     var inputDeviceName: String? { didSet { defaults.set(inputDeviceName, forKey: "inputDeviceName") } }  // to name it while unplugged
     // Appearance
-    var pageShade: PageShade { didSet { defaults.set(pageShade.rawValue, forKey: "pageShade") } }
+    var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
+    var lightPage: PageShade { didSet { defaults.set(lightPage.rawValue, forKey: "lightPage") } }
+    var darkPage: PageShade { didSet { defaults.set(darkPage.rawValue, forKey: "darkPage") } }
+    /// The page colour for the mode on screen.
+    func pageShade(dark: Bool) -> PageShade { dark ? darkPage : lightPage }
     // First run
     var onboardingDone: Bool { didSet { defaults.set(onboardingDone, forKey: "onboardingDone") } }
     var seenEyeHint: Bool { didSet { defaults.set(seenEyeHint, forKey: "seenEyeHint") } }
@@ -77,7 +81,10 @@ final class AppSettings {
         startPageHidden = b("startPageHidden", true)
         inputDeviceUID = defaults.string(forKey: "inputDeviceUID")
         inputDeviceName = defaults.string(forKey: "inputDeviceName")
-        pageShade = e("pageShade", .charcoal)
+        appearance = e("appearance", .dark)
+        let light: PageShade = e("lightPage", .ivory), dark: PageShade = e("darkPage", .warm)
+        lightPage = light.isLight ? light : .ivory
+        darkPage = dark.isLight ? .warm : dark
         onboardingDone = b("onboardingDone", false)
         seenEyeHint = b("seenEyeHint", false)
         seenRedWordHint = b("seenRedWordHint", false)

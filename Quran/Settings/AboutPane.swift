@@ -63,7 +63,6 @@ struct CreditsSheet: View {
         .padding(20)
         .frame(width: 440)
         .background(Theme.background)
-        .preferredColorScheme(.dark)
         // Esc closes too; Done keeps Return. `onExitCommand` needs focus, which the sheet may not have.
         .background { Button("Done", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
     }

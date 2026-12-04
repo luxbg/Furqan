@@ -34,6 +34,10 @@ struct QuranApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        AppSettings.shared.appearance.apply()  // before the first window draws
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // The Dock's icon comes from LaunchServices' cache, which loses it for a rebuilt or moved bundle (stale or
         // duplicate Quran.app copies); setting it from the asset catalog keeps it showing while the app runs.

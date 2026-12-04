@@ -16,7 +16,6 @@ struct SettingsView: View {
         }
         .frame(width: 780, height: 540)
         .background(Theme.background)
-        .preferredColorScheme(.dark)
         .onAppear { sidebarFocused = true }
         .onChange(of: pane) { endTry() }
     }
@@ -53,7 +52,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Image(systemName: p.symbol)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(selected ? Theme.background : Theme.text)
+                    .foregroundStyle(selected ? Theme.onGold : Theme.text)
                     .frame(width: 24, height: 24)
                     .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Theme.gold : Theme.raised))
                     .accessibilityHidden(true)

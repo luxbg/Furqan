@@ -81,7 +81,7 @@ struct GeneralPane: View {
                 .frame(maxWidth: .infinity, minHeight: subtitle == nil ? 92 : 104, alignment: .topLeading)
                 .overlay(alignment: .topTrailing) {
                     if selected {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.gold).padding(12).accessibilityHidden(true)
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.goldInk).padding(12).accessibilityHidden(true)
                     }
                 }
             }
