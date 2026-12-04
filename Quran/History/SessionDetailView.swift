@@ -349,7 +349,7 @@ struct SessionDetailScreen: View {
         }
     }
 
-    /// "Hear it" plays the word from just before it; "I said it right" is #66 (dashed, not wired yet).
+    /// "Hear it" plays the word from a few words before it; "I said it right" is #66 (dashed, not wired yet).
     private func actions(_ m: SessionDetail.Mistake) -> some View {
         HStack(spacing: 8) {
             if let player, player.plan.start(of: m.flat) != nil {
