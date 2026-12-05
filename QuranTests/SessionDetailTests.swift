@@ -169,6 +169,40 @@ final class SessionDetailTests: XCTestCase {
         XCTAssertEqual(p.boundingBox.maxX, 2.0, accuracy: 1e-9)
     }
 
+    // MARK: Recite again
+
+    private func target(_ flat: Int, singlePage: Bool) throws -> ReciteAgain {
+        try XCTUnwrap(ReciteAgain.target(firstFlat: flat, singlePage: singlePage, database: db, endMarkID: PageMarkup.endMarkID))
+    }
+
+    func testReciteAgainStartsAtTheVerseOfAMidVerseWord() throws {
+        let start = try target(flat(32, 3, 5), singlePage: true)
+        XCTAssertEqual(start.verse, 3)
+        XCTAssertEqual(start.rightPage, 415)
+        XCTAssertEqual(start.mark, GlyphRef(page: 415, id: "md-aya-mark-013"))
+    }
+
+    func testReciteAgainOmitsTheMarkForVerseOne() throws {
+        let start = try target(flat(2, 1, 1), singlePage: false)
+        XCTAssertEqual(start.verse, 1)
+        XCTAssertEqual(start.rightPage, 1)
+        XCTAssertNil(start.mark)
+    }
+
+    func testReciteAgainOnlyRingsAPreviousPageMarkOnTheSameSpread() throws {
+        let first = flat(2, 17, 1)
+        let single = try target(first, singlePage: true)
+        XCTAssertEqual(single.rightPage, 4)
+        XCTAssertNil(single.mark)
+        let facing = try target(first, singlePage: false)
+        XCTAssertEqual(facing.rightPage, 3)
+        XCTAssertEqual(facing.mark, GlyphRef(page: 3, id: "md-aya-mark-160"))
+
+        let nextSpread = try target(flat(2, 25, 1), singlePage: false)
+        XCTAssertEqual(nextSpread.rightPage, 5)
+        XCTAssertNil(nextSpread.mark)
+    }
+
     // MARK: Text
 
     func testEveryStringHasAnArabicTranslation() {

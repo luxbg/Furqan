@@ -112,7 +112,7 @@ nonisolated enum PageRenderer {
         }
     }
 
-    static func draw(_ ctx: GraphicsContext, scene s: SVGScene, art: SVGScene?, geo: PageGeometry, states: [String: Int]?, reveal: WordReveal = WordReveal(), now: Double = 0, shade: PageShade = .black) {
+    static func draw(_ ctx: GraphicsContext, scene s: SVGScene, art: SVGScene?, geo: PageGeometry, states: [String: Int]?, reveal: WordReveal = WordReveal(), now: Double = 0, shade: PageShade = .black, reciteAgainMark: String? = nil) {
         let states = states ?? [:]
         func shapes(_ scene: SVGScene, _ range: Range<Int>, _ ctx: GraphicsContext, _ moved: (Int) -> CGAffineTransform, words: Bool) {
             func one(_ i: Int, _ ctx: GraphicsContext, fill override: Color?) {
@@ -132,7 +132,9 @@ nonisolated enum PageRenderer {
                 guard words, let word = op.word else { one(i, ctx, fill: nil); i += 1; continue }
                 var j = i
                 while j < range.upperBound, scene.ops[j].word == word { j += 1 }
-                if let v = reveal.visual(of: word, at: now) {
+                if word == reciteAgainMark {
+                    for k in i..<j { one(k, ctx, fill: nil) }
+                } else if let v = reveal.visual(of: word, at: now) {
                     // an animating word: its own layer, with the fade and blur
                     let fill: Color? = { switch v.fill { case .state(let s): return stateColor(s, shade); case .gold(let p): return goldToInk(p, shade) } }()
                     if v.opacity > 0.004 {
@@ -184,6 +186,14 @@ nonisolated enum PageRenderer {
             _ = f
         }
         region(geo.content, id: "md-page-inner", words: true)
+        if let id = reciteAgainMark, let mark = s.groups[id], let crop = geo.content {
+            let box = s.bbox(mark.ops) { geo.transform(of: $0, in: s).concatenating(crop.transform) }
+            if !box.isNull {
+                let radius = max(box.width, box.height) / 2 + 3
+                let ring = CGRect(x: box.midX - radius, y: box.midY - radius, width: radius * 2, height: radius * 2)
+                ctx.stroke(Path(ellipseIn: ring), with: .color(Color(hex: shade.isLight ? "8A6914" : "C9A24A")), lineWidth: 2)
+            }
+        }
         if let a = geo.hizbArt {
             region(geo.hizb, id: "md-non-quranic-margin-juz-hisb", art: (a.id, CGAffineTransform(translationX: a.centre.x, y: a.centre.y)))
         } else {
@@ -214,6 +224,7 @@ struct PageCanvas: View {
     var now = 0.0
     var memo = GeometryMemo()
     var shade = PageShade.black
+    var reciteAgainMark: String?
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -225,7 +236,7 @@ struct PageCanvas: View {
             DispatchQueue.main.async { PageBench.mark(drawnPage) }
             #endif
             let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: displayScale)
-            PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: states, reveal: reveal, now: now, shade: shade)
+            PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: states, reveal: reveal, now: now, shade: shade, reciteAgainMark: reciteAgainMark)
         }
     }
 }
@@ -237,6 +248,7 @@ struct NativeMushafPage: View {
     var isOpenerPage = false
     var textAlign: MushafPage.TextAlign = .center
     var wordStates: [String: Int]?
+    var reciteAgainMark: String?
     var accessibilityLabel = ""
     /// How soon this page is needed: the spread on screen (`.userInitiated`), or one mounted ahead of time (`.utility`).
     var priority: TaskPriority = .userInitiated
@@ -260,7 +272,8 @@ struct NativeMushafPage: View {
         let scene = loaded?.page == page ? loaded?.scene : PageScenes.cached(page: page)
         TimelineView(.animation(paused: reveal.isEmpty)) { timeline in
             PageCanvas(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, reveal: reveal,
-                       now: timeline.date.timeIntervalSinceReferenceDate, memo: memo, shade: AppSettings.shared.pageShade(dark: colorScheme == .dark))
+                       now: timeline.date.timeIntervalSinceReferenceDate, memo: memo, shade: AppSettings.shared.pageShade(dark: colorScheme == .dark),
+                       reciteAgainMark: reciteAgainMark)
         }
         .task(id: "\(page)-\(priority.rawValue)") {
             let p = page

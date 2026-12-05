@@ -1806,6 +1806,23 @@
         }
       }
     },
+    "From verse %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From verse %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "من الآية %@"
+          }
+        }
+      }
+    },
     "Verse %@": {
       "extractionState": "manual",
       "localizations": {
@@ -3673,6 +3690,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "لا سلسلة متواصلة. %@"
+          }
+        }
+      }
+    },
+    "Recite again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recite again"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أعد التلاوة"
           }
         }
       }

@@ -14,11 +14,16 @@ enum KitForcedState {
 struct GoldPillButton: View {
     let label: LocalizedStringKey
     var showsFocusRing = false
+    var systemImage: String?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(label).font(.system(size: 14, weight: .bold)).lineLimit(1).fixedSize()
+            Group {
+                if let systemImage { Label(label, systemImage: systemImage) }
+                else { Text(label) }
+            }
+            .font(.system(size: 14, weight: .bold)).lineLimit(1).fixedSize()
         }
         .buttonStyle(Style(showsFocusRing: showsFocusRing))
         .focusEffectDisabled()  // the face draws the gold ring itself
@@ -34,12 +39,13 @@ struct GoldPillButton: View {
         private struct Face: View {
             let configuration: ButtonStyle.Configuration
             let showsFocusRing: Bool
+            @Environment(\.isEnabled) private var isEnabled
             @Environment(\.isFocused) private var isFocused
             @Environment(\.accessibilityReduceMotion) private var reduceMotion
             @State private var hovering = false
 
-            private var pressed: Bool { configuration.isPressed || KitForcedState.value == "pressed" }
-            private var isHovering: Bool { hovering || KitForcedState.value == "hover" }
+            private var pressed: Bool { isEnabled && (configuration.isPressed || KitForcedState.value == "pressed") }
+            private var isHovering: Bool { isEnabled && (hovering || KitForcedState.value == "hover") }
             private var ringShown: Bool { isFocused || showsFocusRing || KitForcedState.value == "focus" }
 
             var body: some View {
@@ -50,6 +56,7 @@ struct GoldPillButton: View {
                     .background(Capsule().fill(pressed ? Theme.goldPressed : (isHovering ? Theme.goldHover : Theme.gold)))
                     .overlay { if ringShown { Capsule().inset(by: -4).strokeBorder(Theme.goldInk, lineWidth: 2) } }
                     .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+                    .opacity(isEnabled ? 1 : 0.5)
                     .contentShape(Capsule())
                     .onHover { hovering = $0 }
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)

@@ -116,3 +116,28 @@ nonisolated enum GlyphPicker {
         Dictionary(uniqueKeysWithValues: mistakes.map { ($0.flat, $0.markedCorrect ? GlyphTone.fixed : $0.reason == .hinted ? .hinted : .red) })
     }
 }
+
+/// The reading position and optional SVG landmark for reciting a saved passage again.
+nonisolated struct ReciteAgain: Equatable {
+    let verse: Int
+    let rightPage: Int
+    let mark: GlyphRef?
+
+    static func target(firstFlat: Int, singlePage: Bool, database: QuranDatabase,
+                       endMarkID: (Int, Int, Int) -> String?) -> Self? {
+        guard database.flatWords.indices.contains(firstFlat) else { return nil }
+        let index = database.flatWords[firstFlat].ayahIndex
+        let ayah = database.ayahs[index]
+        let page = ayah.startPage
+        let right = !singlePage && page.isMultiple(of: 2) ? page - 1 : page
+        let shown = right...(singlePage ? right : right + 1)
+        var mark: GlyphRef?
+        if ayah.ayahNumber > 1, index > 0 {
+            let previous = database.ayahs[index - 1]
+            if shown.contains(previous.endPage), let id = endMarkID(previous.surah, previous.ayahNumber, previous.endPage) {
+                mark = GlyphRef(page: previous.endPage, id: id)
+            }
+        }
+        return Self(verse: ayah.ayahNumber, rightPage: right, mark: mark)
+    }
+}
