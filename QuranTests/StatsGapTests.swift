@@ -78,7 +78,7 @@ final class StatsGapTests: XCTestCase {
         XCTAssertEqual(rows[1].openMistakes, [])                                 // marked correct: not counted
         XCTAssertEqual(HistoryStats.mostMissed(rows).map(\.flat), [11, 12])
         XCTAssertEqual(HistoryStats.mostMissed(rows).first?.count, 1)
-        XCTAssertEqual(HistoryStats.juzCovered(rows, juzOfPage: { $0 <= 21 ? 1 : 2 }), [1])
+        XCTAssertEqual(try store.recitedFlats().sorted(), [10, 11, 12, 13])
         // A new mark on an old row moves the stored score by one word and still works without audio offsets.
         XCTAssertEqual(try store.setMarked(sessionID: 1, flat: 11, true), 0.75, accuracy: 1e-9)
         XCTAssertEqual(try store.setMarked(sessionID: 1, flat: 11, false), 0.5, accuracy: 1e-9)

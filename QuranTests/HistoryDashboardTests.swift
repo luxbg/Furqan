@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 @testable import Quran
 
@@ -143,6 +145,50 @@ final class HistoryDashboardTests: XCTestCase {
         XCTAssertEqual(en.chartLabel(model([]).chart(.month), range: .month), "Average accuracy. No sessions in the last 30 days")
         XCTAssertTrue(ar.streakLabel(m).contains("السلسلة المتواصلة: ") && ar.streakLabel(m).contains("يومان"))
         XCTAssertEqual(en.streakLabel(model([])), "No streak. Longest: 0 days")
+    }
+
+    func testJuzAccessibilityUsesPartialProgressAndHistoryDigits() {
+        var juz = JuzProgress.empty
+        juz[0] = JuzProgress(recited: 98, total: 100)
+        juz[1] = JuzProgress(recited: 9799, total: 10000)
+        let en = HistoryText(language: .english)
+        let ar = HistoryText(language: .arabic, digits: .arabicIndic)
+        XCTAssertEqual(en.juzRecited, "Juz recited")
+        XCTAssertEqual(en.juzCount(juz), "1 of 30")
+        XCTAssertEqual(en.partialJuz(juz), "Juz 2, 97.9%")
+        XCTAssertTrue(en.partialJuz(JuzProgress.empty).isEmpty)
+        XCTAssertTrue(ar.juzNumber(30).contains("٣٠"))
+        XCTAssertTrue(ar.juzCount(juz).contains("١"))
+        XCTAssertTrue(ar.partialJuz(juz).contains("٩٧"))
+    }
+
+    /// Uses the review sheet PNG convention. ImageRenderer draws the dashboard without a window.
+    @MainActor
+    func testWriteDashboardReviewImages() throws {
+        guard let dir = ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] else { return }
+        var juz = JuzProgress.empty
+        juz[0] = JuzProgress(recited: 98, total: 100)
+        juz[1] = JuzProgress(recited: 45, total: 100)
+        juz[29] = JuzProgress(recited: 70, total: 100)
+        let m = DashboardModel(rows: [row(daysAgo: 0, acc: 0.96), row(daysAgo: 1, acc: 0.8)],
+                               now: now, calendar: cal, juz: juz)
+        for language in AppLanguage.allCases {
+            for (scheme, name): (ColorScheme, String) in [(.light, "light"), (.dark, "dark")] {
+                let view = HistoryDashboard(model: m)
+                    .frame(width: 760).padding(20).background(Theme.background)
+                    .environment(\.locale, language.locale)
+                    .environment(\.layoutDirection, language.layoutDirection)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                let appearance = try XCTUnwrap(NSAppearance(named: scheme == .dark ? .darkAqua : .aqua))
+                var image: CGImage?
+                appearance.performAsCurrentDrawingAppearance { image = renderer.cgImage }
+                let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(image))
+                let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("dashboard-\(language.rawValue)-\(name).png"))
+            }
+        }
     }
 
     func testNoDurationAnywhere() {

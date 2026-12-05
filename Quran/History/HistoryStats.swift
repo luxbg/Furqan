@@ -52,15 +52,6 @@ nonisolated enum HistoryStats {
         return recent - prior
     }
 
-    // MARK: Juz and missed words
-
-    /// Juz (1...30) any of whose pages a session touched. `juzOfPage` maps a page number to its juz (see `JuzTable`).
-    static func juzCovered(_ rows: [SessionStatsRow], juzOfPage: (Int) -> Int?) -> Set<Int> {
-        var out = Set<Int>()
-        for r in rows where r.firstPage <= r.lastPage { for p in r.firstPage...r.lastPage { if let j = juzOfPage(p), (1...30).contains(j) { out.insert(j) } } }
-        return out
-    }
-
     /// Red words by how many sessions they were red in (marked-correct ones are not in `openMistakes`), most first; ties in reading order.
     static func mostMissed(_ rows: [SessionStatsRow], limit: Int = 10) -> [(flat: Int, count: Int)] {
         var counts: [Int: Int] = [:]
@@ -69,17 +60,47 @@ nonisolated enum HistoryStats {
     }
 }
 
-/// Page -> juz from the bundled Quran database.
+/// One segment of the dashboard strip, before applying the counted-juz display rule.
+nonisolated struct JuzProgress: Equatable {
+    var recited = 0
+    var total = 0
+
+    var isCounted: Bool { total > 0 && recited * 100 >= total * 98 }
+    var fill: Double { isCounted ? 1 : total > 0 ? Double(recited) / Double(total) : 0 }
+
+    static let numbers = 1...30
+    static let empty = Array(repeating: JuzProgress(), count: numbers.count)
+
+    static func measure(recitedFlats: [Int], juzByFlat: [Int]) -> [JuzProgress] {
+        var progress = empty
+        for juz in juzByFlat where numbers.contains(juz) { progress[juz - 1].total += 1 }
+        for flat in recitedFlats where juzByFlat.indices.contains(flat) {
+            let juz = juzByFlat[flat]
+            if numbers.contains(juz) { progress[juz - 1].recited += 1 }
+        }
+        return progress
+    }
+}
+
+/// Parallel to the tracker’s flat words, using each word’s ayah in the bundled Quran database.
 nonisolated enum JuzTable {
-    static func load(from url: URL? = Bundle.main.url(forResource: "quran", withExtension: "sqlite")) -> [Int: Int] {
+    static let byFlat = load()
+
+    private static func load() -> [Int] {
         var db: OpaquePointer?, st: OpaquePointer?
-        guard let url, sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return [:] }
+        guard let url = Bundle.main.url(forResource: "quran", withExtension: "sqlite") else { return [] }
+        let opened = sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil)
         defer { sqlite3_close(db) }
-        guard sqlite3_prepare_v2(db, "SELECT number, juz_number FROM pages", -1, &st, nil) == SQLITE_OK else { return [:] }
+        guard opened == SQLITE_OK,
+              sqlite3_prepare_v2(db, "SELECT id, juz_number FROM ayahs", -1, &st, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(st) }
-        var out: [Int: Int] = [:]
-        while sqlite3_step(st) == SQLITE_ROW { out[Int(sqlite3_column_int(st, 0))] = Int(sqlite3_column_int(st, 1)) }
-        return out
+        var juzByAyah: [Int: Int] = [:]
+        while sqlite3_step(st) == SQLITE_ROW {
+            juzByAyah[Int(sqlite3_column_int(st, 0))] = Int(sqlite3_column_int(st, 1))
+        }
+        let quran = RecitationResources.database()
+        let juzByAyahIndex = quran.ayahs.map { juzByAyah[$0.id] ?? 0 }
+        return quran.flatWords.map { juzByAyahIndex[$0.ayahIndex] }
     }
 }
 
