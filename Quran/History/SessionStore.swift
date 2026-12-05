@@ -58,7 +58,7 @@ nonisolated struct SessionListItem: Equatable {
     var markedCount = 0
 }
 
-/// What the stats layer reads of a session (#53): enough for streaks, averages, juz and most-missed words.
+/// What the stats layer reads of a session (#53): enough for streaks, averages and most-missed words.
 nonisolated struct SessionStatsRow: Equatable {
     var id: Int64
     var date: Date
@@ -233,6 +233,22 @@ nonisolated final class SessionStore {
             """, [], { (sqlite3_column_int64($0, 0), Int(sqlite3_column_int($0, 1))) }) { open[id, default: []].append(flat) }
         for i in rows.indices { rows[i].openMistakes = open[rows[i].id] ?? [] }
         return rows
+    }
+
+    /// Distinct flat indices across saved sessions. A skip or hint excludes only that session’s result.
+    func recitedFlats() throws -> [Int] {
+        try query("""
+            SELECT DISTINCT flat FROM (
+                SELECT session_id, flat FROM word_results WHERE outcome IN (?, ?)
+                EXCEPT
+                SELECT m.session_id, m.flat FROM mistakes m
+                JOIN word_results w ON w.session_id = m.session_id AND w.flat = m.flat
+                WHERE m.type IN (?, ?) AND w.marked_correct = 0
+            )
+            """, [.i(WordOutcome.correct.rawValue), .i(WordOutcome.mistake.rawValue),
+                  .t(MistakeType.skipped.rawValue), .t(MistakeType.revealed.rawValue)]) {
+            Int(sqlite3_column_int64($0, 0))
+        }
     }
 
     /// Ids and recording names of sessions dated before `cutoff`.

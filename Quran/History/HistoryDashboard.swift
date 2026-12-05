@@ -3,8 +3,8 @@ import Charts
 
 // MARK: Model
 
-/// What the History banner shows (#33, #34): streak numbers, a 5-week calendar, and the accuracy chart for 7 or 30 days.
-/// Pure: built from `SessionStatsRow`s with the calendar and "now" passed in. Session duration is never shown.
+/// What the History banner shows: streak, recent accuracy, and juz recited.
+/// Pure: the calendar and "now" are passed in. Session duration is never shown.
 nonisolated struct DashboardModel {
     enum Range: Int, CaseIterable { case week = 7, month = 30 }
     /// One calendar cell: how many sessions that day, and the colour step (0 none ... 4 most) it is drawn with.
@@ -52,11 +52,14 @@ nonisolated struct DashboardModel {
     let doneToday: Bool
     let hasSessions: Bool
     let days: [Day]
+    /// Nil until the recited-words query first succeeds.
+    let juz: [JuzProgress]?
     private let rows: [SessionStatsRow]
     private let now: Date
     private let calendar: Calendar
 
-    init(rows: [SessionStatsRow], now: Date, calendar: Calendar) {
+    init(rows: [SessionStatsRow], now: Date, calendar: Calendar, juz: [JuzProgress]? = nil, previousJuz: [JuzProgress]? = nil) {
+        self.juz = juz ?? previousJuz
         self.rows = rows; self.now = now; self.calendar = calendar
         (current, longest) = HistoryStats.streaks(of: rows.map(\.date), now: now, calendar: calendar)
         hasSessions = !rows.isEmpty
@@ -118,6 +121,25 @@ extension HistoryText {
         return d.isToday ? s("\(today), \(base)") : base
     }
 
+    var juzRecited: String { s("Juz recited") }
+    func juzNumber(_ n: Int) -> String { s("Juz \(num(n))") }
+    func juzCount(_ progress: [JuzProgress]) -> String {
+        s("\(num(progress.filter(\.isCounted).count)) of \(num(JuzProgress.numbers.count))")
+    }
+    func juzAccessibilityValue(_ progress: [JuzProgress]) -> String {
+        let completed = progress.indices.filter { progress[$0].isCounted }.map { num($0 + 1) }
+        let partial = progress.enumerated().compactMap { index, juz -> String? in
+            guard juz.recited > 0, juz.total > 0, !juz.isCounted else { return nil }
+            let tenths = juz.recited * 1000 / juz.total
+            let percent = tenths == 0 ? s("less than \(exactPercent(0.1))") : exactPercent(Double(tenths) / 10)
+            return s("\(juzNumber(index + 1)), \(percent)")
+        }.formatted(.list(type: .and).locale(locale))
+        guard !completed.isEmpty else { return partial }
+        let numbers = completed.formatted(.list(type: .and).locale(locale))
+        let summary = s("Completed juz: \(numbers)")
+        return partial.isEmpty ? summary : "\(summary). \(partial)"
+    }
+
     func streakLabel(_ m: DashboardModel) -> String {
         m.current == 0 ? s("No streak. \(longest(m.longest))") : s("Streak \(daysCount(m.current)). \(longest(m.longest))")
     }
@@ -148,12 +170,49 @@ struct HistoryDashboard: View {
 
     var body: some View {
         let text = text, chart = model.chart(range)
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 12) { streakCard(text); accuracyCard(text, chart).frame(minWidth: 300) }.fixedSize(horizontal: false, vertical: true)  // both cards as tall as the taller
-            VStack(spacing: 12) { streakCard(text); accuracyCard(text, chart) }
+        VStack(spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) { streakCard(text); accuracyCard(text, chart).frame(minWidth: 300) }.fixedSize(horizontal: false, vertical: true)  // both cards as tall as the taller
+                VStack(spacing: 12) { streakCard(text); accuracyCard(text, chart) }
+            }
+            if let juz = model.juz { juzCard(text, juz) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Progress"))
+    }
+
+    private func juzCard(_ text: HistoryText, _ juz: [JuzProgress]) -> some View {
+        let count = text.juzCount(juz)
+        return KitCard {
+            VStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: text.juzRecited).font(.callout).foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Text(verbatim: count).font(.title.weight(.semibold)).foregroundStyle(Theme.text)
+                }
+                HStack(spacing: 2) {
+                    ForEach(juz.indices, id: \.self) { i in
+                        GeometryReader { geo in
+                            Theme.raised.overlay(alignment: .leading) {
+                                Theme.goldInk.frame(width: geo.size.width * CGFloat(juz[i].fill))
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 2))
+                        }
+                    }
+                }
+                .frame(height: 12)
+                HStack {
+                    Text(verbatim: text.juzNumber(JuzProgress.numbers.lowerBound))
+                    Spacer()
+                    Text(verbatim: text.juzNumber(JuzProgress.numbers.upperBound))
+                }
+                .font(.subheadline).foregroundStyle(Theme.textSecondary)
+            }
+            .padding(16)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text.s("\(text.juzRecited), \(count)"))
+        .accessibilityValue(text.juzAccessibilityValue(juz))
     }
 
     // MARK: Streak
@@ -319,7 +378,7 @@ struct HistoryDashboard: View {
     }
 }
 
-/// Loads the stats rows (light, no words or audio) and shows the banner; reloads when a session finishes saving and when the day changes.
+/// Loads the dashboard stats and reloads when a session finishes saving, a mark changes, or the day changes.
 struct HistoryDashboardSlot: View {
     let hasSessions: Bool
     var store: SessionStore?
@@ -339,9 +398,15 @@ struct HistoryDashboardSlot: View {
             // Off the main actor: the query reads every session, which is slow for a big history. shortcut: shares the store's
             // connection (sqlite serialises calls); give the reader its own connection if it ever shows contention.
             nonisolated(unsafe) let store = store
-            let rows = await Task.detached(priority: .userInitiated) { (try? store?.statsRows()) ?? [] }.value
+            let (rows, juz) = await Task.detached(priority: .userInitiated) {
+                let rows = (try? store?.statsRows()) ?? []
+                let juz = (try? store?.recitedFlats()).map { flats in
+                    flats.isEmpty ? JuzProgress.empty : JuzProgress.measure(recitedFlats: flats, juzByFlat: JuzTable.byFlat)
+                }
+                return (rows, juz)
+            }.value
             guard !Task.isCancelled else { return }
-            model = DashboardModel(rows: rows, now: Date(), calendar: .current)
+            model = DashboardModel(rows: rows, now: Date(), calendar: .current, juz: juz, previousJuz: model?.juz)
         }
     }
 
