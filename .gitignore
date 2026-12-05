@@ -4,7 +4,7 @@ build/
 xcuserdata/
 *.xcuserstate
 scripts/.qul_cache/
-vendor/whisper/lib/
+/vendor/whisper/lib
 *.bin
 scripts/.debug_cache/
 __pycache__/

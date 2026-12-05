@@ -27,6 +27,9 @@ cmake -S "$SRC" -B "$B" -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DGGML_METAL_EMB
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_OSX_ARCHITECTURES=arm64 -DGGML_NATIVE=OFF
 cmake --build "$B" -j8 --target whisper
 
+if [ -L "$OUT/lib" ]; then
+  rm "$OUT/lib"
+fi
 mkdir -p "$OUT/include" "$OUT/lib"
 cp "$SRC/include/whisper.h" "$OUT/include/"
 for h in ggml ggml-cpu ggml-backend ggml-alloc gguf; do cp "$SRC/ggml/include/$h.h" "$OUT/include/"; done
