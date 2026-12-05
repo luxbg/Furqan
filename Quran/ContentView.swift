@@ -62,6 +62,7 @@ struct ContentView: View {
     private static let singlePageMaxWidth: CGFloat = PageFit.singlePageMaxWidth
     private let settings = AppSettings.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var pageBackground: Color { settings.pageShade(dark: colorScheme == .dark).background }
     private func wantsSinglePage(width: CGFloat) -> Bool { settings.pageLayout.usesSinglePage(width: width, autoBelow: Self.singlePageMaxWidth) }
     private static let lastReadPageKey = "lastReadPage"
@@ -119,7 +120,7 @@ struct ContentView: View {
         GeometryReader { stage(size: $0.size) }
     }
 
-    private func stage(size: CGSize) -> some View {
+    private func stageLayout(size: CGSize) -> some View {
         ZStack {
             // Keyed by page number rather than a fixed
             // previous/current/next slot, so a spread that's
@@ -180,11 +181,7 @@ struct ContentView: View {
             preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
         }
     .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen, brightness: settings.brightness) {
-        if let overlay = overlayRouter.current {
-            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting,
-                        pendingSession: recitationBar.pendingSession)
-                .transition(.opacity)
-        }
+        historyOverlay
     } bar: {
         RecitationControlBar(state: recitationBar) {
             startReciting()
@@ -205,9 +202,9 @@ struct ContentView: View {
         .disabled(!showsBar)
         .allowsHitTesting(showsBar)
         .accessibilityHidden(!showsBar)
-        .animation(.easeOut(duration: 0.15), value: showsBar)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsBar)
     }
-    .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: overlayRouter.current)
     .overlay(alignment: .bottom) {
         if let hint = hints.active {
             HintPill(hint: hint).padding(.bottom, 24).transition(.opacity).allowsHitTesting(false)
@@ -217,6 +214,10 @@ struct ContentView: View {
     .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { onboarding.finish(settings: .shared) } })) {
         OnboardingSheet(settings: .shared, begin: { onboarding.finish(settings: .shared) }, skip: { onboarding.finish(settings: .shared) }).appLanguage()
     }
+    }
+
+    private func stage(size: CGSize) -> some View {
+        stageLayout(size: size)
     .onReceive(NotificationCenter.default.publisher(for: Onboarding.reopenNotification)) { _ in reopenOnboarding() }
     .onChange(of: recitationBar.isRecording) { refreshHint() }
     .onChange(of: recitationBar.stats?.mistakes) { refreshHint() }
@@ -594,6 +595,7 @@ struct ContentView: View {
                 isOpenerPage: page <= 2,
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
                 wordStates: recitationBar.wordStates(page: page),
+                reciteAgainMark: reciteAgainMark(on: page),
                 accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
                 priority: page == rightPage || page == rightPage + 1 ? .userInitiated : .utility,
                 revealLeadIn: revealLeadIn(page: page),
@@ -793,6 +795,40 @@ struct ContentView: View {
         case .retrySave: break  // the save toast calls the model itself
         case nil: break
         }
+    }
+
+    @ViewBuilder private var historyOverlay: some View {
+        if let overlay = overlayRouter.current {
+            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting,
+                        pendingSession: recitationBar.pendingSession, canReciteAgain: canReciteAgain, onReciteAgain: reciteAgain)
+                .transition(.opacity)
+        }
+    }
+
+    private var canReciteAgain: Bool {
+        !MicUse.shared.testBusy && !MicUse.shared.readingBusy && !recitationBar.isRecording && !recitationBar.isPreparing
+    }
+
+    private func reciteAgainMark(on page: Int) -> String? {
+        guard page == rightPage || (!singlePage && page == rightPage + 1),
+              let mark = recitationBar.reciteAgain?.mark, mark.page == page else { return nil }
+        return mark.id
+    }
+
+    private func reciteAgain(firstFlat: Int) {
+        guard canReciteAgain,
+              let target = ReciteAgain.target(firstFlat: firstFlat, singlePage: singlePage, database: Self.database,
+                                              endMarkID: PageMarkup.endMarkID) else { return }
+        reviewPlayer?.close()
+        reviewPlayer = nil
+        overlayRouter.close()
+        rightPage = target.rightPage
+        prefetchScenes()
+        registerVisit(rightPage)
+        preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
+        recitationBar.isVisible = true
+        recitationBar.beginPreparing(reciteAgain: target)
+        startReciting()
     }
 
     /// Starts a session from the bar or from History's empty state.

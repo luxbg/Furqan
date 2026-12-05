@@ -8,7 +8,7 @@ nonisolated struct SessionDetailText {
 
     /// Every key the screen looks up, for the translation test.
     static let keys: [String.LocalizationValue] = [
-        "Back to page", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "You said", "Nothing", "Another word",
+        "Back to page", "Recite again", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "You said", "Nothing", "Another word",
         "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
         "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
         "Delete session", "Delete this session?", "Delete", "Cancel", "OK", "The score and mistakes will be removed. This can’t be undone.", "The score, mistakes and recording will be removed. This can’t be undone.", "This session could not be deleted.", "Playback controls", "Play", "Pause", "Playback speed", "Previous mistake", "Next mistake", "Position in the recording",
@@ -27,6 +27,8 @@ struct SessionDetailScreen: View {
     let id: Int64
     /// Opened from History (back goes there) or from the After Done link (back goes to the page).
     let fromHistory: Bool
+    let canReciteAgain: Bool
+    let onReciteAgain: (Int) -> Void
 
     @Environment(\.locale) private var envLocale
     @State private var record: SessionRecord?
@@ -196,7 +198,7 @@ struct SessionDetailScreen: View {
         let now = Date()
         let when = t.dayTitle(record.date, now: now).title + ", " + t.time(record.date)
         let sub = [t.translation(row), t.verses(row)].compactMap { $0 }.joined(separator: " · ")
-        return HStack(spacing: 18) {
+        let title = HStack(spacing: 18) {
             ScoreRing(percent: detail.percent)
             VStack(alignment: .leading, spacing: 3) {
                 Text(t.name(row)).font(.system(size: 34, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).minimumScaleFactor(0.6)
@@ -204,9 +206,26 @@ struct SessionDetailScreen: View {
                 Text(sub).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(2)
                 Text(when + " · " + t.pages(row)).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
             }
-            Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
+        let button = GoldPillButton(label: "Recite again", systemImage: "arrow.counterclockwise") {
+            guard canReciteAgain else { return }
+            player?.close()
+            onReciteAgain(record.firstFlat)
+        }
+        .disabled(!canReciteAgain)
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) {
+                title
+                button
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                title
+                button
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tiles(_ d: SessionDetail) -> some View {
