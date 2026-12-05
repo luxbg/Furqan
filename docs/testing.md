@@ -1,5 +1,10 @@
 # Running tests
 
+In a fresh Git worktree, run `./scripts/dev/bootstrap-worktree.sh` before building
+or testing. It links the Whisper models and static library from the main checkout,
+which must already contain the bundled model and `vendor/whisper/lib/libwhisper-all.a`.
+Run the headless bootstrap self-check with `sh scripts/tests/test_bootstrap_worktree.sh`.
+
 ```
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test -project Quran.xcodeproj -scheme Quran -destination 'platform=macOS'
 ```
