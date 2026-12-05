@@ -50,6 +50,7 @@ struct ContentView: View {
     @State private var hostWindow: NSWindow?
     @State private var previousFirstResponder: NSResponder?
     @FocusState private var overlayFocused: Bool
+    @FocusState private var readingControlFocused: Bool
     @AppStorage(AppLanguage.key) private var language = AppLanguage.systemRawValue
     private let maxMountedSpreads = 6
     /// How many extra spreads beyond the immediate neighbor to
@@ -188,10 +189,7 @@ struct ContentView: View {
         RecitationControlBar(state: recitationBar) {
             startReciting()
         } onStopReciting: {
-            MistakePopover.close()
-            savingModel.begin(saveTicket)
-            recitationSession?.stop()
-            recitationSession = nil
+            stopReciting()
         } onHistory: {
             showHistory()
         } onSettings: {
@@ -355,6 +353,8 @@ struct ContentView: View {
         let text = failure.announcement(in: .current)
         AccessibilityNotification.Announcement(text).post()
     }
+    .focused($readingControlFocused)
+    .focusedSceneValue(\.recitationMenu, recitationMenu)
     .onChange(of: recitationBar.showsWholePage) { MistakePopover.close() }
     .onChange(of: language) { MistakePopover.close() }
     .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
@@ -822,6 +822,35 @@ struct ContentView: View {
         session.start()
     }
 
+    private func stopReciting() {
+        MistakePopover.close()
+        savingModel.begin(saveTicket)
+        recitationSession?.stop()
+        recitationSession = nil
+    }
+
+    private var canUseRecitationCommands: Bool {
+        guard let hostWindow else { return false }
+        return !onboarding.isOpen && hostWindow.attachedSheet == nil && !recitationBar.isPreparing
+    }
+
+    private var canToggleRecitation: Bool { canUseRecitationCommands && !overlayRouter.isOpen && !MicUse.shared.testBusy }
+    private var canShowHistory: Bool { canUseRecitationCommands && !recitationBar.isRecording }
+
+    private func toggleRecitation() {
+        guard canToggleRecitation else { return }
+        if recitationBar.isRecording { recitationBar.done(stopReciting) }
+        else { recitationBar.start(startReciting) }
+    }
+
+    private var recitationMenu: (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?) {
+        (
+            isRecording: recitationBar.isRecording,
+            toggle: canToggleRecitation ? { toggleRecitation() } : nil,
+            history: canShowHistory ? { if canShowHistory { showHistory() } } : nil
+        )
+    }
+
     /// Created on first use: it needs `recitationBar`, which a property initialiser cannot read.
     private var savingModel: SessionSaving {
         if let sessionSaving { return sessionSaving }
@@ -843,16 +872,36 @@ struct ContentView: View {
         return true
     }
 
+    private func hasReadingFocus(in window: NSWindow) -> Bool {
+        if readingControlFocused { return true }
+        if BarShortcut.keepsSpace(window.firstResponder) { return true }
+        // SwiftUI buttons and switches can keep the hosting view as first responder while exposing the focused control to AppKit.
+        guard let element = NSApp.accessibilityApplicationFocusedUIElement() as? NSObject else { return false }
+        let selector = NSSelectorFromString("accessibilityRole")
+        guard element.responds(to: selector),
+              let role = element.perform(selector)?.takeUnretainedValue() as? String else { return false }
+        return [NSAccessibility.Role.button.rawValue, NSAccessibility.Role.checkBox.rawValue, "AXSwitch"].contains(role)
+    }
+
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
-        // Cmd+Y and Cmd+, work with the bar hidden too, so they live here and not on the buttons. Menu-bar items come with #30.
-        // An event is consumed only when it did something; anything else (Cmd+Shift+Y, a refused Cmd+Y) goes on.
-        if event.window === hostWindow, let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode, modifiers: event.modifierFlags) {
+        guard let hostWindow, event.window === hostWindow else { return event }
+        if event.keyCode == 49 {
+            switch BarShortcut.space(modifiers: event.modifierFlags, canToggle: canToggleRecitation, popoverOpen: MistakePopover.isShown,
+                                     hasFocus: hasReadingFocus(in: hostWindow), isRepeat: event.isARepeat) {
+            case .passThrough: return event
+            case .consume: return nil
+            case .toggle: toggleRecitation(); return nil
+            }
+        }
+        // Keep the physical-key fallback for Arabic layouts. Consuming Cmd+Y here prevents a second toggle by the menu.
+        if let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode, modifiers: event.modifierFlags) {
+            if shortcut == .history && !canShowHistory { return event }
             let used = shortcut.perform(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing,
-                                        router: &overlayRouter, openSettings: openSettings)
+                                        isRepeat: event.isARepeat, router: &overlayRouter, openSettings: openSettings)
             return used ? nil : event
         }
         // Esc steps an overlay back; page turns wait until it is closed.
-        switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: event.window != nil && event.window === hostWindow) {
+        switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: true) {
         case .passThrough: return event
         case .consumed: return nil
         case .page: break
