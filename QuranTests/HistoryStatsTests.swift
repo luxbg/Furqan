@@ -133,6 +133,24 @@ final class HistoryStatsTests: XCTestCase {
         XCTAssertEqual(HistoryStats.accuracy(rows, by: .day, calendar: cal()).first?.average ?? 0, 0.85, accuracy: 1e-9)    // (0.9 + 0.8) / 2
     }
 
+    func testSeparateStatsReaderSeesSavedMarksAndUndo() throws {
+        XCTAssertThrowsError(try SessionStore.dashboardData(reading: dir.appendingPathComponent("missing.sqlite").path))
+        let path = dir.appendingPathComponent("history.sqlite").path
+        let store = try SessionStore(path: path)
+        let readerPath = try XCTUnwrap(store.filePath)
+        let id = try save(store, Date())
+        let before = try SessionStore.dashboardData(reading: readerPath).rows
+        XCTAssertEqual(before.map(\.id), [id])
+        XCTAssertEqual(try SessionStore.dashboardData(reading: readerPath).recitedFlats?.sorted(), try store.recitedFlats().sorted())
+        try store.setMarked(sessionID: id, flat: 12, true)
+        let marked = try SessionStore.dashboardData(reading: readerPath).rows
+        XCTAssertEqual(marked.first?.openMistakes, [15])
+        XCTAssertEqual(marked.first?.accuracy ?? 0, 0.9, accuracy: 1e-9)
+        try store.setMarked(sessionID: id, flat: 12, false)
+        XCTAssertEqual(try SessionStore.dashboardData(reading: readerPath).rows, before)
+        XCTAssertNil(try SessionStore(path: ":memory:").filePath)
+    }
+
     private var dir: URL!
     override func setUpWithError() throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("stats-\(UUID().uuidString)")

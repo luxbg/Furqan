@@ -395,19 +395,25 @@ struct HistoryDashboardSlot: View {
         .onReceive(NotificationCenter.default.publisher(for: .sessionMarksChanged)) { _ in marks += 1 }
         .task(id: Reload(pending: pending, store: store.map(ObjectIdentifier.init), hasSessions: hasSessions, day: day, marks: marks)) {
             guard pending == nil else { return }  // the placeholder row is still saving
-            // Off the main actor: the query reads every session, which is slow for a big history. shortcut: shares the store's
-            // connection (sqlite serialises calls); give the reader its own connection if it ever shows contention.
-            nonisolated(unsafe) let store = store
-            let (rows, juz) = await Task.detached(priority: .userInitiated) {
-                let rows = (try? store?.statsRows()) ?? []
-                let juz = (try? store?.recitedFlats()).map { flats in
-                    flats.isEmpty ? JuzProgress.empty : JuzProgress.measure(recitedFlats: flats, juzByFlat: JuzTable.byFlat)
-                }
-                return (rows, juz)
-            }.value
+            // Off the main actor, on a private read-only connection: the queries read every session, which is slow for a big history.
+            let rows: [SessionStatsRow], juz: [JuzProgress]?
+            if let path = store?.filePath {
+                (rows, juz) = await Task.detached(priority: .userInitiated) {
+                    let data = try? SessionStore.dashboardData(reading: path)
+                    return (data?.rows ?? [], data?.recitedFlats.map(Self.juzProgress))
+                }.value
+            } else {
+                // In-memory fixtures are visible only through their owning connection.
+                rows = (try? store?.statsRows()) ?? []
+                juz = (try? store?.recitedFlats()).map(Self.juzProgress)
+            }
             guard !Task.isCancelled else { return }
             model = DashboardModel(rows: rows, now: Date(), calendar: .current, juz: juz, previousJuz: model?.juz)
         }
+    }
+
+    nonisolated private static func juzProgress(_ flats: [Int]) -> [JuzProgress] {
+        flats.isEmpty ? JuzProgress.empty : JuzProgress.measure(recitedFlats: flats, juzByFlat: JuzTable.byFlat)
     }
 
     private struct Reload: Hashable { var pending: PendingSession?; var store: ObjectIdentifier?; var hasSessions: Bool; var day: Date; var marks: Int }
