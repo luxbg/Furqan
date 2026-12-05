@@ -282,11 +282,11 @@ struct RecitationControlBar: View {
                 if state.isRecording {
                     let stats = state.displayStats
                     HStack(alignment: .eyeCentre, spacing: 8) {
-                        if let text = reciteAgainText {
-                            reciteAgainChip(text)
-                        } else if state.eyeHintVisible {
+                        if state.eyeHintVisible {  // the eye's answer outranks the start-verse chip
                             EyeHint(showsWholePage: state.showsWholePage)
                                 .transition(.opacity)
+                        } else if let text = reciteAgainText {
+                            reciteAgainChip(text)
                         } else if state.stallNudgeVisible {
                             StallChip()
                                 .transition(.opacity)
