@@ -78,15 +78,31 @@ final class HistoryStatsTests: XCTestCase {
 
     // MARK: Juz and missed
 
-    func testJuzCoveredFromPages() {
-        let table = JuzTable.load()
-        XCTAssertEqual(table.count, 604)
-        let c = cal()
-        XCTAssertTrue(HistoryStats.juzCovered([], juzOfPage: { table[$0] }).isEmpty)
-        XCTAssertEqual(HistoryStats.juzCovered([row(1, Date(), pages: 1...1)], juzOfPage: { table[$0] }), [1])
-        XCTAssertEqual(HistoryStats.juzCovered([row(1, Date(), pages: 21...22), row(2, Date(), pages: 604...604)], juzOfPage: { table[$0] }), [1, 2, 30])   // page 21 is juz 1, page 22 starts juz 2
-        XCTAssertEqual(HistoryStats.juzCovered([SessionStatsRow(id: 1, date: Date(), firstPage: 5, lastPage: 1, accuracy: 1, openMistakes: [])], juzOfPage: { table[$0] }), [])         // a bad range covers nothing
-        _ = c
+    func testJuzCountsAt98PercentWithoutRoundingUp() {
+        let juzByFlat = Array(repeating: 1, count: 1000)
+        let partial = JuzProgress.measure(recitedFlats: Array(0..<979), juzByFlat: juzByFlat)
+        XCTAssertEqual(partial.count, 30)
+        XCTAssertEqual(partial[0], JuzProgress(recited: 979, total: 1000))
+        XCTAssertFalse(partial[0].isCounted)
+        XCTAssertEqual(partial[0].fill, 0.979, accuracy: 0.0001)
+        XCTAssertFalse(partial[1].isCounted)
+        XCTAssertEqual(partial[1].fill, 0)
+
+        let counted = JuzProgress.measure(recitedFlats: Array(0..<980), juzByFlat: juzByFlat)
+        XCTAssertTrue(counted[0].isCounted)
+        XCTAssertEqual(counted[0].fill, 1)
+    }
+
+    func testJuzMappingFollowsAyahsOnTheSamePage() throws {
+        let db = RecitationResources.database()
+        let before = try XCTUnwrap(db.ayahs.firstIndex { $0.id == 3092 })
+        let after = try XCTUnwrap(db.ayahs.firstIndex { $0.id == 3093 })
+        XCTAssertEqual(db.ayahs[before].startPage, db.ayahs[after].startPage)
+        let byFlat = JuzTable.byFlat
+        XCTAssertEqual(byFlat.count, db.flatWords.count)
+        XCTAssertEqual(Set(byFlat), Set(1...30))
+        XCTAssertEqual(byFlat[db.flatStart(ofAyahIndex: before)], 3)
+        XCTAssertEqual(byFlat[db.flatStart(ofAyahIndex: after)], 4)
     }
 
     func testMostMissedCountsSessionsOnceAndSortsStably() {
@@ -118,19 +134,20 @@ final class HistoryStatsTests: XCTestCase {
     }
 
     func testSeparateStatsReaderSeesSavedMarksAndUndo() throws {
-        XCTAssertThrowsError(try SessionStore.statsRows(reading: dir.appendingPathComponent("missing.sqlite").path))
+        XCTAssertThrowsError(try SessionStore.dashboardData(reading: dir.appendingPathComponent("missing.sqlite").path))
         let path = dir.appendingPathComponent("history.sqlite").path
         let store = try SessionStore(path: path)
         let readerPath = try XCTUnwrap(store.filePath)
         let id = try save(store, Date())
-        let before = try SessionStore.statsRows(reading: readerPath)
+        let before = try SessionStore.dashboardData(reading: readerPath).rows
         XCTAssertEqual(before.map(\.id), [id])
+        XCTAssertEqual(try SessionStore.dashboardData(reading: readerPath).recitedFlats?.sorted(), try store.recitedFlats().sorted())
         try store.setMarked(sessionID: id, flat: 12, true)
-        let marked = try SessionStore.statsRows(reading: readerPath)
+        let marked = try SessionStore.dashboardData(reading: readerPath).rows
         XCTAssertEqual(marked.first?.openMistakes, [15])
         XCTAssertEqual(marked.first?.accuracy ?? 0, 0.9, accuracy: 1e-9)
         try store.setMarked(sessionID: id, flat: 12, false)
-        XCTAssertEqual(try SessionStore.statsRows(reading: readerPath), before)
+        XCTAssertEqual(try SessionStore.dashboardData(reading: readerPath).rows, before)
         XCTAssertNil(try SessionStore(path: ":memory:").filePath)
     }
 

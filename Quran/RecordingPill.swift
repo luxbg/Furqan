@@ -33,8 +33,8 @@ struct ScoreCircle: View {
     static func color(percent: Int) -> Color {
         let t = badness(percent: percent), c = rgb(percent: percent)
         func hex(_ r: Double, _ g: Double, _ b: Double) -> String { String(format: "%02x%02x%02x", Int(r.rounded()), Int(g.rounded()), Int(b.rounded())) }
-        // Light: the same slide between `Theme.good` and `Theme.bad` of a light window.
-        return Theme.dynamic(hex(30 + 135 * t, 107 - 78 * t, 58 - 35 * t), hex(c.r, c.g, c.b))
+        // Light: `Theme.good` or `Theme.bad` of a light window, no slide: between the two it reads brown (#169).
+        return Theme.dynamic(t < 0.5 ? "1e6b3a" : "a51d17", hex(c.r, c.g, c.b))
     }
 
     var body: some View {

@@ -52,6 +52,40 @@
         }
       }
     },
+    "Finish the test in Settings first": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish the test in Settings first"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أنهِ التجربة في الإعدادات أولًا"
+          }
+        }
+      }
+    },
+    "Preview in Arabic": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview in Arabic"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "معاينة بالعربية"
+          }
+        }
+      }
+    },
     "Finish your recitation first": {
       "extractionState": "manual",
       "localizations": {
@@ -600,6 +634,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start reciting"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ التلاوة"
+          }
+        }
+      }
+    },
+    "Start Reciting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Reciting"
           }
         },
         "ar": {
@@ -1802,6 +1853,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "التقدم"
+          }
+        }
+      }
+    },
+    "From verse %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From verse %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "من الآية %@"
           }
         }
       }
@@ -3592,6 +3660,89 @@
         }
       }
     },
+    "Completed juz: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الأجزاء المكتملة: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed juz: %@"
+          }
+        }
+      }
+    },
+    "less than %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أقل من %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "less than %@"
+          }
+        }
+      }
+    },
+    "Juz recited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Juz recited"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الأجزاء المُتلاة"
+          }
+        }
+      }
+    },
+    "%@ of %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ من %2$@"
+          }
+        }
+      }
+    },
+    "Juz %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Juz %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الجزء %@"
+          }
+        }
+      }
+    },
     "Last 5 weeks": {
       "extractionState": "manual",
       "localizations": {
@@ -3673,6 +3824,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "لا سلسلة متواصلة. %@"
+          }
+        }
+      }
+    },
+    "Recite again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recite again"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أعد التلاوة"
           }
         }
       }
@@ -5019,6 +5187,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "يُطبَّق ابتداءً من تلاوتك التالية."
+          }
+        }
+      }
+    },
+    "Start with the page hidden": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start with the page hidden"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ والصفحة مخفية"
+          }
+        }
+      }
+    },
+    "From your next recitation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From your next recitation"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابتداءً من تلاوتك التالية"
           }
         }
       }

@@ -50,6 +50,7 @@ struct ContentView: View {
     @State private var hostWindow: NSWindow?
     @State private var previousFirstResponder: NSResponder?
     @FocusState private var overlayFocused: Bool
+    @FocusState private var readingControlFocused: Bool
     @AppStorage(AppLanguage.key) private var language = AppLanguage.systemRawValue
     private let maxMountedSpreads = 6
     /// How many extra spreads beyond the immediate neighbor to
@@ -61,6 +62,7 @@ struct ContentView: View {
     private static let singlePageMaxWidth: CGFloat = PageFit.singlePageMaxWidth
     private let settings = AppSettings.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var pageBackground: Color { settings.pageShade(dark: colorScheme == .dark).background }
     private func wantsSinglePage(width: CGFloat) -> Bool { settings.pageLayout.usesSinglePage(width: width, autoBelow: Self.singlePageMaxWidth) }
     private static let lastReadPageKey = "lastReadPage"
@@ -118,7 +120,7 @@ struct ContentView: View {
         GeometryReader { stage(size: $0.size) }
     }
 
-    private func stage(size: CGSize) -> some View {
+    private func stageLayout(size: CGSize) -> some View {
         ZStack {
             // Keyed by page number rather than a fixed
             // previous/current/next slot, so a spread that's
@@ -179,19 +181,12 @@ struct ContentView: View {
             preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
         }
     .mushafStage(background: pageBackground, pagesHidden: overlayRouter.isOpen, brightness: settings.brightness) {
-        if let overlay = overlayRouter.current {
-            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting,
-                        pendingSession: recitationBar.pendingSession)
-                .transition(.opacity)
-        }
+        historyOverlay
     } bar: {
         RecitationControlBar(state: recitationBar) {
             startReciting()
         } onStopReciting: {
-            MistakePopover.close()
-            savingModel.begin(saveTicket)
-            recitationSession?.stop()
-            recitationSession = nil
+            stopReciting()
         } onHistory: {
             showHistory()
         } onSettings: {
@@ -207,9 +202,9 @@ struct ContentView: View {
         .disabled(!showsBar)
         .allowsHitTesting(showsBar)
         .accessibilityHidden(!showsBar)
-        .animation(.easeOut(duration: 0.15), value: showsBar)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsBar)
     }
-    .animation(.easeOut(duration: 0.15), value: overlayRouter.current)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: overlayRouter.current)
     .overlay(alignment: .bottom) {
         if let hint = hints.active {
             HintPill(hint: hint).padding(.bottom, 24).transition(.opacity).allowsHitTesting(false)
@@ -219,6 +214,10 @@ struct ContentView: View {
     .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { onboarding.finish(settings: .shared) } })) {
         OnboardingSheet(settings: .shared, begin: { onboarding.finish(settings: .shared) }, skip: { onboarding.finish(settings: .shared) }).appLanguage()
     }
+    }
+
+    private func stage(size: CGSize) -> some View {
+        stageLayout(size: size)
     .onReceive(NotificationCenter.default.publisher(for: Onboarding.reopenNotification)) { _ in reopenOnboarding() }
     .onChange(of: recitationBar.isRecording) { refreshHint() }
     .onChange(of: recitationBar.stats?.mistakes) { refreshHint() }
@@ -329,6 +328,8 @@ struct ContentView: View {
     .onChange(of: overlayRouter.isOpen) { _, open in
         if open { reviewPlayer?.close() } else { refreshAfterDone() }
     }
+    .onChange(of: MicUse.shared.testBusy) { _, busy in if busy { reviewPlayer?.close() } }
+    .onReceive(NotificationCenter.default.publisher(for: MicUse.playbackRefused)) { _ in recitationBar.failToStart(.testRunning) }
     .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
     .overlay(alignment: .bottom) {
         VStack(spacing: 8) {
@@ -353,6 +354,8 @@ struct ContentView: View {
         let text = failure.announcement(in: .current)
         AccessibilityNotification.Announcement(text).post()
     }
+    .focused($readingControlFocused)
+    .focusedSceneValue(\.recitationMenu, recitationMenu)
     .onChange(of: recitationBar.showsWholePage) { MistakePopover.close() }
     .onChange(of: language) { MistakePopover.close() }
     .onChange(of: recitationBar.tracking?.cursor) { _, cursor in
@@ -592,6 +595,7 @@ struct ContentView: View {
                 isOpenerPage: page <= 2,
                 textAlign: singlePage ? .center : (page % 2 == 1 ? .leading : .trailing),
                 wordStates: recitationBar.wordStates(page: page),
+                reciteAgainMark: reciteAgainMark(on: page),
                 accessibilityLabel: String(localized: "Quran page \(page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
                 priority: page == rightPage || page == rightPage + 1 ? .userInitiated : .utility,
                 revealLeadIn: revealLeadIn(page: page),
@@ -793,9 +797,43 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder private var historyOverlay: some View {
+        if let overlay = overlayRouter.current {
+            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting,
+                        pendingSession: recitationBar.pendingSession, canReciteAgain: canReciteAgain, onReciteAgain: reciteAgain)
+                .transition(.opacity)
+        }
+    }
+
+    private var canReciteAgain: Bool {
+        !MicUse.shared.testBusy && !MicUse.shared.readingBusy && !recitationBar.isRecording && !recitationBar.isPreparing
+    }
+
+    private func reciteAgainMark(on page: Int) -> String? {
+        guard page == rightPage || (!singlePage && page == rightPage + 1),
+              let mark = recitationBar.reciteAgain?.mark, mark.page == page else { return nil }
+        return mark.id
+    }
+
+    private func reciteAgain(firstFlat: Int) {
+        guard canReciteAgain,
+              let target = ReciteAgain.target(firstFlat: firstFlat, singlePage: singlePage, database: Self.database,
+                                              endMarkID: PageMarkup.endMarkID) else { return }
+        reviewPlayer?.close()
+        reviewPlayer = nil
+        overlayRouter.close()
+        rightPage = target.rightPage
+        prefetchScenes()
+        registerVisit(rightPage)
+        preload(ahead: rightPage, direction: .forward, count: preloadLookahead)
+        recitationBar.isVisible = true
+        recitationBar.beginPreparing(reciteAgain: target)
+        startReciting()
+    }
+
     /// Starts a session from the bar or from History's empty state.
     private func startReciting() {
-        guard !MicUse.shared.testBusy else { recitationBar.endRecording(); return }  // the Settings test has the microphone (#45)
+        guard !MicUse.shared.testBusy else { recitationBar.failToStart(.testRunning); return }  // the Settings test has the microphone (#45)
         // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
         // instead of the mic (dev/testing).
         var audio: AudioSource = MicrophoneCapture()
@@ -820,6 +858,35 @@ struct ContentView: View {
         session.start()
     }
 
+    private func stopReciting() {
+        MistakePopover.close()
+        savingModel.begin(saveTicket)
+        recitationSession?.stop()
+        recitationSession = nil
+    }
+
+    private var canUseRecitationCommands: Bool {
+        guard let hostWindow else { return false }
+        return !onboarding.isOpen && hostWindow.attachedSheet == nil && !recitationBar.isPreparing
+    }
+
+    private var canToggleRecitation: Bool { canUseRecitationCommands && !overlayRouter.isOpen && !MicUse.shared.testBusy }
+    private var canShowHistory: Bool { canUseRecitationCommands && !recitationBar.isRecording }
+
+    private func toggleRecitation() {
+        guard canToggleRecitation else { return }
+        if recitationBar.isRecording { recitationBar.done(stopReciting) }
+        else { recitationBar.start(startReciting) }
+    }
+
+    private var recitationMenu: (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?) {
+        (
+            isRecording: recitationBar.isRecording,
+            toggle: canToggleRecitation ? { toggleRecitation() } : nil,
+            history: canShowHistory ? { if canShowHistory { showHistory() } } : nil
+        )
+    }
+
     /// Created on first use: it needs `recitationBar`, which a property initialiser cannot read.
     private var savingModel: SessionSaving {
         if let sessionSaving { return sessionSaving }
@@ -841,16 +908,36 @@ struct ContentView: View {
         return true
     }
 
+    private func hasReadingFocus(in window: NSWindow) -> Bool {
+        if readingControlFocused { return true }
+        if BarShortcut.keepsSpace(window.firstResponder) { return true }
+        // SwiftUI buttons and switches can keep the hosting view as first responder while exposing the focused control to AppKit.
+        guard let element = NSApp.accessibilityApplicationFocusedUIElement() as? NSObject else { return false }
+        let selector = NSSelectorFromString("accessibilityRole")
+        guard element.responds(to: selector),
+              let role = element.perform(selector)?.takeUnretainedValue() as? String else { return false }
+        return [NSAccessibility.Role.button.rawValue, NSAccessibility.Role.checkBox.rawValue, "AXSwitch"].contains(role)
+    }
+
     private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
-        // Cmd+Y and Cmd+, work with the bar hidden too, so they live here and not on the buttons. Menu-bar items come with #30.
-        // An event is consumed only when it did something; anything else (Cmd+Shift+Y, a refused Cmd+Y) goes on.
-        if event.window === hostWindow, let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode, modifiers: event.modifierFlags) {
+        guard let hostWindow, event.window === hostWindow else { return event }
+        if event.keyCode == 49 {
+            switch BarShortcut.space(modifiers: event.modifierFlags, canToggle: canToggleRecitation, popoverOpen: MistakePopover.isShown,
+                                     hasFocus: hasReadingFocus(in: hostWindow), isRepeat: event.isARepeat) {
+            case .passThrough: return event
+            case .consume: return nil
+            case .toggle: toggleRecitation(); return nil
+            }
+        }
+        // Keep the physical-key fallback for Arabic layouts. Consuming Cmd+Y here prevents a second toggle by the menu.
+        if let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode, modifiers: event.modifierFlags) {
+            if shortcut == .history && !canShowHistory { return event }
             let used = shortcut.perform(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing,
-                                        router: &overlayRouter, openSettings: openSettings)
+                                        isRepeat: event.isARepeat, router: &overlayRouter, openSettings: openSettings)
             return used ? nil : event
         }
         // Esc steps an overlay back; page turns wait until it is closed.
-        switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: event.window != nil && event.window === hostWindow) {
+        switch overlayRouter.route(keyCode: event.keyCode, inOurWindow: true) {
         case .passThrough: return event
         case .consumed: return nil
         case .page: break

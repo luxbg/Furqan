@@ -78,12 +78,12 @@ final class AudioPaneTests: XCTestCase {
         if let def = d.systemDefault { XCTAssertFalse(def.name.isEmpty) }
     }
 
-    private final class World { var access = MicAccess.authorized; var reciting = false; var made: [String?] = []; var sources: [ToneSource] = []; var fails = false }
+    private final class World { var access = MicAccess.authorized; var reciting = false; var made: [String?] = []; var sources: [ToneSource] = []; var fails = false, silent = false }
 
     private func meter(_ world: World, settings: AppSettings) -> MicMeter {
         let devices = InputDevices(all: [usb, builtIn], systemDefault: builtIn)
         return MicMeter(settings: settings, access: { world.access }, devices: { devices },
-                        makeCapture: { uid in world.made.append(uid); let s = ToneSource(); s.fails = world.fails; world.sources.append(s); return s },
+                        makeCapture: { uid in world.made.append(uid); let s = ToneSource(); s.fails = world.fails; s.silent = world.silent; world.sources.append(s); return s },
                         reciting: { world.reciting })
     }
 
@@ -128,10 +128,14 @@ final class AudioPaneTests: XCTestCase {
         let world = World(), m = meter(world, settings: try settings())
         for _ in 0..<3 { await m.tick(visible: true) }
         world.sources[0].silent = true
+        world.silent = true  // the reopened one delivers nothing either
         for _ in 0..<45 { await m.tick(visible: true) }
         XCTAssertEqual(m.level.verdict, .noSignal)
-        for _ in 0..<10 { await m.tick(visible: true) }
-        XCTAssertEqual(world.made.count, 2)
+        for _ in 0..<60 {
+            await m.tick(visible: true)
+            XCTAssertEqual(m.level.verdict, .noSignal, "a reopen must not go back to Listening and announce No signal again (#170)")
+        }
+        XCTAssertGreaterThanOrEqual(world.made.count, 2)
     }
 
     func testModelSizeIsReadThroughTheBundle() throws {

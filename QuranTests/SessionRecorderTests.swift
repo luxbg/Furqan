@@ -42,6 +42,39 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertEqual(rec.seconds, 4, accuracy: 0.001)
     }
 
+    func testTrackerOffsetMatchesRecordingClockAfterGap() async throws {
+        let recorder = try SessionRecorder(folder: folder)
+        let start = Q.flat(32, 2)
+        let words = (0..<3).map { word(Q.text(start + $0), 10 + $0) }
+        recorder.append(tone(seconds: 1), start: 0)
+        recorder.append(tone(seconds: 1), start: words[0].start) // starts at 3 s, after 2 s of silence
+        let recording = try await recorder.finish()
+
+        var tracker = RecitationTracker(reference: Q.reference)
+        tracker.asr(ASRUpdate(windowID: 0, windowStart: 0, final: words, tentative: []))
+        tracker.end()
+        let record = try XCTUnwrap(SessionRecordBuilder.build(
+            snapshot: tracker.snapshot, database: Q.database, date: Date(),
+            duration: recording.seconds, audioPath: recording.audioPath
+        ))
+        let offset = try XCTUnwrap(record.words.first { $0.flat == start }?.audioOffset)
+        XCTAssertEqual(offset, 3, accuracy: 0.001)
+
+        let url = try RecordingStore.resolve(recording.audioPath, in: folder)
+        let file = try AVAudioFile(forReading: url)
+        let format = file.processingFormat
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1_600))
+        func peak(at seconds: Double) throws -> Float {
+            file.framePosition = AVAudioFramePosition(seconds * format.sampleRate)
+            try file.read(into: buffer)
+            let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+            return (0..<Int(buffer.frameLength)).map { abs(samples[$0]) }.max() ?? 0
+        }
+        // Leave room for AAC priming and compare file samples on either side of the onset.
+        XCTAssertLessThan(try peak(at: offset - 0.2), 0.01)
+        XCTAssertGreaterThan(try peak(at: offset + 0.2), 0.1)
+    }
+
     func testOutOfOrderSurfacesAndDeletesPartialFile() async throws {
         let r = try SessionRecorder(folder: folder)
         r.append(tone(seconds: 1), start: 0)

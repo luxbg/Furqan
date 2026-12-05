@@ -42,6 +42,36 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(s.accuracy, 0.8)
     }
 
+    func testRecitedFlatsAcrossSessionsAndMarks() throws {
+        let store = try SessionStore(path: ":memory:")
+        XCTAssertTrue(try store.recitedFlats().isEmpty)
+        var first = sample()
+        first.words = (10...14).map { WordResult(flat: $0, outcome: $0 == 10 ? .correct : .mistake) }
+        first.mistakes = [
+            MistakeRecord(flat: 11, expected: "a", heard: "b", type: .wrong),
+            MistakeRecord(flat: 12, expected: "a", heard: nil, type: .skipped),
+            MistakeRecord(flat: 13, expected: "a", heard: nil, type: .revealed),
+        ]
+        let id = try store.save(first)
+        XCTAssertEqual(try store.recitedFlats().sorted(), [10, 11, 14])
+
+        try store.setMarked(sessionID: id, flat: 12, true)
+        try store.setMarked(sessionID: id, flat: 13, true)
+        XCTAssertEqual(try store.recitedFlats().sorted(), [10, 11, 12, 13, 14])
+        try store.setMarked(sessionID: id, flat: 12, false)
+        try store.setMarked(sessionID: id, flat: 13, false)
+
+        var second = sample(date: 2000)
+        second.words = [WordResult(flat: 10, outcome: .correct), WordResult(flat: 12, outcome: .correct)]
+        second.mistakes = []
+        let secondID = try store.save(second)
+        XCTAssertEqual(try store.recitedFlats().sorted(), [10, 11, 12, 14])
+        try store.delete(id: secondID)
+        XCTAssertEqual(try store.recitedFlats().sorted(), [10, 11, 14])
+        try store.deleteAll()
+        XCTAssertTrue(try store.recitedFlats().isEmpty)
+    }
+
     func testDeleteCascades() throws {
         let store = try SessionStore(path: ":memory:")
         let id = try store.save(sample()); let keep = try store.save(sample(date: 5))

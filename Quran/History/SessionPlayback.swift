@@ -61,8 +61,10 @@ nonisolated struct PlaybackPlan: Equatable {
         return words.first { $0.time > t }.map { $0.time + 0.3 }
     }
 
-    /// The first mistake playback start after `t`, or nil.
-    func nextMistake(after t: Double) -> Double? { starts.first { $0 > t + 0.1 } }
+    /// The first upcoming mistake with a playback start beyond the last jump.
+    func nextMistake(after t: Double, jumpedStart: Double? = nil) -> Double? {
+        ticks.indices.first { ticks[$0].time > t && starts[$0] > (jumpedStart ?? -1) }.map { starts[$0] }
+    }
 
     /// The current mistake's start once more than a second past it, else the one before it, or nil. Close mistakes have starts
     /// under a second apart, so none is stepped over.
@@ -112,6 +114,7 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     private(set) var speed: Float = 1
     /// The word at the playhead, once it has moved.
     private(set) var playingFlat: Int?
+    private var jumpedStart: Double?
     var duration: Double { clip.duration }
 
     @ObservationIgnored private let clip: ClipPlaying
@@ -137,15 +140,19 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     func seek(to t: Double) {
+        jumpedStart = nil
         position = min(max(t, 0), duration)
         clip.currentTime = position
         playingFlat = plan.flat(at: position)
     }
 
-    var hasNext: Bool { plan.nextMistake(after: position) != nil }
+    private var nextTarget: Double? {
+        plan.nextMistake(after: position, jumpedStart: jumpedStart)
+    }
+    var hasNext: Bool { nextTarget != nil }
     var hasPrevious: Bool { plan.previousMistake(before: position) != nil }
-    func next() { if let t = plan.nextMistake(after: position) { jump(t) } }
-    func previous() { if let t = plan.previousMistake(before: position) { jump(t) } }
+    func next() { if let target = nextTarget { jump(target) } }
+    func previous() { if let target = plan.previousMistake(before: position) { jump(target) } }
 
     /// "Hear it": from just before the word, to just after it. False when the word has no time.
     @discardableResult func hear(flat: Int) -> Bool {
@@ -172,9 +179,15 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
         if let stopAt, position >= stopAt { self.stopAt = nil; pause() }
     }
 
-    private func jump(_ t: Double) { stopAt = nil; seek(to: t); if !isPlaying { resume() } }
+    private func jump(_ t: Double) {
+        stopAt = nil
+        seek(to: t)
+        jumpedStart = t
+        if !isPlaying { resume() }
+    }
 
     @discardableResult private func resume() -> Bool {
+        guard !MicUse.shared.refusePlayback() else { return false }
         clip.rate = speed
         guard clip.play() else { return false }
         isPlaying = true
@@ -187,6 +200,7 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
 
     /// Spoken (no new visuals) when a recording cannot be played: "Hear it" has nothing to show for it otherwise.
     static func announceUnplayable() {
+        guard !MicUse.shared.testBusy else { return }  // refused, not unplayable: the toast says why
         AccessibilityNotification.Announcement(String(localized: "This recording could not be played.", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)).post()
     }
 

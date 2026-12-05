@@ -104,6 +104,75 @@ final class SessionPlaybackTests: XCTestCase {
         p.close()
     }
 
+    func testNextReachesLastMistakeAfterScrubbingIntoItsLeadIn() {
+        let (p, clip, plan) = make()
+        clip.playResult = false
+        p.seek(to: 11.99)
+        XCTAssertEqual(plan.nextMistake(after: p.position), plan.start(of: flat(32, 2, 2)))
+        XCTAssertTrue(p.hasNext)
+        p.next()
+        XCTAssertEqual(p.position, 1 - PlaybackPlan.lead)
+        XCTAssertFalse(p.hasNext)
+
+        p.seek(to: p.position)
+        XCTAssertTrue(p.hasNext)
+        p.seek(to: 12)
+        XCTAssertFalse(p.hasNext)
+    }
+
+    func testRepeatedNextAdvancesThroughOverlappingLeadIns() {
+        var r = record()
+        r.words = (0..<7).map { WordResult(flat: 100 + $0, outcome: .correct, audioOffset: Double($0 + 1)) }
+        r.mistakes = [103, 104, 105].map {
+            MistakeRecord(flat: $0, expected: "x", heard: nil, type: .wrong, audioOffset: nil)
+        }
+        let plan = PlaybackPlan(record: r, database: db)
+        let clip = Clip(), p = SessionPlayer(plan: plan, clip: clip)
+        clip.playResult = false
+        clip.currentTime = 2
+        p.tick()
+
+        for flat in [103, 104, 105] {
+            XCTAssertTrue(p.hasNext)
+            p.next()
+            XCTAssertEqual(p.position, plan.start(of: flat))
+            clip.currentTime += 0.15
+            p.tick()
+        }
+        XCTAssertFalse(p.hasNext)
+
+        p.previous()
+        XCTAssertEqual(p.position, plan.start(of: 104))
+        p.next()
+        XCTAssertEqual(p.position, plan.start(of: 105))
+    }
+
+    func testNextSkipsSharedStartsAndKeepsItsPlaceAfterMarkingCorrect() {
+        var r = record()
+        let skipped = [103, 104, 105]
+        let later = 108
+        r.words = [1.0, 2, 3, 4, 4, 4, 4, 5, 6].enumerated().map { index, time in
+            let flat = 100 + index
+            return WordResult(flat: flat, outcome: skipped.contains(flat) || flat == later ? .mistake : .correct, audioOffset: time)
+        }
+        r.mistakes = skipped.map { MistakeRecord(flat: $0, expected: "x", heard: nil, type: .skipped, audioOffset: 4) }
+        r.mistakes.append(MistakeRecord(flat: later, expected: "x", heard: nil, type: .wrong, audioOffset: 6))
+        let plan = PlaybackPlan(record: r, database: db)
+        let clip = Clip(), p = SessionPlayer(plan: plan, clip: clip)
+        clip.playResult = false
+
+        p.next()
+        XCTAssertEqual(p.position, 1 - PlaybackPlan.lead)
+        p.next()
+        XCTAssertEqual(p.position, 3 - PlaybackPlan.lead)
+
+        r.words[8].markedCorrect = true
+        p.plan = PlaybackPlan(record: r, database: db)
+        XCTAssertFalse(p.hasNext)
+        p.next()
+        XCTAssertEqual(p.position, 3 - PlaybackPlan.lead)
+    }
+
     /// Skipped and hint-shown words do not count as recited, words stamped together count once, untimed words are ignored.
     func testLeadInCountsOnlyRecitedTimes() {
         var r = record()

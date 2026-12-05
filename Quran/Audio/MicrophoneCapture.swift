@@ -31,7 +31,8 @@ nonisolated final class MicrophoneCapture {
     /// invalid (0-channel) format on macOS, and `installTap` with an
     /// invalid format throws an uncaught Objective-C exception that
     /// crashes the process outright, with no dialog and nothing in the UI.
-    func start() async throws {
+    /// `@concurrent`: bringing the engine up takes a moment, and the Audio pane's meter calls this from the main actor (#170).
+    @concurrent func start() async throws {
         try await requestAuthorizationIfNeeded()
 
         let device = InputDevices.current().all.first { $0.uid == deviceUID }

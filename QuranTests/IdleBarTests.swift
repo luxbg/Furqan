@@ -114,7 +114,7 @@ struct IdleBarTests {
         var router = OverlayRouter()
         var settingsCalls = 0
         func run(_ s: BarShortcut, recording: Bool = false, preparing: Bool = false, settings: Bool = false) -> Bool {
-            s.perform(isRecording: recording, isPreparing: preparing, router: &router) { settingsCalls += 1; return settings }
+            s.perform(isRecording: recording, isPreparing: preparing, isRepeat: false, router: &router) { settingsCalls += 1; return settings }
         }
         #expect(run(.history) && router.current == .history)
         #expect(run(.history) && router.current == nil)
@@ -123,6 +123,20 @@ struct IdleBarTests {
         #expect(!run(.settings) && settingsCalls == 1)  // no Settings window yet: not consumed
         #expect(run(.settings, settings: true) && settingsCalls == 2)
         #expect(!run(.settings, recording: true, settings: true) && settingsCalls == 2)
+    }
+
+    @Test(arguments: ["y", "ظ"])
+    func repeatedHistoryShortcutIsConsumedWithoutToggling(characters: String) throws {
+        let shortcut = try #require(BarShortcut(characters: characters, keyCode: 16, modifiers: .command))
+        var router = OverlayRouter()
+        func press(isRepeat: Bool, isRecording: Bool = false) -> Bool {
+            shortcut.perform(isRecording: isRecording, isPreparing: false, isRepeat: isRepeat, router: &router) { false }
+        }
+        #expect(press(isRepeat: false) && router.current == .history)
+        #expect(press(isRepeat: true) && router.current == .history)
+        #expect(press(isRepeat: false) && router.current == nil)
+        #expect(press(isRepeat: true) && router.current == nil)
+        #expect(!press(isRepeat: true, isRecording: true) && router.current == nil)
     }
 
     /// The busy mic's spinner is dark on gold, not the near-invisible default grey.
@@ -139,8 +153,35 @@ struct IdleBarTests {
         #expect(dark > 20)
     }
 
+    @Test func spaceShortcutRespectsFocusAndAvailability() {
+        func action(_ modifiers: NSEvent.ModifierFlags = [], canToggle: Bool = true, popoverOpen: Bool = false,
+                    hasFocus: Bool = false, isRepeat: Bool = false) -> BarShortcut.SpaceAction {
+            BarShortcut.space(modifiers: modifiers, canToggle: canToggle, popoverOpen: popoverOpen, hasFocus: hasFocus, isRepeat: isRepeat)
+        }
+        #expect(action() == .toggle)
+        #expect(action(.capsLock) == .toggle)
+        #expect(action(isRepeat: true) == .consume)
+        #expect(action(canToggle: false) == .passThrough)
+        #expect(action(popoverOpen: true) == .passThrough)
+        #expect(action(hasFocus: true) == .passThrough)
+        #expect(action(hasFocus: true, isRepeat: true) == .passThrough)
+        for modifier: NSEvent.ModifierFlags in [.command, .shift, .option, .control, .function] {
+            #expect(action(modifier) == .passThrough)
+        }
+    }
+
+    @Test func onlyNativeControlsKeepSpace() {
+        let page = NativePageContainer()
+        let key = MistakeKey(id: "word", speech: { nil }, press: { _ in true })
+        #expect(page.access.fallbackFocus === page)
+        #expect(!BarShortcut.keepsSpace(page.access.fallbackFocus))
+        #expect(BarShortcut.keepsSpace(key))
+        #expect(BarShortcut.keepsSpace(NSTextView(frame: .zero)))
+        #expect(BarShortcut.keepsSpace(NSButton(frame: .zero)))
+    }
+
     @Test func labelsAndTooltipsExistInBothLanguages() {
-        for key in ["History", "Start reciting", "Settings", "Loading", "Show history (\u{2318}Y)", "Open settings (\u{2318},)"] {
+        for key in ["History", "Start reciting", "Recitation", "Start Reciting", "Done", "Settings", "Loading", "Show history (\u{2318}Y)", "Open settings (\u{2318},)"] {
             let en = String(localized: String.LocalizationValue(key), bundle: AppLanguage.english.bundle)
             let ar = String(localized: String.LocalizationValue(key), bundle: AppLanguage.arabic.bundle)
             #expect(en == key)

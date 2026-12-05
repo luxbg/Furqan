@@ -58,7 +58,7 @@ nonisolated struct SessionListItem: Equatable {
     var markedCount = 0
 }
 
-/// What the stats layer reads of a session (#53): enough for streaks, averages, juz and most-missed words.
+/// What the stats layer reads of a session (#53): enough for streaks, averages and most-missed words.
 nonisolated struct SessionStatsRow: Equatable {
     var id: Int64
     var date: Date
@@ -130,11 +130,12 @@ nonisolated final class SessionStore {
     // MARK: API
 
     /// Reads from a private connection on the calling executor. Both queries see the same committed snapshot.
-    static func statsRows(reading path: String) throws -> [SessionStatsRow] {
+    /// `recitedFlats` is nil when only that query failed: the rest of the dashboard still shows.
+    static func dashboardData(reading path: String) throws -> (rows: [SessionStatsRow], recitedFlats: [Int]?) {
         let reader = try SessionStore(reading: path)
         try reader.exec("BEGIN")
         // Closing the read connection ends the transaction, including when the query throws.
-        return try reader.statsRows()
+        return (try reader.statsRows(), try? reader.recitedFlats())
     }
 
     /// Saves a finished session with its words and mistakes in one transaction. Returns the new id.
@@ -253,6 +254,22 @@ nonisolated final class SessionStore {
             """, [], { (sqlite3_column_int64($0, 0), Int(sqlite3_column_int($0, 1))) }) { open[id, default: []].append(flat) }
         for i in rows.indices { rows[i].openMistakes = open[rows[i].id] ?? [] }
         return rows
+    }
+
+    /// Distinct flat indices across saved sessions. A skip or hint excludes only that session’s result.
+    func recitedFlats() throws -> [Int] {
+        try query("""
+            SELECT DISTINCT flat FROM (
+                SELECT session_id, flat FROM word_results WHERE outcome IN (?, ?)
+                EXCEPT
+                SELECT m.session_id, m.flat FROM mistakes m
+                JOIN word_results w ON w.session_id = m.session_id AND w.flat = m.flat
+                WHERE m.type IN (?, ?) AND w.marked_correct = 0
+            )
+            """, [.i(WordOutcome.correct.rawValue), .i(WordOutcome.mistake.rawValue),
+                  .t(MistakeType.skipped.rawValue), .t(MistakeType.revealed.rawValue)]) {
+            Int(sqlite3_column_int64($0, 0))
+        }
     }
 
     /// Ids and recording names of sessions dated before `cutoff`.
