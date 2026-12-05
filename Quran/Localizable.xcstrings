@@ -3592,6 +3592,38 @@
         }
       }
     },
+    "Completed juz: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الأجزاء المكتملة: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed juz: %@"
+          }
+        }
+      }
+    },
+    "less than %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أقل من %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "less than %@"
+          }
+        }
+      }
+    },
     "Juz recited": {
       "extractionState": "manual",
       "localizations": {

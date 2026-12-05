@@ -147,19 +147,45 @@ final class HistoryDashboardTests: XCTestCase {
         XCTAssertEqual(en.streakLabel(model([])), "No streak. Longest: 0 days")
     }
 
-    func testJuzAccessibilityUsesPartialProgressAndHistoryDigits() {
+    func testJuzAccessibilityIdentifiesCompletedAndPartialJuz() {
         var juz = JuzProgress.empty
         juz[0] = JuzProgress(recited: 98, total: 100)
         juz[1] = JuzProgress(recited: 9799, total: 10000)
+        juz[2] = JuzProgress(recited: 1, total: 2500)
+        juz[3] = JuzProgress(recited: 1, total: 1000)
+        juz[4] = JuzProgress(recited: 100, total: 100)
         let en = HistoryText(language: .english)
         let ar = HistoryText(language: .arabic, digits: .arabicIndic)
         XCTAssertEqual(en.juzRecited, "Juz recited")
-        XCTAssertEqual(en.juzCount(juz), "1 of 30")
-        XCTAssertEqual(en.partialJuz(juz), "Juz 2, 97.9%")
-        XCTAssertTrue(en.partialJuz(JuzProgress.empty).isEmpty)
+        XCTAssertEqual(en.juzCount(juz), "2 of 30")
+        let value = en.juzAccessibilityValue(juz)
+        XCTAssertTrue(value.hasPrefix("Completed juz: 1 and 5."))
+        XCTAssertTrue(value.contains("Juz 2, 97.9%"))
+        XCTAssertTrue(value.contains("Juz 3, less than 0.1%"))
+        XCTAssertTrue(value.contains("Juz 4, 0.1%"))
+        XCTAssertFalse(value.contains("0.0%"))
+        XCTAssertTrue(en.juzAccessibilityValue(JuzProgress.empty).isEmpty)
         XCTAssertTrue(ar.juzNumber(30).contains("٣٠"))
-        XCTAssertTrue(ar.juzCount(juz).contains("١"))
-        XCTAssertTrue(ar.partialJuz(juz).contains("٩٧"))
+        XCTAssertTrue(ar.juzCount(juz).contains("٢"))
+        let arabicValue = ar.juzAccessibilityValue(juz)
+        XCTAssertTrue(arabicValue.hasPrefix("الأجزاء المكتملة:"))
+        XCTAssertTrue(arabicValue.contains("٥"))
+        XCTAssertTrue(arabicValue.contains("٩٧"))
+        XCTAssertTrue(arabicValue.contains("أقل من"))
+    }
+
+    func testUnavailableJuzRetainsPreviousSuccessfulProgress() {
+        let unavailable = model([])
+        XCTAssertNil(unavailable.juz)
+
+        var progress = JuzProgress.empty
+        progress[0] = JuzProgress(recited: 1, total: 100)
+        let loaded = DashboardModel(rows: [], now: now, calendar: cal, juz: progress)
+        let failed = DashboardModel(rows: [], now: now, calendar: cal, juz: nil, previousJuz: loaded.juz)
+        XCTAssertEqual(failed.juz, progress)
+
+        let cleared = DashboardModel(rows: [], now: now, calendar: cal, juz: JuzProgress.empty, previousJuz: failed.juz)
+        XCTAssertEqual(cleared.juz, JuzProgress.empty)
     }
 
     /// Uses the review sheet PNG convention. ImageRenderer draws the dashboard without a window.

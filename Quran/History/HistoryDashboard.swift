@@ -52,13 +52,14 @@ nonisolated struct DashboardModel {
     let doneToday: Bool
     let hasSessions: Bool
     let days: [Day]
-    let juz: [JuzProgress]
+    /// Nil until the recited-words query first succeeds.
+    let juz: [JuzProgress]?
     private let rows: [SessionStatsRow]
     private let now: Date
     private let calendar: Calendar
 
-    init(rows: [SessionStatsRow], now: Date, calendar: Calendar, juz: [JuzProgress] = JuzProgress.empty) {
-        self.juz = juz
+    init(rows: [SessionStatsRow], now: Date, calendar: Calendar, juz: [JuzProgress]? = nil, previousJuz: [JuzProgress]? = nil) {
+        self.juz = juz ?? previousJuz
         self.rows = rows; self.now = now; self.calendar = calendar
         (current, longest) = HistoryStats.streaks(of: rows.map(\.date), now: now, calendar: calendar)
         hasSessions = !rows.isEmpty
@@ -125,12 +126,18 @@ extension HistoryText {
     func juzCount(_ progress: [JuzProgress]) -> String {
         s("\(num(progress.filter(\.isCounted).count)) of \(num(JuzProgress.numbers.count))")
     }
-    func partialJuz(_ progress: [JuzProgress]) -> String {
-        progress.enumerated().compactMap { index, juz -> String? in
+    func juzAccessibilityValue(_ progress: [JuzProgress]) -> String {
+        let completed = progress.indices.filter { progress[$0].isCounted }.map { num($0 + 1) }
+        let partial = progress.enumerated().compactMap { index, juz -> String? in
             guard juz.recited > 0, juz.total > 0, !juz.isCounted else { return nil }
             let tenths = juz.recited * 1000 / juz.total
-            return s("\(juzNumber(index + 1)), \(exactPercent(Double(tenths) / 10))")
+            let percent = tenths == 0 ? s("less than \(exactPercent(0.1))") : exactPercent(Double(tenths) / 10)
+            return s("\(juzNumber(index + 1)), \(percent)")
         }.formatted(.list(type: .and).locale(locale))
+        guard !completed.isEmpty else { return partial }
+        let numbers = completed.formatted(.list(type: .and).locale(locale))
+        let summary = s("Completed juz: \(numbers)")
+        return partial.isEmpty ? summary : "\(summary). \(partial)"
     }
 
     func streakLabel(_ m: DashboardModel) -> String {
@@ -168,14 +175,14 @@ struct HistoryDashboard: View {
                 HStack(alignment: .top, spacing: 12) { streakCard(text); accuracyCard(text, chart).frame(minWidth: 300) }.fixedSize(horizontal: false, vertical: true)  // both cards as tall as the taller
                 VStack(spacing: 12) { streakCard(text); accuracyCard(text, chart) }
             }
-            juzCard(text)
+            if let juz = model.juz { juzCard(text, juz) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Progress"))
     }
 
-    private func juzCard(_ text: HistoryText) -> some View {
-        let count = text.juzCount(model.juz)
+    private func juzCard(_ text: HistoryText, _ juz: [JuzProgress]) -> some View {
+        let count = text.juzCount(juz)
         return KitCard {
             VStack(spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
@@ -184,10 +191,10 @@ struct HistoryDashboard: View {
                     Text(verbatim: count).font(.title.weight(.semibold)).foregroundStyle(Theme.text)
                 }
                 HStack(spacing: 2) {
-                    ForEach(model.juz.indices, id: \.self) { i in
+                    ForEach(juz.indices, id: \.self) { i in
                         GeometryReader { geo in
                             Theme.raised.overlay(alignment: .leading) {
-                                Theme.goldInk.frame(width: geo.size.width * CGFloat(model.juz[i].fill))
+                                Theme.goldInk.frame(width: geo.size.width * CGFloat(juz[i].fill))
                             }
                             .clipShape(RoundedRectangle(cornerRadius: 2))
                         }
@@ -205,7 +212,7 @@ struct HistoryDashboard: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text.s("\(text.juzRecited), \(count)"))
-        .accessibilityValue(text.partialJuz(model.juz))
+        .accessibilityValue(text.juzAccessibilityValue(juz))
     }
 
     // MARK: Streak
@@ -393,12 +400,13 @@ struct HistoryDashboardSlot: View {
             nonisolated(unsafe) let store = store
             let (rows, juz) = await Task.detached(priority: .userInitiated) {
                 let rows = (try? store?.statsRows()) ?? []
-                let flats = (try? store?.recitedFlats()) ?? []
-                let juz = flats.isEmpty ? JuzProgress.empty : JuzProgress.measure(recitedFlats: flats, juzByFlat: JuzTable.byFlat)
+                let juz = (try? store?.recitedFlats()).map { flats in
+                    flats.isEmpty ? JuzProgress.empty : JuzProgress.measure(recitedFlats: flats, juzByFlat: JuzTable.byFlat)
+                }
                 return (rows, juz)
             }.value
             guard !Task.isCancelled else { return }
-            model = DashboardModel(rows: rows, now: Date(), calendar: .current, juz: juz)
+            model = DashboardModel(rows: rows, now: Date(), calendar: .current, juz: juz, previousJuz: model?.juz)
         }
     }
 
