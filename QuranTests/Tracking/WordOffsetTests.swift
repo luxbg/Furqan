@@ -5,8 +5,8 @@ import XCTest
 final class WordOffsetTests: XCTestCase {
     private let start = Q.flat(32, 2)
 
-    private func locked() -> RecitationTracker {
-        var t = RecitationTracker(reference: Q.reference)
+    private func locked(strictness: StrictnessLevel = .strict) -> RecitationTracker {
+        var t = RecitationTracker(reference: Q.reference, config: TrackerConfig(strictness: strictness))
         t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: (0..<3).map { word(Q.text(start + $0), 1 + $0) }, tentative: []))
         t.clock(20 * blockSamples)
         t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: []))
@@ -37,6 +37,47 @@ final class WordOffsetTests: XCTestCase {
         let s = t.snapshot.committed
         XCTAssertEqual(s.mistakeWords, [c])
         XCTAssertEqual(s.offsets[c], s.attempts.first?.start)
+    }
+
+    func testStickySkipSharesResolvingTime() {
+        var t = locked(strictness: .standard)
+        let c = start + 3
+        let tentative = word(Q.text(c + 1), 30)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [], tentative: [tentative]))
+        XCTAssertEqual(t.snapshot.cursor, c + 2)
+        XCTAssertNil(t.snapshot.committed.offsets[c])
+
+        let revised = word("نَصَرَ", 31)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [revised], tentative: []))
+        t.end()
+        let committed = t.snapshot.committed
+        XCTAssertEqual(committed.cursor, c + 2)
+        XCTAssertTrue(committed.mistakeWords.contains(c))
+        XCTAssertTrue(committed.revealed.contains(c + 1))
+        XCTAssertEqual(committed.offsets[c], revised.start)
+        XCTAssertEqual(committed.offsets[c + 1], revised.start)
+    }
+
+    func testCorrectRetryKeepsWrongAttemptTime() {
+        var t = locked()
+        let c = start + 3
+        let wrong = word("نَصَرَ", 30)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [wrong, word(Q.text(c), 31)], tentative: []))
+        t.end()
+        XCTAssertEqual(t.snapshot.status(of: c), .correctAfterMistake)
+        XCTAssertEqual(t.snapshot.committed.offsets[c], wrong.start)
+    }
+
+    func testHintKeepsItsClockTimeAfterRecitation() {
+        var t = locked()
+        let c = start + 3
+        let hintTime = 25 * blockSamples
+        t.clock(hintTime)
+        t.hint(c)
+        t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [word(Q.text(c), 30)], tentative: []))
+        t.end()
+        XCTAssertTrue(t.snapshot.committed.revealed.contains(c))
+        XCTAssertEqual(t.snapshot.committed.offsets[c], hintTime)
     }
 
     /// First stamp wins: a later replay or repeat never moves a word.
