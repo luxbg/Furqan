@@ -133,6 +133,46 @@ final class TryVerseTests: XCTestCase {
         }
     }
 
+    func testStartPageHiddenSwitchReflectsTheSetting() throws {
+        let suite = "TryVerseTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        let pane = RecitationPane(settings: settings, mic: MicUse())
+            .environment(\.locale, AppLanguage.english.locale)
+            .frame(width: 490)
+            .background(Theme.background)
+
+        func picture() throws -> NSBitmapImageRep {
+            NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: pane).cgImage))
+        }
+        /// Pixels that clearly differ: a re-render of the same state is not byte for byte.
+        func changed(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Int {
+            var n = 0
+            for y in 0..<min(a.pixelsHigh, b.pixelsHigh) {
+                for x in 0..<min(a.pixelsWide, b.pixelsWide) {
+                    guard let p = a.colorAt(x: x, y: y), let q = b.colorAt(x: x, y: y) else { continue }
+                    if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent) + abs(p.blueComponent - q.blueComponent) > 0.1 { n += 1 }
+                }
+            }
+            return n
+        }
+
+        XCTAssertTrue(settings.startPageHidden)
+        let on = try picture()
+        settings.startPageHidden = false
+        XCTAssertGreaterThan(changed(on, try picture()), 100)
+        settings.startPageHidden = true
+        XCTAssertLessThan(changed(on, try picture()), 20)
+
+        for key in ["Start with the page hidden", "From your next recitation"] {
+            XCTAssertEqual(String(localized: String.LocalizationValue(key), bundle: AppLanguage.english.bundle), key)
+            let arabic = String(localized: String.LocalizationValue(key), bundle: AppLanguage.arabic.bundle)
+            XCTAssertFalse(arabic.isEmpty)
+            XCTAssertNotEqual(arabic, key)
+        }
+    }
+
     /// Review pictures, English and Arabic; written only when QURAN_SHOT_DIR is set. The window is never shown.
     func testPictures() async throws {
         guard let dir = ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] else { throw XCTSkip("QURAN_SHOT_DIR not set") }
