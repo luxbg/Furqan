@@ -107,7 +107,6 @@ nonisolated final class SessionStore {
 
     private init(reading path: String) throws {
         guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
-            sqlite3_close(db)
             throw SessionStoreError(message: "open \(path)")
         }
         sqlite3_busy_timeout(db, 5000)

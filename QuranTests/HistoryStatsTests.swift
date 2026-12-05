@@ -118,6 +118,7 @@ final class HistoryStatsTests: XCTestCase {
     }
 
     func testSeparateStatsReaderSeesSavedMarksAndUndo() throws {
+        XCTAssertThrowsError(try SessionStore.statsRows(reading: dir.appendingPathComponent("missing.sqlite").path))
         let path = dir.appendingPathComponent("history.sqlite").path
         let store = try SessionStore(path: path)
         let readerPath = try XCTUnwrap(store.filePath)
