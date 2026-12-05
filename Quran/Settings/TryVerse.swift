@@ -17,6 +17,12 @@ import SwiftUI
     }
     var readingBusy: Bool { readers.contains { $0.state.map { $0.isRecording || $0.isPreparing } ?? false } }
     var testBusy: Bool { testSessions > 0 }
+    /// True while the test has the microphone: nothing may play into it. The reading window then says why (#167).
+    func refusePlayback() -> Bool {
+        if testBusy { NotificationCenter.default.post(name: Self.playbackRefused, object: nil) }
+        return testBusy
+    }
+    static let playbackRefused = Notification.Name("MicUse.playbackRefused")
 }
 
 /// "Try it on a verse" (#45): a read of Al-Fatiha with the current settings, through the same session, tracker and page as the reading
@@ -103,6 +109,7 @@ struct TryVerseView: View {
     let test: TryVerse
     var settings = AppSettings.shared
     let onBack: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var window: NSWindow?
     @State private var keys: Any?
@@ -175,7 +182,8 @@ struct TryVerseView: View {
             }
         }
         .task { scene = await PageScenes.request(page: Self.page, priority: .userInitiated).value }
-        .clipped()
+        .background(settings.pageShade(dark: colorScheme == .dark).background)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay { PageDimmer(brightness: settings.brightness) }
         .mushafLayout()
         .contentShape(Rectangle())
@@ -223,7 +231,11 @@ struct TryVerseView: View {
                     .disabled(MicUse.shared.readingBusy).opacity(MicUse.shared.readingBusy ? 0.4 : 1)
             }
         case .failed(let failure):
-            StartFailureToast(failure: failure, onAction: { act(failure) }, autoDismiss: false)
+            if failure.action == .tryAgain, MicUse.shared.readingBusy {  // Try again would be refused (#167)
+                Text("Finish your recitation first").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+            } else {
+                StartFailureToast(failure: failure, onAction: { act(failure) }, autoDismiss: false)
+            }
         }
     }
 

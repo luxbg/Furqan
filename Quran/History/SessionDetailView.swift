@@ -66,6 +66,7 @@ struct SessionDetailScreen: View {
         }
         .environment(\.locale, history.locale)
         .onDisappear { player?.close() }
+        .onChange(of: MicUse.shared.testBusy) { _, busy in if busy { player?.pause() } }
         .alert("Delete this session?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { deleteSession() }
             Button("Cancel", role: .cancel) {}

@@ -57,7 +57,8 @@ final class MicMeter {
         } else {
             stalled += 1
             if stalled >= 10 { level.add([Float]()) }  // a second with nothing: that is no signal
-            if stalled >= 50 { stop(); target = nil }  // the engine stopped under us (device reconfigured): reopen
+            // The engine stopped under us (device reconfigured): reopen. The level stays, so "No signal" is not announced again.
+            if stalled >= 50 { capture.stop(); self.capture = nil; total = 0; stalled = 0 }
         }
     }
 
