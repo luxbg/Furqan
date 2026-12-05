@@ -35,6 +35,13 @@ struct LocalisationTests {
         #expect(stats(3, .arabic) == "96% \u{00B7} 3 أخطاء")
     }
 
+    @Test func reciteAgainCueFollowsLanguageAndDigitStyle() {
+        let en = HistoryText(language: .english)
+        let ar = HistoryText(language: .arabic, digits: .arabicIndic)
+        #expect(en.s("From verse \(en.num(12))") == "From verse 12")
+        #expect(ar.s("From verse \(ar.num(12))") == "من الآية \u{2068}١٢\u{2069}")
+    }
+
     @Test func languageBundlesExist() {
         for l in AppLanguage.allCases { #expect(l.bundle != .main) }
     }

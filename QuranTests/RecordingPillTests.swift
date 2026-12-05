@@ -128,6 +128,42 @@ struct RecordingPillTests {
         return AppSettings(defaults: defaults)
     }
 
+    @Test func reciteAgainCueWaitsForAWordToShow() {
+        let state = RecitationBarState()
+        let target = ReciteAgain(verse: 3, rightPage: 415, mark: nil)
+        state.beginPreparing(reciteAgain: target)
+        #expect(state.reciteAgain == target)
+        state.tracking = TrackerSnapshot()
+        state.startRecording(settings: isolatedSettings())
+        defer { state.endRecording() }
+        #expect(state.reciteAgain == target)
+
+        var snapshot = TrackerSnapshot(phase: .tracking, statuses: [7: .pending])
+        state.tracking = snapshot
+        #expect(state.reciteAgain == target)
+        snapshot.statuses[7] = .correct
+        state.tracking = snapshot
+        #expect(state.reciteAgain == nil)
+    }
+
+    @Test func reciteAgainCueClearsOnDoneFailureAndOrdinaryStart() {
+        let state = RecitationBarState()
+        let target = ReciteAgain(verse: 3, rightPage: 415, mark: nil)
+        state.beginPreparing(reciteAgain: target)
+        state.startRecording(settings: isolatedSettings())
+        state.endRecording()
+        #expect(state.reciteAgain == nil)
+
+        state.beginPreparing(reciteAgain: target)
+        state.failToStart(.micFailed)
+        #expect(state.reciteAgain == nil)
+
+        state.beginPreparing(reciteAgain: target)
+        state.beginPreparing()
+        #expect(state.reciteAgain == nil)
+        state.endRecording()
+    }
+
     /// Before anything was recited the pill shows 100% and 0 mistakes: that default is intended.
     @Test func emptyStateKeepsTheHundredPercentDefault() {
         let state = RecitationBarState()

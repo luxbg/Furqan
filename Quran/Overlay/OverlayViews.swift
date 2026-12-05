@@ -17,6 +17,8 @@ struct OverlayHost: View {
     @State private var store: SessionStore?
     /// A session still being saved after Stop (set by whoever ends the recording); its placeholder row leads the list.
     var pendingSession: PendingSession?
+    var canReciteAgain = false
+    var onReciteAgain: (Int) -> Void = { _ in }
 
     /// The overlay's usual 48 pt side padding, or the bar's clearance when that is wider.
     static func trailingPadding(sideInset: CGFloat) -> CGFloat { max(48, sideInset) }
@@ -54,7 +56,8 @@ struct OverlayHost: View {
             case .history: HistoryShell(router: router, titleFocused: $titleFocused, hasSessions: hasSessions, onStartReciting: onStartReciting,
                                   store: store, pending: pendingSession ?? Self.debugPending, onOpenSession: { router.wrappedValue.open(.session($0)) })
             case .session(let id): SessionDetailScreen(router: router, titleFocused: $titleFocused, store: store, id: id,
-                                                       fromHistory: router.wrappedValue.sessionOpenedFromHistory)
+                                                       fromHistory: router.wrappedValue.sessionOpenedFromHistory,
+                                                       canReciteAgain: canReciteAgain, onReciteAgain: onReciteAgain)
             }
         }
         .padding(.top, 40).padding(.leading, 48).padding(.trailing, Self.trailingPadding(sideInset: sideInset)).padding(.bottom, 24)

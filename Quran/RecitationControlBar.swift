@@ -13,6 +13,8 @@ import SwiftUI
 final class RecitationBarState {
     var isVisible = true
 
+    private(set) var reciteAgain: ReciteAgain?
+
     var isRecording = false
     /// Between tapping start and the pipeline (models + mic) being ready:
     /// the button shows a spinner and the timer hasn't started.
@@ -117,6 +119,11 @@ final class RecitationBarState {
     var tracking: TrackerSnapshot? {
         didSet {
             renderStates = [:]
+            if reciteAgain != nil, let tracking, tracking.phase == .tracking,
+               !tracking.committed.revealed.isEmpty || !tracking.committed.mistakeWords.isEmpty
+                   || tracking.statuses.values.contains(.correct) {
+                reciteAgain = nil
+            }
             // The blurred hint was said: it shows clear, and the next press hints the next word.
             if let b = blurredHint, let cursor = tracking?.cursor, cursor > b { blurredHint = nil }
         }
@@ -147,7 +154,20 @@ final class RecitationBarState {
 
     func toggle() { isVisible.toggle() }
 
-    func beginPreparing() {
+    func start(_ onStart: () -> Void) {
+        guard !isPreparing else { return }
+        beginPreparing()
+        onStart()
+    }
+
+    func done(_ onStop: () -> Void) {
+        endRecording()
+        beginPreparing()  // until the session has flushed: a new one can't share its model yet
+        onStop()
+    }
+
+    func beginPreparing(reciteAgain: ReciteAgain? = nil) {
+        self.reciteAgain = reciteAgain
         isPreparing = true
         startFailure = nil
     }
@@ -200,6 +220,7 @@ final class RecitationBarState {
     }
 
     func endRecording() {
+        reciteAgain = nil
         isPreparing = false
         isRecording = false
         eyeHintTask?.cancel()
@@ -229,6 +250,28 @@ struct RecitationControlBar: View {
     var onDismissResult: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
+
+    private var reciteAgainText: String? {
+        guard let verse = state.reciteAgain?.verse else { return nil }
+        let language: AppLanguage = locale.language.languageCode?.identifier == "ar" ? .arabic : .english
+        let text = HistoryText(language: language, digits: AppSettings.shared.digitStyle)
+        return text.s("From verse \(text.num(verse))")
+    }
+
+    private func reciteAgainChip(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 14)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 7)
+            .frame(minHeight: 32)
+            .background(Capsule().fill(Theme.surface.opacity(0.96)))
+            .overlay(Capsule().strokeBorder(Theme.goldInk, lineWidth: 1))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 
     var body: some View {
         if state.isVisible {
@@ -239,35 +282,44 @@ struct RecitationControlBar: View {
                 if state.isRecording {
                     let stats = state.displayStats
                     HStack(alignment: .eyeCentre, spacing: 8) {
-                        if state.eyeHintVisible {
+                        if state.eyeHintVisible {  // the eye's answer outranks the start-verse chip
                             EyeHint(showsWholePage: state.showsWholePage)
                                 .transition(.opacity)
+                        } else if let text = reciteAgainText {
+                            reciteAgainChip(text)
                         } else if state.stallNudgeVisible {
                             StallChip()
                                 .transition(.opacity)
                         }
                         RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
                                       nudgesEye: state.stallNudgeVisible && !state.eyeHintVisible,
-                                      onToggleEye: { state.toggleEye() }, onDone: done)
+                                      onToggleEye: { state.toggleEye() }, onDone: { state.done(onStopReciting) })
                     }
                     .padding(.leading, Self.sideMargin)
                     .transition(swap)
                 } else {
                     HStack(spacing: 8) {
-                        if state.afterDone == .tooShort { TooShortChip().transition(.opacity) }
+                        if let text = reciteAgainText {
+                            reciteAgainChip(text)
+                        } else if state.afterDone == .tooShort {
+                            TooShortChip().transition(.opacity)
+                        }
                         VStack(spacing: 14) {
-                            if let result = state.afterDone, result != .tooShort {
+                            if state.reciteAgain == nil, let result = state.afterDone, result != .tooShort {
                                 AfterDonePill(state: result, stats: state.displayStats, onReview: onReview, onRetry: onRetry, onDismiss: onDismissResult)
                                     .transition(swap)
                             }
-                            IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
+                            IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: { state.start(onStartReciting) }, onSettings: onSettings)
                         }
                     }
                     .padding(.leading, Self.sideMargin)
                     .transition(swap)
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: state.isRecording)
+            .onChange(of: reciteAgainText, initial: true) { _, text in
+                if let text { AccessibilityNotification.Announcement(text).post() }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.isRecording)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.afterDone)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.eyeHintVisible)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.stallNudgeVisible)
@@ -280,18 +332,6 @@ struct RecitationControlBar: View {
 
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
-    }
-
-    private func start() {
-        guard !state.isPreparing else { return }
-        state.beginPreparing()
-        onStartReciting()
-    }
-
-    private func done() {
-        state.endRecording()
-        state.beginPreparing()  // until the session has flushed: a new one can't share its model yet
-        onStopReciting()
     }
 }
 
