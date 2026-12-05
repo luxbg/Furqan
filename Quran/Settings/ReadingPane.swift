@@ -4,6 +4,7 @@ import SwiftUI
 /// All three write straight to `AppSettings`; the reading page listens (`ContentView`).
 struct ReadingPane: View {
     var settings = AppSettings.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -38,11 +39,12 @@ struct ReadingPane: View {
 
     private var brightness: some View {
         HStack(spacing: 14) {
-            Text(verbatim: "قُل").font(.custom("Geeza Pro", size: 20)).foregroundStyle(Color(hex: "23211f"))
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: "f6f3ec")))
-                .overlay(PageDimmer(brightness: settings.brightness).clipShape(RoundedRectangle(cornerRadius: 8)))
-                .environment(\.layoutDirection, .rightToLeft)
+            // "قل" as the mushaf draws it (112:1, page 604), on the page colour in use.
+            PagePreview(shade: settings.pageShade(dark: colorScheme == .dark), height: 44, page: 604, groups: ["md-word-003"])
+                .frame(width: 44)
+                .overlay(PageDimmer(brightness: settings.brightness))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Dims the page only, not your Mac’s screen").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)

@@ -5,6 +5,8 @@ enum StartFailure: Equatable {
     case micDenied, micRestricted, modelMissing, micFailed
     /// A save that failed after a newer recitation began (#113): the bar has moved on, so the failure is a toast.
     case saveFailed
+    /// A start or a playback asked for while the Settings test has the microphone (#167).
+    case testRunning
 
     /// What `audio.start()` threw: a refused permission is its own state, anything else is "did not start".
     static func from(audioError error: Error) -> StartFailure {
@@ -30,6 +32,7 @@ enum StartFailure: Equatable {
         case .modelMissing: "The recitation model is missing"
         case .micFailed: "The microphone didn't start"
         case .saveFailed: "Your last session wasn't saved"
+        case .testRunning: "The Settings test is using the microphone"
         }
     }
     var detailKey: String {
@@ -39,6 +42,7 @@ enum StartFailure: Equatable {
         case .modelMissing: "Furqan is incomplete and can't follow your recitation. Reinstall the app to get it back."
         case .micFailed: "Another app may be using it, or no input is selected. Nothing was recorded."
         case .saveFailed: "It is kept until you try again or quit Furqan."
+        case .testRunning: "Finish the test in Settings first"
         }
     }
     /// The toast's one button; the bundled model has no way to be fetched, so that one has none.
@@ -48,7 +52,7 @@ enum StartFailure: Equatable {
         case .micDenied: .openSystemSettings
         case .micFailed: .tryAgain
         case .saveFailed: .retrySave
-        case .modelMissing, .micRestricted: nil   // nothing the person can press: a policy or the install decides
+        case .modelMissing, .micRestricted, .testRunning: nil   // nothing to press here
         }
     }
     var actionKey: String? {

@@ -224,6 +224,7 @@ final class RecordingPlayer: NSObject, AVAudioPlayerDelegate {
     func toggle(id: Int64, audioPath: String) {
         if playingID == id { stop(); return }
         stop()
+        guard !MicUse.shared.refusePlayback() else { return }
         guard let url = folder()?.appendingPathComponent(audioPath), let p = try? AVAudioPlayer(contentsOf: url) else { return }
         p.delegate = self
         guard p.play() else { return }
@@ -317,6 +318,7 @@ struct HistorySessionList: View {
         .task { model.reload() }
         .onChange(of: pending) { _, now in if now == nil { model.reload() } }  // saved: its row replaces the placeholder
         .onDisappear { player.stop() }
+        .onChange(of: MicUse.shared.testBusy) { _, busy in if busy { player.stop() } }
     }
 
     private func play(_ r: HistoryRow) {

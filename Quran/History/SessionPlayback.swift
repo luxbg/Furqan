@@ -175,6 +175,7 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     private func jump(_ t: Double) { stopAt = nil; seek(to: t); if !isPlaying { resume() } }
 
     @discardableResult private func resume() -> Bool {
+        guard !MicUse.shared.refusePlayback() else { return false }
         clip.rate = speed
         guard clip.play() else { return false }
         isPlaying = true
@@ -187,6 +188,7 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
 
     /// Spoken (no new visuals) when a recording cannot be played: "Hear it" has nothing to show for it otherwise.
     static func announceUnplayable() {
+        guard !MicUse.shared.testBusy else { return }  // refused, not unplayable: the toast says why
         AccessibilityNotification.Announcement(String(localized: "This recording could not be played.", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)).post()
     }
 

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// App palette and sizes from the design canvas ("all boards"). Every screen is built from these.
 /// Each colour is a light and a dark one; which shows follows the window's appearance (Settings > Appearance, #50).
-enum Theme {
+nonisolated enum Theme {
     static let background = dynamic("f4f2ec", "242322")
     static let surface = dynamic("ffffff", "2c2b2a")
     static let raised = dynamic("e3dfd5", "3b3a38")
@@ -29,13 +29,13 @@ enum Theme {
     static let cardRadius: CGFloat = 14
     static let floatingShadow = dynamic(NSColor(white: 0, alpha: 0.18), NSColor(white: 0, alpha: 0.45))
 
-    nonisolated static func dynamic(_ light: String, _ dark: String) -> Color { dynamic(nsColor(light), nsColor(dark)) }
+    static func dynamic(_ light: String, _ dark: String) -> Color { dynamic(nsColor(light), nsColor(dark)) }
 
-    private nonisolated static func dynamic(_ light: NSColor, _ dark: NSColor) -> Color {
+    private static func dynamic(_ light: NSColor, _ dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light })
     }
 
-    private nonisolated static func nsColor(_ hex: String) -> NSColor {
+    private static func nsColor(_ hex: String) -> NSColor {
         let v = UInt32(hex, radix: 16) ?? 0
         return NSColor(srgbRed: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
     }
