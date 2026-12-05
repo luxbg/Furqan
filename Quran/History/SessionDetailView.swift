@@ -71,6 +71,7 @@ struct SessionDetailScreen: View {
         }
         .environment(\.locale, history.locale)
         .onDisappear { player?.close() }
+        .onChange(of: MicUse.shared.testBusy) { _, busy in if busy { player?.pause() } }
         .alert("Delete this session?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { deleteSession() }
             Button("Cancel", role: .cancel) {}
@@ -368,7 +369,7 @@ struct SessionDetailScreen: View {
     private func actions(_ m: SessionDetail.Mistake) -> some View {
         HStack(spacing: 8) {
             if let player, player.plan.start(of: m.flat) != nil {
-                Button { if !player.hear(flat: m.flat) { playbackFailed = true } } label: {
+                Button { if !player.hear(flat: m.flat), !MicUse.shared.testBusy { playbackFailed = true } } label: {  // refused: the toast says why
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill").font(.system(size: 10))
                         Text("Hear it").font(.system(size: 13))

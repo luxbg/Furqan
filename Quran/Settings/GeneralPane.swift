@@ -40,13 +40,18 @@ struct GeneralPane: View {
         }
     }
 
+    /// Digits only change in Arabic, so the sample is always Arabic; the English window says so (#145).
     private var preview: some View {
-        let p = DigitPreview(language: shownLanguage, digits: settings.digitStyle)
+        let p = DigitPreview(language: .arabic, digits: settings.digitStyle)
         return HStack(spacing: 18) {
-            Text("Preview").foregroundStyle(Theme.textSecondary)
-            Text("Page \(p.page)")
-            Text("Score \(p.score)")
-            Text(p.dateText)
+            Text(shownLanguage == .arabic ? "Preview" : "Preview in Arabic").foregroundStyle(Theme.textSecondary)
+            HStack(spacing: 18) {
+                Text("Page \(p.page)")
+                Text("Score \(p.score)")
+                Text(p.dateText)
+            }
+            .environment(\.locale, AppLanguage.arabic.locale)
+            .environment(\.layoutDirection, .rightToLeft)
             Spacer(minLength: 0)
         }
         .font(.system(size: 13.5)).foregroundStyle(Theme.text)

@@ -70,21 +70,23 @@ struct AppearancePane: View {
     }
 }
 
-/// The first two ayahs of page 1, drawn by the page renderer's paint rules (real mushaf glyphs) on the shade's background.
+/// A few glyphs of a page (the first two ayahs of page 1 unless told otherwise), drawn by the page renderer's paint rules (real mushaf glyphs) on the shade's background.
 struct PagePreview: View {
     let shade: PageShade
     let height: CGFloat
-    private static let lines = ["md-line-07", "md-line-08"]
-    @State private var scene = PageScenes.cached(page: 1)
+    var page = 1
+    /// SVG group ids: lines or words.
+    var groups = ["md-line-07", "md-line-08"]
+    @State var loaded: SVGScene?
 
     var body: some View {
         Canvas { ctx, size in
-            guard let scene else { return }
-            PageRenderer.drawLines(ctx, scene: scene, lines: Self.lines, in: CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 6), shade: shade)
+            guard let scene = loaded ?? PageScenes.cached(page: page) else { return }
+            PageRenderer.drawLines(ctx, scene: scene, lines: groups, in: CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 6), shade: shade)
         }
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .background(shade.background)
         .environment(\.layoutDirection, .leftToRight)  // a picture of the page: nothing mirrors
-        .task { if scene == nil { scene = await PageScenes.request(page: 1, priority: .userInitiated).value } }
+        .task { loaded = await PageScenes.request(page: page, priority: .userInitiated).value }
     }
 }

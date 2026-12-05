@@ -58,8 +58,8 @@ final class HintTests: XCTestCase {
         XCTAssertEqual(WordRenderState.merged(.hinted, .red), .hinted)
         XCTAssertEqual(WordRenderState.merged(.hintBlurred, .masked), .hintBlurred)
         XCTAssertEqual(WordRenderState.merged(.underlined, .hinted), .underlined)
-        XCTAssertEqual(PageRenderer.stateColor(WordRenderState.hinted.rawValue), Color(hex: "A8326E"))
-        XCTAssertEqual(PageRenderer.stateColor(WordRenderState.hintBlurred.rawValue), Color(hex: "A8326E"))
+        XCTAssertEqual(PageRenderer.stateColor(WordRenderState.hinted.rawValue), Color(hex: "C873D4"))
+        XCTAssertEqual(PageRenderer.stateColor(WordRenderState.hintBlurred.rawValue), Color(hex: "C873D4"))
         XCTAssertFalse(MistakeSpot.isMistake(WordRenderState.hinted.rawValue), "no popover: nothing was heard")
 
         let db = Q.database

@@ -175,6 +175,7 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     private func jump(_ t: Double) { stopAt = nil; seek(to: t); if !isPlaying { resume() } }
 
     @discardableResult private func resume() -> Bool {
+        guard !MicUse.shared.refusePlayback() else { return false }
         clip.rate = speed
         guard clip.play() else { return false }
         isPlaying = true

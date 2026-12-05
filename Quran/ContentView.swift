@@ -333,6 +333,8 @@ struct ContentView: View {
     .onChange(of: overlayRouter.isOpen) { _, open in
         if open { reviewPlayer?.close() } else { refreshAfterDone() }
     }
+    .onChange(of: MicUse.shared.testBusy) { _, busy in if busy { reviewPlayer?.close() } }
+    .onReceive(NotificationCenter.default.publisher(for: MicUse.playbackRefused)) { _ in recitationBar.failToStart(.testRunning) }
     .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
     .overlay(alignment: .bottom) {
         VStack(spacing: 8) {
@@ -447,7 +449,7 @@ struct ContentView: View {
             hear = {
                 reviewPlayer?.close()
                 reviewPlayer = SessionPlayer.open(audioPath: path, plan: PlaybackPlan(record: r, database: Self.database), folder: Self.audioFolder())
-                if reviewPlayer?.hear(flat: flat) != true {
+                if reviewPlayer?.hear(flat: flat) != true, !MicUse.shared.testBusy {  // refused, not unplayable: the toast says why
                     MistakePopover.close()
                     reviewPlaybackFailed = true
                 }
@@ -802,7 +804,7 @@ struct ContentView: View {
 
     /// Starts a session from the bar or from History's empty state.
     private func startReciting() {
-        guard !MicUse.shared.testBusy else { recitationBar.endRecording(); return }  // the Settings test has the microphone (#45)
+        guard !MicUse.shared.testBusy else { recitationBar.failToStart(.testRunning); return }  // the Settings test has the microphone (#45)
         // QURAN_REPLAY_AUDIO=<file>[,speed]: replay a recording
         // instead of the mic (dev/testing).
         var audio: AudioSource = MicrophoneCapture()

@@ -52,6 +52,40 @@
         }
       }
     },
+    "Finish the test in Settings first": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish the test in Settings first"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أنهِ التجربة في الإعدادات أولًا"
+          }
+        }
+      }
+    },
+    "Preview in Arabic": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview in Arabic"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "معاينة بالعربية"
+          }
+        }
+      }
+    },
     "Finish your recitation first": {
       "extractionState": "manual",
       "localizations": {
