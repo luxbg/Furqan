@@ -450,7 +450,6 @@ struct ContentView: View {
                 if reviewPlayer?.hear(flat: flat) != true {
                     MistakePopover.close()
                     reviewPlaybackFailed = true
-                    SessionPlayer.announceUnplayable()
                 }
             }
         }

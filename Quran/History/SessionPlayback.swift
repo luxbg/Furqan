@@ -185,11 +185,6 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
         return true
     }
 
-    /// Spoken (no new visuals) when a recording cannot be played: "Hear it" has nothing to show for it otherwise.
-    static func announceUnplayable() {
-        AccessibilityNotification.Announcement(String(localized: "This recording could not be played.", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)).post()
-    }
-
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in self.pause(); self.position = self.duration; self.playingFlat = nil }
     }
