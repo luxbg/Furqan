@@ -15,6 +15,7 @@ struct ContentView: View {
     /// "I said it right" toast (#66): the flat word just marked, shown with Undo for a few seconds.
     @State private var markToast: Int?
     @State private var reviewPlayer: SessionPlayer?
+    @State private var reviewPlaybackFailed = false
     @State private var dragOffset: CGFloat = 0
     /// Cached from the GeometryReader for use by keyboard-triggered
     /// page turns, which have no geometry of their own to read.
@@ -116,6 +117,9 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { stage(size: $0.size) }
+            .alert("This recording could not be played.", isPresented: $reviewPlaybackFailed) {
+                Button("OK", role: .cancel) {}
+            }
     }
 
     private func stage(size: CGSize) -> some View {
@@ -443,7 +447,11 @@ struct ContentView: View {
             hear = {
                 reviewPlayer?.close()
                 reviewPlayer = SessionPlayer.open(audioPath: path, plan: PlaybackPlan(record: r, database: Self.database), folder: Self.audioFolder())
-                if reviewPlayer?.hear(flat: flat) != true { SessionPlayer.announceUnplayable() }
+                if reviewPlayer?.hear(flat: flat) != true {
+                    MistakePopover.close()
+                    reviewPlaybackFailed = true
+                    SessionPlayer.announceUnplayable()
+                }
             }
         }
         return MistakeActions(marked: recitationBar.markedCorrect.contains(flat), set: { markReview(flat, $0) }, hear: hear)
