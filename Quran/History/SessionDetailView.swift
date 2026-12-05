@@ -12,10 +12,14 @@ nonisolated struct SessionDetailText {
         "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
         "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
         "Delete session", "Delete this session?", "Delete", "Cancel", "OK", "The score and mistakes will be removed. This can’t be undone.", "The score, mistakes and recording will be removed. This can’t be undone.", "This session could not be deleted.", "Playback controls", "Play", "Pause", "Playback speed", "Previous mistake", "Next mistake", "Position in the recording",
-        "Hear it", "I said it right", "Undo", "This session could not be opened.", "Wrong word", "Skipped", "Vowel marks",
+        "Hear it", "This recording could not be played.", "I said it right", "Undo", "This session could not be opened.", "Wrong word", "Skipped", "Vowel marks",
     ]
 
     func reason(_ r: MistakeInfo.Reason) -> String { s(String.LocalizationValue(r.key)) }
+
+    func recordingBannerTitle(hasAudioPath: Bool) -> String {
+        hasAudioPath ? s("This recording could not be played.") : s("Saved without audio")
+    }
 }
 
 /// Session detail (#37, variant C): one column. Score, counts, the mistakes grouped by verse (the verse as the page draws it, red words
@@ -33,6 +37,7 @@ struct SessionDetailScreen: View {
     @State private var loaded = false
     @State private var confirmDelete = false
     @State private var deleteFailed = false
+    @State private var playbackFailed = false
     /// The word just marked correct: the toast with Undo shows until it is undone, replaced, or a few seconds pass.
     @State private var toast: Int?
     /// nil = no recording, or the file is gone: playback and "Hear it" are then hidden.
@@ -49,8 +54,8 @@ struct SessionDetailScreen: View {
                 backButton
                 Spacer(minLength: 12)
                 if record != nil {
-                    Button { confirmDelete = true } label: {
-                        Text("Delete session").font(.system(size: 13)).foregroundStyle(Theme.textSecondary).padding(.horizontal, 14).frame(minHeight: 36)
+                    Button(role: .destructive) { confirmDelete = true } label: {
+                        Text("Delete session").font(.system(size: 13)).foregroundStyle(Theme.bad).padding(.horizontal, 14).frame(minHeight: 36)
                     }
                     .buttonStyle(.plain)
                 }
@@ -73,7 +78,10 @@ struct SessionDetailScreen: View {
             Text(record?.audioPath == nil ? "The score and mistakes will be removed. This can’t be undone." : "The score, mistakes and recording will be removed. This can’t be undone.")
         }
         .alert("This session could not be deleted.", isPresented: $deleteFailed) { Button("OK", role: .cancel) {} }
+        .alert("This recording could not be played.", isPresented: $playbackFailed) { Button("OK", role: .cancel) {} }
         .task(id: "\(id)-\(store != nil)") {
+            player?.close()
+            player = nil
             record = try? store?.session(id: id)
             loaded = true
             if let record, let path = record.audioPath {
@@ -103,7 +111,7 @@ struct SessionDetailScreen: View {
         }
     }
 
-    /// "I said it right" / Undo (#66): stores the override, recomputes the score, reloads the record so every number on the screen follows.
+    /// "I said it right" / Undo (#66): stores the override and reloads the record with the updated score.
     private func mark(_ flat: Int, _ marked: Bool) {
         guard let store else { return }
         guard (try? store.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
@@ -133,7 +141,11 @@ struct SessionDetailScreen: View {
     private func deleteSession() {
         guard let store else { return }
         player?.close()
-        do { try SessionDeletion.delete(id: id, store: store, folder: try? RecordingStore.existingFolder()); router.wrappedValue.back() }
+        do {
+            let folder = record?.audioPath == nil ? nil : try RecordingStore.path(base: nil)
+            try SessionDeletion.delete(id: id, store: store, folder: folder)
+            router.wrappedValue.back()
+        }
         catch { deleteFailed = true }
     }
 
@@ -158,7 +170,7 @@ struct SessionDetailScreen: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     header(record, row: row, detail: detail, t: t)
                     tiles(detail)
-                    if player == nil { noRecordingBanner }
+                    if player == nil { recordingBanner(hasAudioPath: detail.hasRecording) }
                     if detail.isEmpty {
                         emptyState
                     } else {
@@ -228,13 +240,16 @@ struct SessionDetailScreen: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var noRecordingBanner: some View {
+    private func recordingBanner(hasAudioPath: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "speaker.slash").foregroundStyle(Theme.warning).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Saved without audio").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.warning)
-                Text("There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.")
-                    .font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                Text(SessionDetailText(language: language).recordingBannerTitle(hasAudioPath: hasAudioPath))
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.warning)
+                if !hasAudioPath {
+                    Text("There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.")
+                        .font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -349,11 +364,11 @@ struct SessionDetailScreen: View {
         }
     }
 
-    /// "Hear it" plays the word from a few words before it; "I said it right" is #66 (dashed, not wired yet).
+    /// "Hear it" plays the word from a few words before it.
     private func actions(_ m: SessionDetail.Mistake) -> some View {
         HStack(spacing: 8) {
             if let player, player.plan.start(of: m.flat) != nil {
-                Button { if !player.hear(flat: m.flat) { SessionPlayer.announceUnplayable() } } label: {
+                Button { if !player.hear(flat: m.flat) { playbackFailed = true } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill").font(.system(size: 10))
                         Text("Hear it").font(.system(size: 13))
