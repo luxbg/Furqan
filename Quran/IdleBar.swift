@@ -50,8 +50,12 @@ enum BarShortcut: Equatable {
         case passThrough, consume, toggle
     }
 
+    static func keepsSpace(_ responder: NSResponder?) -> Bool {
+        responder is MistakeKey || responder is NSText || responder is NSControl
+    }
+
     static func space(modifiers: NSEvent.ModifierFlags, canToggle: Bool, popoverOpen: Bool, hasFocus: Bool, isRepeat: Bool) -> SpaceAction {
-        guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
+        guard modifiers.intersection([.command, .shift, .option, .control, .function]).isEmpty,
               canToggle, !popoverOpen, !hasFocus else { return .passThrough }
         return isRepeat ? .consume : .toggle
     }
@@ -70,10 +74,12 @@ enum BarShortcut: Equatable {
 
     /// Runs the shortcut and says whether the key was used. Refused (so the key goes on) while a session records or starts:
     /// it needs the page and the bar. Settings is used only if the app had a Settings window to open.
-    func perform(isRecording: Bool, isPreparing: Bool, router: inout OverlayRouter, openSettings: () -> Bool) -> Bool {
+    func perform(isRecording: Bool, isPreparing: Bool, isRepeat: Bool, router: inout OverlayRouter, openSettings: () -> Bool) -> Bool {
         guard !isRecording, !isPreparing else { return false }
         switch self {
-        case .history: router.toggleHistory(); return true
+        case .history:
+            if !isRepeat { router.toggleHistory() }
+            return true
         case .settings: return openSettings()
         }
     }

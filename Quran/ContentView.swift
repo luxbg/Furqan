@@ -872,8 +872,7 @@ struct ContentView: View {
 
     private func hasReadingFocus(in window: NSWindow) -> Bool {
         if readingControlFocused { return true }
-        // Native controls, including the mistake words and field editors, have their own responders.
-        if let responder = window.firstResponder, responder !== window && responder !== window.contentView { return true }
+        if BarShortcut.keepsSpace(window.firstResponder) { return true }
         // SwiftUI buttons and switches can keep the hosting view as first responder while exposing the focused control to AppKit.
         guard let element = NSApp.accessibilityApplicationFocusedUIElement() as? NSObject else { return false }
         let selector = NSSelectorFromString("accessibilityRole")
@@ -896,7 +895,7 @@ struct ContentView: View {
         if let shortcut = BarShortcut(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode, modifiers: event.modifierFlags) {
             if shortcut == .history && !canShowHistory { return event }
             let used = shortcut.perform(isRecording: recitationBar.isRecording, isPreparing: recitationBar.isPreparing,
-                                        router: &overlayRouter, openSettings: openSettings)
+                                        isRepeat: event.isARepeat, router: &overlayRouter, openSettings: openSettings)
             return used ? nil : event
         }
         // Esc steps an overlay back; page turns wait until it is closed.
