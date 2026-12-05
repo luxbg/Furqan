@@ -17,6 +17,11 @@ struct RecitationPane: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text("Strictness"))
             Text("Applies from your next recitation.").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            KitCard {
+                KitRow(title: "Start with the page hidden", subtitle: "From your next recitation") {
+                    Toggle("Start with the page hidden", isOn: Bindable(settings).startPageHidden).toggleStyle(KitSwitchStyle()).labelsHidden()
+                }
+            }
             tryRow.padding(.top, 8)
         }
     }

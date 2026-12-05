@@ -29,10 +29,41 @@ struct QuranApp: App {
         // and that strip still drags the window. The window keeps its title for VoiceOver and the Window menu.
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
+        .commands { RecitationCommands() }
 
         Settings {
             SettingsView().appLanguage()
         }
+    }
+}
+
+private struct RecitationCommands: Commands {
+    @FocusedValue(\.recitationMenu) private var menu
+    @AppStorage(AppLanguage.key) private var storedLanguage = AppLanguage.systemRawValue
+
+    var body: some Commands {
+        let bundle = AppLanguage.resolve(storedLanguage).bundle
+        CommandMenu(String(localized: "Recitation", bundle: bundle)) {
+            Button(menu?.isRecording == true ? String(localized: "Done", bundle: bundle) : String(localized: "Start Reciting", bundle: bundle)) {
+                menu?.toggle?()
+            }
+            .disabled(menu?.toggle == nil)
+
+            Button(String(localized: "History", bundle: bundle)) { menu?.history?() }
+                .keyboardShortcut("y", modifiers: .command)
+                .disabled(menu?.history == nil)
+        }
+    }
+}
+
+private enum RecitationMenuKey: FocusedValueKey {
+    typealias Value = (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?)
+}
+
+extension FocusedValues {
+    var recitationMenu: (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?)? {
+        get { self[RecitationMenuKey.self] }
+        set { self[RecitationMenuKey.self] = newValue }
     }
 }
 

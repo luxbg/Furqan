@@ -610,6 +610,23 @@
         }
       }
     },
+    "Start Reciting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Reciting"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ التلاوة"
+          }
+        }
+      }
+    },
     "Settings": {
       "extractionState": "manual",
       "localizations": {
@@ -5019,6 +5036,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "يُطبَّق ابتداءً من تلاوتك التالية."
+          }
+        }
+      }
+    },
+    "Start with the page hidden": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start with the page hidden"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ والصفحة مخفية"
+          }
+        }
+      }
+    },
+    "From your next recitation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From your next recitation"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابتداءً من تلاوتك التالية"
           }
         }
       }

@@ -139,8 +139,25 @@ struct IdleBarTests {
         #expect(dark > 20)
     }
 
+    @Test func spaceShortcutRespectsFocusAndAvailability() {
+        func action(_ modifiers: NSEvent.ModifierFlags = [], canToggle: Bool = true, popoverOpen: Bool = false,
+                    hasFocus: Bool = false, isRepeat: Bool = false) -> BarShortcut.SpaceAction {
+            BarShortcut.space(modifiers: modifiers, canToggle: canToggle, popoverOpen: popoverOpen, hasFocus: hasFocus, isRepeat: isRepeat)
+        }
+        #expect(action() == .toggle)
+        #expect(action(.capsLock) == .toggle)
+        #expect(action(isRepeat: true) == .consume)
+        #expect(action(canToggle: false) == .passThrough)
+        #expect(action(popoverOpen: true) == .passThrough)
+        #expect(action(hasFocus: true) == .passThrough)
+        #expect(action(hasFocus: true, isRepeat: true) == .passThrough)
+        for modifier: NSEvent.ModifierFlags in [.command, .shift, .option, .control] {
+            #expect(action(modifier) == .passThrough)
+        }
+    }
+
     @Test func labelsAndTooltipsExistInBothLanguages() {
-        for key in ["History", "Start reciting", "Settings", "Loading", "Show history (\u{2318}Y)", "Open settings (\u{2318},)"] {
+        for key in ["History", "Start reciting", "Recitation", "Start Reciting", "Done", "Settings", "Loading", "Show history (\u{2318}Y)", "Open settings (\u{2318},)"] {
             let en = String(localized: String.LocalizationValue(key), bundle: AppLanguage.english.bundle)
             let ar = String(localized: String.LocalizationValue(key), bundle: AppLanguage.arabic.bundle)
             #expect(en == key)

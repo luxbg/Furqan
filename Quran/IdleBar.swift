@@ -46,6 +46,16 @@ enum BarShortcut: Equatable {
         }
     }
 
+    enum SpaceAction: Equatable {
+        case passThrough, consume, toggle
+    }
+
+    static func space(modifiers: NSEvent.ModifierFlags, canToggle: Bool, popoverOpen: Bool, hasFocus: Bool, isRepeat: Bool) -> SpaceAction {
+        guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
+              canToggle, !popoverOpen, !hasFocus else { return .passThrough }
+        return isRepeat ? .consume : .toggle
+    }
+
     /// The hint key (#44): plain H, by the same rule (an Arabic layout falls back to the key at ANSI H). Shift and Option are left alone.
     static func isHint(characters: String?, keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty, let c = characters?.lowercased(), !c.isEmpty else { return false }

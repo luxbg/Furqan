@@ -147,6 +147,18 @@ final class RecitationBarState {
 
     func toggle() { isVisible.toggle() }
 
+    func start(_ onStart: () -> Void) {
+        guard !isPreparing else { return }
+        beginPreparing()
+        onStart()
+    }
+
+    func done(_ onStop: () -> Void) {
+        endRecording()
+        beginPreparing()  // until the session has flushed: a new one can't share its model yet
+        onStop()
+    }
+
     func beginPreparing() {
         isPreparing = true
         startFailure = nil
@@ -248,7 +260,7 @@ struct RecitationControlBar: View {
                         }
                         RecordingPill(percent: stats.percent, mistakes: stats.mistakes, showsWholePage: state.showsWholePage,
                                       nudgesEye: state.stallNudgeVisible && !state.eyeHintVisible,
-                                      onToggleEye: { state.toggleEye() }, onDone: done)
+                                      onToggleEye: { state.toggleEye() }, onDone: { state.done(onStopReciting) })
                     }
                     .padding(.leading, Self.sideMargin)
                     .transition(swap)
@@ -260,7 +272,7 @@ struct RecitationControlBar: View {
                                 AfterDonePill(state: result, stats: state.displayStats, onReview: onReview, onRetry: onRetry, onDismiss: onDismissResult)
                                     .transition(swap)
                             }
-                            IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: start, onSettings: onSettings)
+                            IdleBar(isPreparing: state.isPreparing, onHistory: onHistory, onStart: { state.start(onStartReciting) }, onSettings: onSettings)
                         }
                     }
                     .padding(.leading, Self.sideMargin)
@@ -280,18 +292,6 @@ struct RecitationControlBar: View {
 
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
-    }
-
-    private func start() {
-        guard !state.isPreparing else { return }
-        state.beginPreparing()
-        onStartReciting()
-    }
-
-    private func done() {
-        state.endRecording()
-        state.beginPreparing()  // until the session has flushed: a new one can't share its model yet
-        onStopReciting()
     }
 }
 
