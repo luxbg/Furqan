@@ -108,7 +108,7 @@ final class SessionPlaybackTests: XCTestCase {
         let (p, clip, plan) = make()
         clip.playResult = false
         p.seek(to: 11.99)
-        XCTAssertEqual(plan.nextMistake(after: p.position)?.flat, plan.ticks.last?.flat)
+        XCTAssertEqual(plan.nextMistake(after: p.position), plan.start(of: flat(32, 2, 2)))
         XCTAssertTrue(p.hasNext)
         p.next()
         XCTAssertEqual(p.position, 1 - PlaybackPlan.lead)
@@ -147,6 +147,32 @@ final class SessionPlaybackTests: XCTestCase {
         XCTAssertEqual(p.position, plan.start(of: 105))
     }
 
+    func testNextSkipsSharedStartsAndKeepsItsPlaceAfterMarkingCorrect() {
+        var r = record()
+        let skipped = [103, 104, 105]
+        let later = 108
+        r.words = [1.0, 2, 3, 4, 4, 4, 4, 5, 6].enumerated().map { index, time in
+            let flat = 100 + index
+            return WordResult(flat: flat, outcome: skipped.contains(flat) || flat == later ? .mistake : .correct, audioOffset: time)
+        }
+        r.mistakes = skipped.map { MistakeRecord(flat: $0, expected: "x", heard: nil, type: .skipped, audioOffset: 4) }
+        r.mistakes.append(MistakeRecord(flat: later, expected: "x", heard: nil, type: .wrong, audioOffset: 6))
+        let plan = PlaybackPlan(record: r, database: db)
+        let clip = Clip(), p = SessionPlayer(plan: plan, clip: clip)
+        clip.playResult = false
+
+        p.next()
+        XCTAssertEqual(p.position, 1 - PlaybackPlan.lead)
+        p.next()
+        XCTAssertEqual(p.position, 3 - PlaybackPlan.lead)
+
+        r.words[8].markedCorrect = true
+        p.plan = PlaybackPlan(record: r, database: db)
+        XCTAssertFalse(p.hasNext)
+        p.next()
+        XCTAssertEqual(p.position, 3 - PlaybackPlan.lead)
+    }
+
     /// Skipped and hint-shown words do not count as recited, words stamped together count once, untimed words are ignored.
     func testLeadInCountsOnlyRecitedTimes() {
         var r = record()
@@ -170,9 +196,9 @@ final class SessionPlaybackTests: XCTestCase {
         r.mistakes = [103, 108, 109].map { MistakeRecord(flat: $0, expected: "x", heard: nil, type: .wrong, audioOffset: Double($0 - 100) * 0.6 + 1) }
         let plan = PlaybackPlan(record: r, database: db)
         let a = plan.start(of: 103)!, b = plan.start(of: 108)!, c = plan.start(of: 109)!
-        XCTAssertEqual(plan.previousMistake(before: c)?.start, b)
-        XCTAssertEqual(plan.previousMistake(before: b)?.start, a)
-        XCTAssertEqual(plan.previousMistake(before: c + 1.5)?.start, c)
+        XCTAssertEqual(plan.previousMistake(before: c), b)
+        XCTAssertEqual(plan.previousMistake(before: b), a)
+        XCTAssertEqual(plan.previousMistake(before: c + 1.5), c)
         XCTAssertNil(plan.previousMistake(before: a))
     }
 
