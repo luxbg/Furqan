@@ -336,10 +336,15 @@ struct HistoryDashboardSlot: View {
         .onReceive(NotificationCenter.default.publisher(for: .sessionMarksChanged)) { _ in marks += 1 }
         .task(id: Reload(pending: pending, store: store.map(ObjectIdentifier.init), hasSessions: hasSessions, day: day, marks: marks)) {
             guard pending == nil else { return }  // the placeholder row is still saving
-            // Off the main actor: the query reads every session, which is slow for a big history. shortcut: shares the store's
-            // connection (sqlite serialises calls); give the reader its own connection if it ever shows contention.
-            nonisolated(unsafe) let store = store
-            let rows = await Task.detached(priority: .userInitiated) { (try? store?.statsRows()) ?? [] }.value
+            let rows: [SessionStatsRow]
+            if let path = store?.filePath {
+                rows = await Task.detached(priority: .userInitiated) {
+                    (try? SessionStore.statsRows(reading: path)) ?? []
+                }.value
+            } else {
+                // In-memory fixtures are visible only through their owning connection.
+                rows = (try? store?.statsRows()) ?? []
+            }
             guard !Task.isCancelled else { return }
             model = DashboardModel(rows: rows, now: Date(), calendar: .current)
         }

@@ -83,6 +83,11 @@ nonisolated struct SessionStoreError: Error { let message: String }
 nonisolated final class SessionStore {
     static let schemaVersion = 2
     private var db: OpaquePointer?
+    /// SQLite's absolute filename, or nil for an in-memory or temporary database.
+    var filePath: String? {
+        guard let filename = sqlite3_db_filename(db, "main"), filename.pointee != 0 else { return nil }
+        return String(cString: filename)
+    }
 
     /// `path` ":memory:" for tests; nil = `~/Library/Application Support/<bundle>/history.sqlite`.
     init(path: String? = nil) throws {
@@ -98,6 +103,14 @@ nonisolated final class SessionStore {
         sqlite3_busy_timeout(db, 5000)
         try exec("PRAGMA foreign_keys = ON")
         try migrate()
+    }
+
+    private init(reading path: String) throws {
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            sqlite3_close(db)
+            throw SessionStoreError(message: "open \(path)")
+        }
+        sqlite3_busy_timeout(db, 5000)
     }
 
     deinit { sqlite3_close(db) }
@@ -116,6 +129,14 @@ nonisolated final class SessionStore {
     }
 
     // MARK: API
+
+    /// Reads from a private connection on the calling executor. Both queries see the same committed snapshot.
+    static func statsRows(reading path: String) throws -> [SessionStatsRow] {
+        let reader = try SessionStore(reading: path)
+        try reader.exec("BEGIN")
+        // Closing the read connection ends the transaction, including when the query throws.
+        return try reader.statsRows()
+    }
 
     /// Saves a finished session with its words and mistakes in one transaction. Returns the new id.
     @discardableResult
