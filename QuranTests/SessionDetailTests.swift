@@ -205,6 +205,14 @@ final class SessionDetailTests: XCTestCase {
 
     // MARK: Text
 
+    func testRecordingBannerDistinguishesUnavailableAudioFromNoAudio() {
+        for language in AppLanguage.allCases {
+            let text = SessionDetailText(language: language)
+            XCTAssertEqual(text.recordingBannerTitle(hasAudioPath: true), text.s("This recording could not be played."))
+            XCTAssertEqual(text.recordingBannerTitle(hasAudioPath: false), text.s("Saved without audio"))
+        }
+    }
+
     func testEveryStringHasAnArabicTranslation() {
         let en = SessionDetailText(language: .english), ar = SessionDetailText(language: .arabic)
         for key in SessionDetailText.keys {
@@ -248,6 +256,13 @@ final class SessionDeletionTests: XCTestCase {
         let store = try SessionStore(path: ":memory:")
         let id = try save(store, audio: "gone.m4a")
         XCTAssertTrue(try SessionDeletion.delete(id: id, store: store, folder: dir))
+        XCTAssertNil(try store.session(id: id))
+    }
+
+    func testMissingRecordingsFolderStillDeletesTheRow() throws {
+        let store = try SessionStore(path: ":memory:")
+        let id = try save(store, audio: "gone.m4a")
+        XCTAssertTrue(try SessionDeletion.delete(id: id, store: store, folder: dir.appendingPathComponent("missing")))
         XCTAssertNil(try store.session(id: id))
     }
 

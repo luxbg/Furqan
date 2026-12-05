@@ -78,6 +78,13 @@ final class SessionPlaybackTests: XCTestCase {
         XCTAssertFalse(p.isPlaying)
     }
 
+    func testHearItReportsPlaybackFailureForATimedWord() {
+        let (p, clip, _) = make()
+        clip.playResult = false
+        XCTAssertFalse(p.hear(flat: flat(32, 2, 2)))
+        XCTAssertFalse(p.isPlaying)
+    }
+
     func testHearItStartsBeforeWordAndStopsAfterIt() {
         let (p, clip, _) = make()
         XCTAssertTrue(p.hear(flat: flat(32, 2, 2)))
