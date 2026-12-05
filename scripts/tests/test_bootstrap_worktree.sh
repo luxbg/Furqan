@@ -55,4 +55,28 @@ bootstrap_in "$worktree"
 mv "$worktree/$extra" "$temp/local model"
 bootstrap_in "$worktree"
 [ "$(readlink "$worktree/$extra")" = "$main/$extra" ]
+
+mkdir "$temp/bin"
+cat > "$temp/bin/git" <<'STUB'
+#!/bin/sh
+set -eu
+if [ "$1" = clone ]; then
+    mkdir -p "$4/include" "$4/ggml/include"
+    touch "$4/include/whisper.h"
+    for header in ggml ggml-cpu ggml-backend ggml-alloc gguf; do
+        touch "$4/ggml/include/$header.h"
+    done
+fi
+STUB
+printf '#!/bin/sh\nexit 0\n' > "$temp/bin/cmake"
+cat > "$temp/bin/libtool" <<'STUB'
+#!/bin/sh
+printf 'rebuilt archive\n' > "$3"
+STUB
+chmod +x "$temp/bin/git" "$temp/bin/cmake" "$temp/bin/libtool"
+cp "$repo/scripts/build_whisper.sh" "$worktree/scripts/build_whisper.sh"
+PATH="$temp/bin:$PATH" sh "$worktree/scripts/build_whisper.sh"
+[ "$(cat "$main/$archive")" = 'archive' ]
+[ ! -L "$worktree/$library" ]
+[ "$(cat "$worktree/$archive")" = 'rebuilt archive' ]
 printf 'Bootstrap self-check passed.\n'
