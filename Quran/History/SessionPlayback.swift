@@ -61,14 +61,20 @@ nonisolated struct PlaybackPlan: Equatable {
         return words.first { $0.time > t }.map { $0.time + 0.3 }
     }
 
-    /// The first mistake playback start after `t`, or nil.
-    func nextMistake(after t: Double) -> Double? { starts.first { $0 > t + 0.1 } }
+    /// The first upcoming tick after the playhead and any mistake already jumped to.
+    func nextMistake(after t: Double, afterFlat flat: Int? = nil) -> (flat: Int, start: Double)? {
+        let jumped = ticks.firstIndex { $0.flat == flat }
+        guard let i = ticks.indices.first(where: { $0 > (jumped ?? -1) && ticks[$0].time > t }) else { return nil }
+        return (ticks[i].flat, starts[i])
+    }
 
     /// The current mistake's start once more than a second past it, else the one before it, or nil. Close mistakes have starts
     /// under a second apart, so none is stepped over.
-    func previousMistake(before t: Double) -> Double? {
-        guard let current = starts.last(where: { $0 <= t + 0.05 }) else { return nil }
-        return t - current > 1 ? current : starts.last { $0 < current - 0.05 }
+    func previousMistake(before t: Double) -> (flat: Int, start: Double)? {
+        guard let current = starts.lastIndex(where: { $0 <= t + 0.05 }) else { return nil }
+        let start = starts[current]
+        let target = t - start > 1 ? current : starts.lastIndex { $0 < start - 0.05 }
+        return target.map { (ticks[$0].flat, starts[$0]) }
     }
 
     /// Verse of the word at `t`, for the scrubber's spoken value.
@@ -112,6 +118,7 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     private(set) var speed: Float = 1
     /// The word at the playhead, once it has moved.
     private(set) var playingFlat: Int?
+    private var jumpedMistakeFlat: Int?
     var duration: Double { clip.duration }
 
     @ObservationIgnored private let clip: ClipPlaying
@@ -137,15 +144,19 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     func seek(to t: Double) {
+        jumpedMistakeFlat = nil
         position = min(max(t, 0), duration)
         clip.currentTime = position
         playingFlat = plan.flat(at: position)
     }
 
-    var hasNext: Bool { plan.nextMistake(after: position) != nil }
+    private var nextTarget: (flat: Int, start: Double)? {
+        plan.nextMistake(after: position, afterFlat: jumpedMistakeFlat)
+    }
+    var hasNext: Bool { nextTarget != nil }
     var hasPrevious: Bool { plan.previousMistake(before: position) != nil }
-    func next() { if let t = plan.nextMistake(after: position) { jump(t) } }
-    func previous() { if let t = plan.previousMistake(before: position) { jump(t) } }
+    func next() { if let target = nextTarget { jump(target) } }
+    func previous() { if let target = plan.previousMistake(before: position) { jump(target) } }
 
     /// "Hear it": from just before the word, to just after it. False when the word has no time.
     @discardableResult func hear(flat: Int) -> Bool {
@@ -172,7 +183,12 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
         if let stopAt, position >= stopAt { self.stopAt = nil; pause() }
     }
 
-    private func jump(_ t: Double) { stopAt = nil; seek(to: t); if !isPlaying { resume() } }
+    private func jump(_ target: (flat: Int, start: Double)) {
+        stopAt = nil
+        seek(to: target.start)
+        jumpedMistakeFlat = target.flat
+        if !isPlaying { resume() }
+    }
 
     @discardableResult private func resume() -> Bool {
         clip.rate = speed
