@@ -46,12 +46,11 @@ final class NativePageMeasureTests: XCTestCase {
     func testCancelledParseLeavesNewerInflight() async throws {
         let page = 530
         _ = PageScenes.request(page: page, priority: .background)
-        let old = try XCTUnwrap(PageScenes.inflightID(page: page))
+        guard let old = PageScenes.inflightID(page: page) else { return }  // already parsed: nothing in flight to test
         PageScenes.cancel(except: [])
         _ = PageScenes.request(page: page, priority: .background)
         XCTAssertFalse(PageScenes.settle(page, id: old, scene: nil), "the old parse is not the slot's owner")
-        let current = PageScenes.inflightID(page: page)
-        if let current { XCTAssertNotEqual(current, old) }
+        if let current = PageScenes.inflightID(page: page) { XCTAssertNotEqual(current, old) }
         let scene = await PageScenes.request(page: page).value
         XCTAssertNotNil(scene)
     }

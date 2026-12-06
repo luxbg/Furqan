@@ -86,7 +86,7 @@ final class NativePageContainer: NSView {
     /// of words changes.
     func refreshAccessibility() {
         guard mistakeSpeech != nil else { access.show([]); return }
-        let words = spots().map { (id: $0.id, rect: $0.rect) }.filter { bounds.intersects($0.rect) }  // never one off screen
+        let words = spots().map { (id: $0.id, rect: $0.rect) }.filter { bounds.intersects($0.rect) && mistakeSpeech?($0.id) != nil }  // never one off screen, nor one nothing can be said of (a marked word's stop mark)
         access.show(words) { [weak self] id, _ in
             MistakeKey(id: id, speech: { [weak self] in self?.mistakeSpeech?(id) }, press: { [weak self] rect in
                 guard let self else { return false }
