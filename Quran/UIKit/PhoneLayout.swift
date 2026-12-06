@@ -29,10 +29,16 @@ enum PhoneLayout {
 
 /// Our own small clock on the phone's header (the system status bar is hidden on a notch phone): the minute, in the system's 12/24 h.
 struct PhoneClock: View {
+    /// The system's 12/24 h; the digits follow the Numbers setting (it only applies in Arabic, as everywhere else).
+    private static var locale: Locale {
+        var c = Locale.Components(locale: .autoupdatingCurrent)
+        if AppLanguage.current == .arabic { c.numberingSystem = AppSettings.shared.digitStyle == .arabicIndic ? .init("arab") : .init("latn") }
+        return Locale(components: c)
+    }
     var body: some View {
         TimelineView(.everyMinute) { context in
             Text(context.date, format: .dateTime.hour().minute())
-                .environment(\.locale, .autoupdatingCurrent)
+                .environment(\.locale, Self.locale)
                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
         }

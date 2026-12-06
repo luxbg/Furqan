@@ -194,10 +194,11 @@ nonisolated struct PageGeometry {
             // header: two crops, `min(208, 40%)` wide and 26 tall, space-between with the frame, else centred with a gap
             if phone {
                 let edge = baseX + (band > 0 ? Phone.cornerInset : 0)  // the screen corner rounds in under the names
-                let w = band > 0 ? max(min(120, (rowW - Phone.shoulderGap) / 2 - edge), 40) : min(120, 0.4 * rowW)
-                let y = band > 0 ? band / 2 - Phone.headerGlyph / 2 : 3
-                if let sur { surah = Crop(viewBox: sur.view, box: snapped(CGRect(x: edge, y: y, width: w, height: Phone.headerGlyph)), alignX: 0) }
-                if let juzR { juz = Crop(viewBox: juzR.view, box: snapped(CGRect(x: rowW - edge - w, y: y, width: w, height: Phone.headerGlyph)), alignX: 1) }
+                let w = band > 0 ? max((rowW - Phone.shoulderGap) / 2 - edge, 40) : min(120, 0.4 * rowW)  // the whole shoulder; the crop fits its box, so the longest name just fills the width
+                let gh = band > 0 ? band - 14 : Phone.headerGlyph  // the box is as tall as the band allows
+                let y = band > 0 ? (band - gh) / 2 : 3
+                if let sur { surah = Crop(viewBox: sur.view, box: snapped(CGRect(x: edge, y: y, width: w, height: gh)), alignX: 0) }
+                if let juzR { juz = Crop(viewBox: juzR.view, box: snapped(CGRect(x: rowW - edge - w, y: y, width: w, height: gh)), alignX: 1) }
             } else if !opener {
                 let cw = rowW - headerPadding.left - headerPadding.right
                 // the gap holds in both layouts, and the crops shrink to leave it
