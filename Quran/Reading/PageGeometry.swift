@@ -43,7 +43,7 @@ nonisolated struct PageGeometry {
     /// `band` (a notch phone) is the height of the strip beside the Dynamic Island: the names sit on its shoulders with our clock between them
     /// on one row below it (`PhoneLayout.rowCentre`), and the text starts `rowGap` below that row's centre. 0 = a thin header row with the clock in it.
     enum Phone {
-        static let rowGap: CGFloat = 12, shoulderGap: CGFloat = 140, cornerInset: CGFloat = 8, shoulderName: CGFloat = 16
+        static let rowGap: CGFloat = 14, shoulderGap: CGFloat = 140, cornerInset: CGFloat = 8, shoulderName: CGFloat = 16
         static let margin: CGFloat = 6, header: CGFloat = 18, footer: CGFloat = 18, headerGlyph: CGFloat = 11, pad: CGFloat = 2
     }
 
