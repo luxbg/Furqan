@@ -40,8 +40,8 @@ nonisolated struct PageGeometry {
     var headerPadding = (left: CGFloat(0), right: CGFloat(0))
 
     /// The phone page (one page, no frame): points of margin, header and footer rows, and page-unit padding above and below the text.
-    /// `band` (a notch phone) is the height of the strip beside the Dynamic Island: the names sit on its shoulders with our clock between them
-    /// on its shoulders, our clock centred in the gap below, and the content starts at `PhoneLayout.contentTop`. 0 = a thin header row with the clock in it.
+    /// `band` (a notch phone) is the height of the strip beside the Dynamic Island: the names sit on its shoulders, our clock is centred in the
+    /// gap below, and the content starts at `PhoneLayout.contentTop`. 0 = a thin header row with the clock in it.
     enum Phone {
         static let shoulderGap: CGFloat = 140, cornerInset: CGFloat = 8, shoulderName: CGFloat = 16
         static let margin: CGFloat = 6, header: CGFloat = 18, footer: CGFloat = 18, headerGlyph: CGFloat = 11, pad: CGFloat = 2
@@ -122,7 +122,7 @@ nonisolated struct PageGeometry {
                 let k = max(size.width - 2 * Phone.margin, 1) / inner.width
                 let room = max(size.height - (band > 0 ? PhoneLayout.contentTop(height: size.height, band: band) : Phone.header) - Phone.footer, 1) / k - (inner.height + 2 * Phone.pad)
                 let n = CGFloat(s.lines.count)
-                let extra = opener ? 0 : max(room, -0.05 * inner.height)  // a little tighter than the page's own pitch when the lower header needs it; the openers keep theirs (step 3) and sit centred
+                let extra = opener ? 0 : max(room, band > 0 ? -0.05 * inner.height : 0)  // a little tighter than the page's own pitch when the lower header needs it; the openers keep theirs (step 3) and sit centred
                 for (i, l) in s.lines.enumerated() { lineShift[l, default: 0] += extra * CGFloat(i) / (n - 1) }
             }
         }
