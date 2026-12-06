@@ -63,7 +63,7 @@ struct OverlayHost: View {
         }
         .padding(.top, phone ? 8 : 40).padding(.leading, phone ? 16 : 48).padding(.trailing, phone ? 16 : Self.trailingPadding(sideInset: sideInset)).padding(.bottom, phone ? 8 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background { Theme.background.ignoresSafeArea() }  // opaque: nothing reaches the page below; on the phone it is the whole screen
+        .background { Theme.background.ignoresSafeArea(edges: phone ? .all : []) }  // opaque: nothing reaches the page below; on the phone it is the whole screen
         .contentShape(Rectangle())  // and no click gets through either
         // Not .isModal: that would hide the recitation bar (a sibling) from VoiceOver; the page is hidden separately.
         .accessibilityAction(.escape) { router.wrappedValue.back() }

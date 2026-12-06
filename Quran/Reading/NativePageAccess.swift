@@ -153,7 +153,7 @@ final class NativePageContainer: UIView {
 
     override func layoutSubviews() { super.layoutSubviews(); refreshAccessibility() }
 
-    func spots() -> [MistakeSpot] { model.spots(size: bounds.size, scale: window?.screen.scale ?? 2) }
+    func spots() -> [MistakeSpot] { model.spots(size: bounds.size, scale: traitCollection.displayScale) }
 
     /// One accessibility element per mistake word on screen, laid over the word.
     func refreshAccessibility() {
@@ -173,7 +173,15 @@ final class NativePageContainer: UIView {
             }
             return e
         }
-        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+}
+
+private extension UIView {
+    /// Not hidden itself or through an ancestor, and not faded out: a page mounted off screen never takes a tap.
+    var isVisibleOnScreen: Bool {
+        var v: UIView? = self
+        while let view = v { if view.isHidden || view.alpha < 0.01 { return false }; v = view.superview }
+        return true
     }
 }
 
@@ -189,7 +197,7 @@ enum NativePageRegistry {
     /// Is the window point over a red word on any visible page? If so reports it to that page's `onMistakeTap` and calls `completion(true)`.
     @MainActor static func hitTestMistake(atWindowPoint windowPoint: CGPoint, completion: @escaping (Bool) -> Void) {
         for view in live.allObjects {
-            guard view.window != nil, !view.isHidden else { continue }
+            guard view.window != nil, view.isVisibleOnScreen else { continue }
             let p = view.convert(windowPoint, from: nil)
             guard view.bounds.contains(p), let spot = MistakeSpot.hit(view.spots(), at: p), view.onMistakeTap(spot.id, spot.rect, view) else { continue }
             return completion(true)

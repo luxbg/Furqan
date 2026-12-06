@@ -162,17 +162,22 @@ struct ContentView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .gesture(dragGesture(width: size.width))
+                #if os(macOS)
                 .simultaneousGesture(
-                    SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+                    TapGesture().onEnded {
                         // This layer takes every click, so a click on a red word is forwarded to its page.
                         guard recitationBar.mistakesReachable, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
-                        #if os(macOS)
                         NativePageRegistry.hitTestMistake(in: hostWindow) { if !$0 { toggleBar() } }
-                        #else
-                        NativePageRegistry.hitTestMistake(atWindowPoint: tap.location) { if !$0 { toggleBar() } }
-                        #endif
                     }
                 )
+                #else
+                .simultaneousGesture(
+                    SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+                        guard recitationBar.mistakesReachable, !overlayRouter.isOpen else { return toggleBar() }
+                        NativePageRegistry.hitTestMistake(atWindowPoint: tap.location) { if !$0 { toggleBar() } }
+                    }
+                )
+                #endif
         }
         .frame(width: size.width, height: size.height)
         .onAppear {
@@ -232,7 +237,7 @@ struct ContentView: View {
     .fullScreenCover(isPresented: $showsSettings) { PhoneSettings { showsSettings = false }.appLanguage() }
     .sheet(item: $phoneMistake) { m in
         MistakeCard(info: m.info, actions: m.actions, close: { phoneMistake = nil }).appLanguage()
-            .presentationDetents([.height(m.actions == nil ? 230 : 290)]).presentationDragIndicator(.visible)
+            .presentationDetents([.fraction(m.actions == nil ? 0.32 : 0.4), .large]).presentationDragIndicator(.visible)
     }
     #endif
     .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { onboarding.finish(settings: .shared) } })) {
@@ -464,7 +469,7 @@ struct ContentView: View {
         if hints.active == .redWord { actedOnHint(.redWord) }
         return true
         #else
-        guard let snapshot = recitationBar.tracking,
+        guard PhoneLayout.isPhone, let snapshot = recitationBar.tracking,
               let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
         phoneMistake = PhoneMistake(info: info, actions: reviewActions(flat: info.flat))
         if hints.active == .redWord { actedOnHint(.redWord) }
@@ -964,6 +969,7 @@ struct ContentView: View {
         NSApp.activate(ignoringOtherApps: true)
         return true
         #elseif os(iOS)
+        guard PhoneLayout.isPhone else { return false }
         showsSettings = true
         return true
         #else
