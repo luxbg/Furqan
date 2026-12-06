@@ -61,7 +61,14 @@ nonisolated final class MicrophoneCapture {
         try Self.open(wantsChosen: deviceUID != nil, fallsBack: fallsBack, chosen: port.map { port in {
             try session.setPreferredInput(port)
             try self.run()
-        } }, systemDefault: { try self.run() })
+        } }, systemDefault: {
+            if port != nil {   // the chosen input failed after `run` installed its tap: start over on a fresh engine
+                self.engine.inputNode.removeTap(onBus: 0)
+                self.engine = AVAudioEngine()
+            }
+            try? session.setPreferredInput(nil)   // the preference is the shared session's: do not keep an earlier headset
+            try self.run()
+        })
         let onInterrupt: @Sendable (AudioInterruption) -> Void = { [weak self] reason in self?.onInterrupt?(reason) }
         interruptions = InterruptionGuard(source: SystemAudioEvents(engine: engine, route: Self.inputUIDs()), onInterrupt: onInterrupt)
         await MainActor.run { UIApplication.shared.isIdleTimerDisabled = true }   // the screen must not sleep mid-recitation
@@ -170,6 +177,9 @@ nonisolated final class MicrophoneCapture {
         #endif
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)   // lets other apps' audio resume
+        #endif
         converter = nil
         monoFormat = nil
         queue.sync { buffer.removeAll(); totalAppended = 0 }

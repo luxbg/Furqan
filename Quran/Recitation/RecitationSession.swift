@@ -99,6 +99,9 @@ nonisolated final class RecitationSession {
             config.strictness = await MainActor.run { AppSettings.shared.strictness }  // read at start: a change applies to the next session
             let tracker = RecitationTracker(reference: RecitationResources.reference(), config: config)
             guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
+            // Before `start()`: an event right after the engine is up must not find no handler.
+            let interrupted = onInterrupted
+            (audio as? InterruptibleAudio)?.onInterrupt = { [weak self] reason in self?.stop(); interrupted?(reason) }
             do {
                 try await audio.start()
             } catch {
@@ -112,8 +115,6 @@ nonisolated final class RecitationSession {
                 loopExited.signal(); persisted.signal()
                 return
             }
-            let interrupted = onInterrupted
-            (audio as? InterruptibleAudio)?.onInterrupt = { [weak self] reason in self?.stop(); interrupted?(reason) }
             recording = await SessionRecording(folder: recordingFolder)
             let locating = tracker.snapshot
             await MainActor.run {

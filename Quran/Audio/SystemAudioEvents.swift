@@ -28,7 +28,13 @@ nonisolated final class SystemAudioEvents: AudioEventSource {
             },
             center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { _ in handler(.mediaServicesReset) },
             center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in handler(.engineConfigChanged) },
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in handler(.enteredBackground) },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
+                // Finalising the recording and the History row must outlive the suspension that follows. shortcut: fixed 10 s
+                // grace instead of ending on the session's end; fine while a save takes milliseconds.
+                let id = UIApplication.shared.beginBackgroundTask(withName: "finish recitation")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 10) { UIApplication.shared.endBackgroundTask(id) }
+                handler(.enteredBackground)
+            },
         ]
     }
 

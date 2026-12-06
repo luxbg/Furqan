@@ -37,7 +37,7 @@ enum StartFailure: Equatable {
         case .micFailed: "The microphone didn't start"
         case .saveFailed: "Your last session wasn't saved"
         case .testRunning: "The Settings test is using the microphone"
-        case .interrupted: "Your recitation was paused"
+        case .interrupted: "Your recitation was interrupted"
         case .leftScreen: "Your recitation stopped"
         }
     }
@@ -49,8 +49,8 @@ enum StartFailure: Equatable {
         case .micFailed: "Another app may be using it, or no input is selected. Nothing was recorded."
         case .saveFailed: "It is kept until you try again or quit Furqan."
         case .testRunning: "Finish the test in Settings first"
-        case .interrupted: "Something interrupted the microphone, such as a call or a change of headphones. What you recited is saved."
-        case .leftScreen: "Furqan can't listen while it is in the background. What you recited is saved."
+        case .interrupted: "Something interrupted the microphone, such as a call or a change of headphones."
+        case .leftScreen: "Furqan can't listen while it is in the background."
         }
     }
     /// The toast's one button; the bundled model has no way to be fetched, so that one has none.
