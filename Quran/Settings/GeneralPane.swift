@@ -13,8 +13,8 @@ struct GeneralPane: View {
         VStack(alignment: .leading, spacing: 24) {
             section("Language", note: "The language changes at once and flips the layout for Arabic. Quran pages always read right to left.") {
                 cards {
-                    card(selected: settings.language == nil, title: "Same as my Mac", subtitle: "Currently \(AppLanguage.resolve(nil).nativeName)") {
-                        Image(systemName: "desktopcomputer").font(.system(size: 26))
+                    card(selected: settings.language == nil, title: onThisDevice("Same as my Mac", "Same as my iPhone"), subtitle: "Currently \(AppLanguage.resolve(nil).nativeName)") {
+                        Image(systemName: PhoneLayout.isPhone ? "iphone" : "desktopcomputer").font(.system(size: 26))
                     } pick: { settings.language = nil }
                     card(selected: settings.language == .english, verbatimTitle: "English", subtitle: "Left to right") {
                         Text(verbatim: "Aa")

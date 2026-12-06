@@ -8,6 +8,7 @@ struct ReadingPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
+            if !PhoneLayout.isPhone {  // a phone is always one page
             VStack(alignment: .leading, spacing: 8) {
                 Text("Page layout").font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
                 HStack(alignment: .top, spacing: 10) {
@@ -18,6 +19,7 @@ struct ReadingPane: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(Text("Page layout"))
                 Text("Quran pages always read right to left.").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            }
             }
             KitCard {
                 KitRow(title: "Follow my recitation", subtitle: "The page turns to keep your place") {
@@ -47,7 +49,7 @@ struct ReadingPane: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Dims the page only, not your Mac’s screen").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                Text(onThisDevice("Dims the page only, not your Mac’s screen", "Dims the page only, not your iPhone’s screen")).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 8) {
                     Image(systemName: "sun.min").foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
                     Slider(value: Binding(get: { PageBrightness.effective(settings.brightness) }, set: { settings.brightness = $0 }), in: Self.brightnessRange) { Text("Brightness") }.labelsHidden().tint(Theme.goldInk)

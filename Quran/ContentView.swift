@@ -132,9 +132,9 @@ struct ContentView: View {
     var body: some View {
         GeometryReader { stage(size: $0.size) }
             .modifier(PhoneTopBand(band: band))
-            .onAppear { band = PhoneLayout.band }
+            .onAppear { band = PhoneLayout.band; AppSettings.shared.appearance.apply() }  // iOS: the chosen Light/Dark on every window (the Mac does it at launch)
             .task { try? await Task.sleep(for: .milliseconds(300)); band = PhoneLayout.band }  // the window may not have its safe area yet at first layout
-            .onChange(of: scenePhase) { band = PhoneLayout.band }
+            .onChange(of: scenePhase) { band = PhoneLayout.band; AppSettings.shared.appearance.apply() }
             .alert("This recording could not be played.", isPresented: $reviewPlaybackFailed) {
                 Button("OK", role: .cancel) {}
             }

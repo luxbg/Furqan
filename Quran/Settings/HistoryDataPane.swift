@@ -20,7 +20,7 @@ struct HistoryDataPane: View {
             storageCard
             recordings
             history
-            exportRow
+            if !PhoneLayout.isPhone { exportRow }  // saving a file is a Mac panel; not on the phone yet
             deleteZone
             if let failure = model.failure {
                 Text(failure == .export ? "Couldn’t export. Try again." : "Couldn’t delete. Try again.")
@@ -46,7 +46,7 @@ struct HistoryDataPane: View {
     private var storageCard: some View {
         KitCard {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Used by Furqan on this Mac").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                Text(onThisDevice("Used by Furqan on this Mac", "Used by Furqan on this iPhone")).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 Text(summary.total).font(.system(size: 30, weight: .semibold)).foregroundStyle(Theme.text)
                 GeometryReader { g in
                     HStack(spacing: 0) {
@@ -77,7 +77,7 @@ struct HistoryDataPane: View {
     private var recordings: some View {
         VStack(alignment: .leading, spacing: 8) {
             KitCard {
-                KitRow(title: "Keep recordings of my sessions", subtitle: "Hear yourself back. Stored only on this Mac, never uploaded") {
+                KitRow(title: "Keep recordings of my sessions", subtitle: onThisDevice("Hear yourself back. Stored only on this Mac, never uploaded", "Hear yourself back. Stored only on this iPhone, never uploaded")) {
                     Toggle("Keep recordings of my sessions", isOn: Bindable(settings).keepRecordings).toggleStyle(KitSwitchStyle()).labelsHidden()
                 }
             }
@@ -96,7 +96,8 @@ struct HistoryDataPane: View {
     }
 
     private func cards(_ value: Binding<Int?>, _ options: [(Int?, LocalizedStringKey)], label: LocalizedStringKey) -> some View {
-        HStack(spacing: 10) {
+        // two by two on the phone: four across leaves no room for the tick beside the label
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: PhoneLayout.isPhone ? 2 : options.count), spacing: 10) {
             ForEach(options.indices, id: \.self) { i in
                 OptionCard(selected: value.wrappedValue == options[i].0, title: options[i].1, pick: { value.wrappedValue = options[i].0 }) { EmptyView() }
             }
@@ -117,18 +118,34 @@ struct HistoryDataPane: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Delete").font(.system(size: 12.5)).foregroundStyle(Theme.bad).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
-                KitRow(title: "Delete all recordings", subtitle: "Frees \(summary.recordings). Scores and progress stay") {
+                deleteRow("Delete all recordings", "Frees \(summary.recordings). Scores and progress stay") {
                     Button("Delete all recordings…") { confirm = .recordings }.buttonStyle(.bordered).controlSize(.large).tint(Theme.bad)
                         .disabled(model.storage.recordingCount == 0)
                 }
                 KitDivider()
-                KitRow(title: "Delete all history", subtitle: "Sessions, scores, mistakes and recordings") {
+                deleteRow("Delete all history", "Sessions, scores, mistakes and recordings") {
                     Button("Delete all history…") { confirm = .everything }.buttonStyle(.bordered).controlSize(.large).tint(Theme.bad)
                         .disabled(model.storage.sessionCount == 0)
                 }
             }
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.surface))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.bad, lineWidth: 1))
+        }
+    }
+
+    /// A row with its button beside the words; on the phone the button goes under them, where it has room for its label.
+    @ViewBuilder private func deleteRow<B: View>(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, @ViewBuilder button: () -> B) -> some View {
+        if PhoneLayout.isPhone {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 14)).foregroundStyle(Theme.text)
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                }
+                button()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+        } else {
+            KitRow(title: title, subtitle: subtitle, trailing: button)
         }
     }
 
@@ -193,7 +210,7 @@ struct DeleteSheet: View {
                     #endif
             }
             HStack(spacing: 8) {
-                if everything { Button("Export first…", action: onExport).buttonStyle(.bordered) }
+                if everything, !PhoneLayout.isPhone { Button("Export first…", action: onExport).buttonStyle(.bordered) }
                 Spacer(minLength: 0)
                 Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction).buttonStyle(.bordered)
                 Button(everything ? "Delete everything" : "Delete recordings") { onDelete(understood) }

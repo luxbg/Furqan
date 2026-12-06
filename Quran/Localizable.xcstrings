@@ -5612,6 +5612,159 @@
           }
         }
       }
+    },
+    "Same as my iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same as my iPhone"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مثل جهاز iPhone"
+          }
+        }
+      }
+    },
+    "Match my iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match my iPhone"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مثل جهاز iPhone"
+          }
+        }
+      }
+    },
+    "Follows the Light or Dark setting of your iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follows the Light or Dark setting of your iPhone."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتبع إعداد الفاتح أو الداكن في جهازك."
+          }
+        }
+      }
+    },
+    "Open Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح الإعدادات"
+          }
+        }
+      }
+    },
+    "A device policy blocks the microphone on this iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A device policy blocks the microphone on this iPhone."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تمنع سياسة الإدارة استخدام الميكروفون على هذا الجهاز."
+          }
+        }
+      }
+    },
+    "Dims the page only, not your iPhone’s screen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dims the page only, not your iPhone’s screen"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يخفّف الصفحة فقط، لا شاشة الـ iPhone"
+          }
+        }
+      }
+    },
+    "Used by Furqan on this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used by Furqan on this iPhone"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدمها فرقان على هذا الـ iPhone"
+          }
+        }
+      }
+    },
+    "Recitation is checked on this iPhone. Audio is never uploaded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recitation is checked on this iPhone. Audio is never uploaded."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تُراجَع تلاوتك على هذا الجهاز، ولا يُرفع الصوت أبدًا."
+          }
+        }
+      }
+    },
+    "Hear yourself back. Stored only on this iPhone, never uploaded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hear yourself back. Stored only on this iPhone, never uploaded"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استمع إلى تلاوتك. تُحفظ على هذا الـ iPhone فقط ولا تُرفع أبدًا"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

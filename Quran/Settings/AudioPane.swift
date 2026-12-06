@@ -16,12 +16,14 @@ struct AudioPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if !PhoneLayout.isPhone {  // a phone has one microphone: no picker, no device notes
             KitCard { KitRow(title: "Microphone") { picker } }
             VStack(alignment: .leading, spacing: 8) {
                 if let uid = settings.inputDeviceUID, !meter.devices.all.contains(where: { $0.uid == uid }), let fallback = meter.devices.systemDefault {
                     note("\(chosenName) is not connected. Using \(fallback.name) until it is back.")
                 }
                 note("A change applies from your next recitation.")
+            }
             }
             KitCard { meterCard.frame(maxWidth: .infinity).padding(20) }
             KitCard {
@@ -93,9 +95,9 @@ struct AudioPane: View {
         case .denied:
             VStack(spacing: 12) {
                 message("Furqan can’t use the microphone")
-                Button("Open System Settings") { openURL(MicAccess.settingsURL) }.buttonStyle(.bordered).controlSize(.large)
+                Button(PhoneLayout.isPhone ? "Open Settings" : "Open System Settings") { openURL(MicAccess.settingsURL) }.buttonStyle(.bordered).controlSize(.large)
             }
-        case .restricted: message("A device policy blocks the microphone on this Mac.")
+        case .restricted: message(PhoneLayout.isPhone ? "A device policy blocks the microphone on this iPhone." : "A device policy blocks the microphone on this Mac.")
         }
     }
 
