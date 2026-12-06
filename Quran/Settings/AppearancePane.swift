@@ -6,7 +6,7 @@ struct AppearancePane: View {
     var settings = AppSettings.shared
     @Environment(\.colorScheme) private var colorScheme
 
-    private static let modes: [(value: AppearanceMode, title: LocalizedStringKey)] = [(.light, "Light"), (.dark, "Dark"), (.system, "Match my Mac")]
+    private static let modes: [(value: AppearanceMode, title: LocalizedStringKey)] = [(.light, "Light"), (.dark, "Dark"), (.system, onThisDevice("Match my Mac", "Match my iPhone"))]
     private static let lightPages: [(PageShade, LocalizedStringKey)] = [(.ivory, "Ivory"), (.white, "White")]
     private static let darkPages: [(PageShade, LocalizedStringKey)] = [(.original, "Original"), (.black, "Pitch black")]
 
@@ -33,7 +33,7 @@ struct AppearancePane: View {
                 label("Page colour when dark").padding(.top, 8)
                 cards(Self.darkPages, selected: settings.darkPage, label: "Page colour when dark") { settings.darkPage = $0 }
                 preview(settings.pageShade(dark: colorScheme == .dark)).padding(.top, 8)
-                note("Follows the Light or Dark setting of your Mac.")
+                note(onThisDevice("Follows the Light or Dark setting of your Mac.", "Follows the Light or Dark setting of your iPhone."))
             }
             note("Brightness is in Reading.")
         }

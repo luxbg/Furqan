@@ -1,11 +1,22 @@
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 import SwiftUI
 
 /// Appearance > Mode (#50). `system` follows the Mac's own Light or Dark.
 enum AppearanceMode: String, CaseIterable {
     case light, dark, system
+
+    /// nil = follow the system.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .light: .light
+        case .dark: .dark
+        case .system: nil
+        }
+    }
 
     #if os(macOS)
     var appearance: NSAppearance? {
@@ -19,7 +30,11 @@ enum AppearanceMode: String, CaseIterable {
     /// Every window, sheet and popover takes it from the app.
     func apply() { NSApp?.appearance = appearance }
     #else
-    func apply() {}
+    /// Every window takes it, so the page's colour scheme (and every sheet) follows the choice, not only the system's.
+    @MainActor func apply() {
+        let style: UIUserInterfaceStyle = switch self { case .light: .light; case .dark: .dark; case .system: .unspecified }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.windows.forEach { $0.overrideUserInterfaceStyle = style } }
+    }
     #endif
 }
 

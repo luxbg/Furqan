@@ -14,7 +14,7 @@ struct AboutPane: View {
             #endif
             Text("Furqan").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.text)
             Text("Version \(Self.version)").font(.system(size: 12)).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
-            Text("Recitation is checked on this Mac. Audio is never uploaded.")
+            Text(onThisDevice("Recitation is checked on this Mac. Audio is never uploaded.", "Recitation is checked on this iPhone. Audio is never uploaded."))
                 .font(.system(size: 13)).foregroundStyle(Theme.text).multilineTextAlignment(.center).frame(maxWidth: 340)
             HStack(spacing: 10) {
                 #if os(macOS)
@@ -69,7 +69,7 @@ struct CreditsSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 440)
+        .frame(width: PhoneLayout.isPhone ? nil : 440)
         .background(Theme.background)
         // Esc closes too; Done keeps Return. `onExitCommand` needs focus, which the sheet may not have.
         .background { Button("Done", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
