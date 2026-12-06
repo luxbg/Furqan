@@ -27,7 +27,7 @@ struct HistoryShell: View {
             if Self.showsList(hasSessions: hasSessions, pending: pending) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        HistoryDashboardSlot(hasSessions: hasSessions, store: store, pending: pending)
+                        HistoryDashboardSlot(hasSessions: hasSessions, store: store, pending: pending, onOpenSession: onOpenSession)
                         HistorySessionListSlot(hasSessions: true, store: store, pending: pending, onStartReciting: onStartReciting, onOpen: onOpenSession)
                     }
                 }

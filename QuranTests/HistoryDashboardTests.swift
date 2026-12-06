@@ -7,9 +7,9 @@ import XCTest
 final class HistoryDashboardTests: XCTestCase {
     private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; c.firstWeekday = 2; return c }
     private var now: Date { cal.date(from: DateComponents(year: 2026, month: 3, day: 20, hour: 12))! }
-    private func row(daysAgo: Int, acc: Double, hour: Int = 9) -> SessionStatsRow {
+    private func row(daysAgo: Int, acc: Double, hour: Int = 9, missed: [Int] = []) -> SessionStatsRow {
         let d = cal.date(bySettingHour: hour, minute: 0, second: 0, of: cal.date(byAdding: .day, value: -daysAgo, to: now)!)!
-        return SessionStatsRow(id: Int64(daysAgo * 100 + hour), date: d, firstPage: 1, lastPage: 1, accuracy: acc, openMistakes: [])
+        return SessionStatsRow(id: Int64(daysAgo * 100 + hour), date: d, firstPage: 1, lastPage: 1, accuracy: acc, openMistakes: missed)
     }
     private func model(_ rows: [SessionStatsRow]) -> DashboardModel { DashboardModel(rows: rows, now: now, calendar: cal) }
 
@@ -188,6 +188,47 @@ final class HistoryDashboardTests: XCTestCase {
         XCTAssertEqual(cleared.juz, JuzProgress.empty)
     }
 
+    func testMostMissedCountsDistinctSessionsAcrossAllHistoryAndOpensLatest() {
+        let oldest = row(daysAgo: 90, acc: 0.8, missed: [0, 1, 1])
+        let latest = row(daysAgo: 1, acc: 0.9, missed: [0])
+        let today = row(daysAgo: 0, acc: 1)
+        let words = model([latest, today, oldest]).missedWords
+        XCTAssertEqual(words.map(\.id), [0])
+        XCTAssertEqual(words.map(\.count), [2])
+        XCTAssertEqual(words.map(\.sessionID), [latest.id])
+    }
+
+    func testMostMissedKeepsFiveInRankOrder() {
+        let all = Array(0..<6)
+        let words = model([row(daysAgo: 0, acc: 0.9, missed: all), row(daysAgo: 1, acc: 0.8, missed: all),
+                           row(daysAgo: 2, acc: 0.9, missed: [5])]).missedWords
+        XCTAssertEqual(words.map(\.id), [5, 0, 1, 2, 3])
+        XCTAssertEqual(words.map(\.count), [3, 2, 2, 2, 2])
+        XCTAssertTrue(words.allSatisfy { !$0.refs.isEmpty && $0.glyphWidth > 0 })
+    }
+
+    @MainActor
+    func testMostMissedSectionIsHiddenWithoutRepeatedMistakes() throws {
+        func height(_ missed: [Int]) throws -> Int {
+            let m = model([row(daysAgo: 0, acc: 0.9, missed: [0]), row(daysAgo: 1, acc: 0.8, missed: missed)])
+            let renderer = ImageRenderer(content: HistoryDashboard(model: m).frame(width: 760))
+            return try XCTUnwrap(renderer.cgImage).height
+        }
+        let withoutRepeats = try height([])
+        XCTAssertEqual(try height([1]), withoutRepeats)
+        XCTAssertGreaterThan(try height([0]), withoutRepeats)
+    }
+
+    func testMostMissedTextFollowsLanguageAndDigitStyle() {
+        let en = HistoryText(language: .english)
+        let ar = HistoryText(language: .arabic, digits: .arabicIndic)
+        XCTAssertEqual(en.mostMissedTitle, "Words you miss most")
+        XCTAssertEqual(ar.mostMissedTitle, "أكثر كلماتك خطأً")
+        XCTAssertEqual(en.missedCount(2), "Times missed: 2")
+        XCTAssertTrue(ar.missedCount(2).hasPrefix("عدد مرات الخطأ:"))
+        XCTAssertTrue(ar.missedCount(2).contains("٢"))
+    }
+
     /// Uses the review sheet PNG convention. ImageRenderer draws the dashboard without a window.
     @MainActor
     func testWriteDashboardReviewImages() throws {
@@ -196,8 +237,11 @@ final class HistoryDashboardTests: XCTestCase {
         juz[0] = JuzProgress(recited: 98, total: 100)
         juz[1] = JuzProgress(recited: 45, total: 100)
         juz[29] = JuzProgress(recited: 70, total: 100)
-        let m = DashboardModel(rows: [row(daysAgo: 0, acc: 0.96), row(daysAgo: 1, acc: 0.8)],
+        let m = DashboardModel(rows: [row(daysAgo: 0, acc: 0.96, missed: Array(0..<5)),
+                                      row(daysAgo: 1, acc: 0.8, missed: Array(0..<5)),
+                                      row(daysAgo: 2, acc: 0.9, missed: [3, 4]), row(daysAgo: 3, acc: 0.95, missed: [4])],
                                now: now, calendar: cal, juz: juz)
+        XCTAssertEqual(m.missedWords.count, 5)
         for language in AppLanguage.allCases {
             for (scheme, name): (ColorScheme, String) in [(.light, "light"), (.dark, "dark")] {
                 let view = HistoryDashboard(model: m)
