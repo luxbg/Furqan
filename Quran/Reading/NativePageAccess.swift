@@ -39,13 +39,13 @@ nonisolated struct MistakeSpot: Equatable {
 /// What a native page's view layer needs to know to answer a tap or VoiceOver: the page's current scene, states and size.
 final class NativePageModel {
     var scene: SVGScene?
-    var page = 0, opener = false, align = PageGeometry.Align.xMid, phone = false
+    var page = 0, opener = false, align = PageGeometry.Align.xMid, phone = false, band: CGFloat = 0
     var states: [String: Int]?
     private let memo = GeometryMemo()
 
     func spots(size: CGSize, scale: CGFloat) -> [MistakeSpot] {
         guard let scene, size.width > 0, states?.values.contains(where: MistakeSpot.isMistake) == true else { return [] }  // no geometry work on a page with no mistakes
-        let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: scale, phone: phone)
+        let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: scale, phone: phone, band: band)
         return MistakeSpot.spots(scene: scene, geo: geo, states: states)
     }
 }
@@ -122,6 +122,7 @@ struct NativePageAccessLayer: NSViewRepresentable {
     var align: PageGeometry.Align
     var states: [String: Int]?
     var phone = false
+    var band: CGFloat = 0
     var onMistakeTap: (String, CGRect, NSView) -> Bool
     var mistakeSpeech: ((String) -> (title: String, word: String)?)?
 
@@ -129,7 +130,7 @@ struct NativePageAccessLayer: NSViewRepresentable {
 
     func updateNSView(_ v: NativePageContainer, context: Context) {
         let changed = v.model.states != states || v.model.scene == nil && scene != nil || (v.mistakeSpeech == nil) != (mistakeSpeech == nil)
-        v.model.scene = scene; v.model.page = page; v.model.opener = opener; v.model.align = align; v.model.states = states; v.model.phone = phone
+        v.model.scene = scene; v.model.page = page; v.model.opener = opener; v.model.align = align; v.model.states = states; v.model.phone = phone; v.model.band = band
         v.onMistakeTap = onMistakeTap
         v.mistakeSpeech = mistakeSpeech
         if changed { DispatchQueue.main.async { v.refreshAccessibility() } }  // after this update, which is when the model is current
@@ -214,6 +215,7 @@ struct NativePageAccessLayer: UIViewRepresentable {
     var align: PageGeometry.Align
     var states: [String: Int]?
     var phone = false
+    var band: CGFloat = 0
     var onMistakeTap: (String, CGRect, UIView) -> Bool
     var mistakeSpeech: ((String) -> (title: String, word: String)?)?
 
@@ -221,7 +223,7 @@ struct NativePageAccessLayer: UIViewRepresentable {
 
     func updateUIView(_ v: NativePageContainer, context: Context) {
         let changed = v.model.states != states || v.model.scene == nil && scene != nil || (v.mistakeSpeech == nil) != (mistakeSpeech == nil)
-        v.model.scene = scene; v.model.page = page; v.model.opener = opener; v.model.align = align; v.model.states = states; v.model.phone = phone
+        v.model.scene = scene; v.model.page = page; v.model.opener = opener; v.model.align = align; v.model.states = states; v.model.phone = phone; v.model.band = band
         v.onMistakeTap = onMistakeTap
         v.mistakeSpeech = mistakeSpeech
         if changed { DispatchQueue.main.async { v.refreshAccessibility() } }

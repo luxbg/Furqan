@@ -61,7 +61,7 @@ struct OverlayHost: View {
                                                        canReciteAgain: canReciteAgain, onReciteAgain: onReciteAgain)
             }
         }
-        .padding(.top, phone ? 8 : 40).padding(.leading, phone ? 16 : 48).padding(.trailing, phone ? 16 : Self.trailingPadding(sideInset: sideInset)).padding(.bottom, phone ? 8 : 24)
+        .padding(.top, phone ? 8 + PhoneLayout.band : 40).padding(.leading, phone ? 16 : 48).padding(.trailing, phone ? 16 : Self.trailingPadding(sideInset: sideInset)).padding(.bottom, phone ? 8 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background { Theme.background.ignoresSafeArea(edges: phone ? .all : []) }  // opaque: nothing reaches the page below; on the phone it is the whole screen
         .contentShape(Rectangle())  // and no click gets through either

@@ -55,6 +55,8 @@ struct ContentView: View {
     @State private var previousFirstResponder: NSResponder?
     #endif
     @FocusState private var overlayFocused: Bool
+    /// The phone's notch strip (#61): the page runs under it, the status bar is hidden, and our clock and names sit in it. 0 = none.
+    @State private var band = PhoneLayout.band
     #if os(iOS)
     /// Phone (#61): Settings as a full screen, and the red word's card as a small sheet.
     @State private var showsSettings = false
@@ -128,6 +130,8 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { stage(size: $0.size) }
+            .modifier(PhoneTopBand(band: band))
+            .onAppear { band = PhoneLayout.band }
             .alert("This recording could not be played.", isPresented: $reviewPlaybackFailed) {
                 Button("OK", role: .cancel) {}
             }
@@ -227,6 +231,9 @@ struct ContentView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsBar)
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: overlayRouter.current)
+    .overlay(alignment: .top) {
+        if PhoneLayout.isPhone, !overlayRouter.isOpen { PhoneClock().padding(.top, band > 0 ? band - 9 : 3).allowsHitTesting(false) }
+    }
     .overlay(alignment: .bottom) {
         if let hint = hints.active {
             HintPill(hint: hint).padding(.bottom, 24).transition(.opacity).allowsHitTesting(false)

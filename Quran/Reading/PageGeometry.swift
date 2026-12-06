@@ -40,7 +40,10 @@ nonisolated struct PageGeometry {
     var headerPadding = (left: CGFloat(0), right: CGFloat(0))
 
     /// The phone page (one page, no frame): points of margin, header and footer rows, and page-unit padding above and below the text.
+    /// `band` (a notch phone) is the height of the strip beside the Dynamic Island: the names sit on its shoulders, our clock under it, and the
+    /// text starts `clockRoom` below it. 0 = a thin header row with the clock in it.
     enum Phone {
+        static let clockRoom: CGFloat = 4, shoulderGap: CGFloat = 140
         static let margin: CGFloat = 6, header: CGFloat = 18, footer: CGFloat = 18, headerGlyph: CGFloat = 11, pad: CGFloat = 2
     }
 
@@ -55,7 +58,7 @@ nonisolated struct PageGeometry {
     }
 
     /// `scale`: device pixels per point. A crop's box lands on whole device pixels, as the web view paints its svg elements.
-    init(scene s: SVGScene, art: SVGScene?, page: Int, opener: Bool, align: Align, size: CGSize, scale deviceScale: CGFloat = 1, phone: Bool = false) {
+    init(scene s: SVGScene, art: SVGScene?, page: Int, opener: Bool, align: Align, size: CGSize, scale deviceScale: CGFloat = 1, phone: Bool = false, band: CGFloat = 0) {
         // flex items are laid out on a 1/64 grid; the web view paints them with both edges on device pixels
         func snappedEdges(_ r: CGRect) -> CGRect {
             let x0 = (r.minX * deviceScale).rounded() / deviceScale, y0 = (r.minY * deviceScale).rounded() / deviceScale
@@ -117,7 +120,7 @@ nonisolated struct PageGeometry {
             let before = self
             if let inner = s.bbox(of: "md-page-inner", adjust: { before.transform(of: $0, in: s) }), !inner.isNull, inner.width > 0 {
                 let k = max(size.width - 2 * Phone.margin, 1) / inner.width
-                let room = max(size.height - Phone.header - Phone.footer, 1) / k - (inner.height + 2 * Phone.pad)
+                let room = max(size.height - (band > 0 ? band + Phone.clockRoom : Phone.header) - Phone.footer, 1) / k - (inner.height + 2 * Phone.pad)
                 let n = CGFloat(s.lines.count)
                 let extra = opener ? 0 : max(room, 0)  // the two opener pages keep their own even pitch (step 3) and sit centred
                 for (i, l) in s.lines.enumerated() { lineShift[l, default: 0] += extra * CGFloat(i) / (n - 1) }
@@ -163,7 +166,7 @@ nonisolated struct PageGeometry {
         }
 
         // 5. The page's rows, as the web view lays them out: header 22 pt (25 on openers), content, footer 12.
-        let headerH: CGFloat = phone ? Phone.header : opener ? 25 : 22, footerH: CGFloat = phone ? Phone.footer : opener ? 25 : 14
+        let headerH: CGFloat = phone ? (band > 0 ? band + Phone.clockRoom : Phone.header) : opener ? 25 : 22, footerH: CGFloat = phone ? Phone.footer : opener ? 25 : 14
         let rowW = size.width, rowH = max(size.height - headerH - footerH, 0)
         var W = rowW, H = rowH, baseX: CGFloat = 0
         var contentBox = CGRect(x: 0, y: headerH, width: W, height: H)
@@ -190,9 +193,10 @@ nonisolated struct PageGeometry {
 
             // header: two crops, `min(208, 40%)` wide and 26 tall, space-between with the frame, else centred with a gap
             if phone {
-                let w = min(120, 0.4 * rowW)
-                if let sur { surah = Crop(viewBox: sur.view, box: snapped(CGRect(x: baseX, y: 3, width: w, height: Phone.headerGlyph)), alignX: 0) }
-                if let juzR { juz = Crop(viewBox: juzR.view, box: snapped(CGRect(x: rowW - baseX - w, y: 3, width: w, height: Phone.headerGlyph)), alignX: 1) }
+                let w = band > 0 ? max(min(120, (rowW - Phone.shoulderGap) / 2 - baseX), 40) : min(120, 0.4 * rowW)
+                let y = band > 0 ? band / 2 - Phone.headerGlyph / 2 : 3
+                if let sur { surah = Crop(viewBox: sur.view, box: snapped(CGRect(x: baseX, y: y, width: w, height: Phone.headerGlyph)), alignX: 0) }
+                if let juzR { juz = Crop(viewBox: juzR.view, box: snapped(CGRect(x: rowW - baseX - w, y: y, width: w, height: Phone.headerGlyph)), alignX: 1) }
             } else if !opener {
                 let cw = rowW - headerPadding.left - headerPadding.right
                 // the gap holds in both layouts, and the crops shrink to leave it
