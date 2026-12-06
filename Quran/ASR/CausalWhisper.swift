@@ -40,7 +40,11 @@ nonisolated final class CausalWhisperModel {
               let melData = try? Data(contentsOf: melURL)
         else { print("streaming ASR model missing from bundle"); return nil }
         var cparams = whisper_context_default_params()
+        #if targetEnvironment(simulator)
+        cparams.use_gpu = false  // the simulator's Metal driver traps on the 600 MB weight upload
+        #else
         cparams.use_gpu = true
+        #endif
         cparams.flash_attn = false  // the decoder's flash cross-attention reads padded rows past the audio
         guard let ctx = whisper_init_from_file_with_params_no_state(modelPath, cparams) else {
             print("failed to load whisper model at \(modelPath)"); return nil
