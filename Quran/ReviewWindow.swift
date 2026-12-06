@@ -1,3 +1,4 @@
+#if os(macOS)
 #if DEBUG
 import SwiftUI
 
@@ -67,4 +68,5 @@ extension View {
         }
     }
 }
+#endif
 #endif

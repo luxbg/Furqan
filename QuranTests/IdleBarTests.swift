@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Foundation
 import SwiftUI
@@ -192,3 +193,4 @@ struct IdleBarTests {
         }
     }
 }
+#endif

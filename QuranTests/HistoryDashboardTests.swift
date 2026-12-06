@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import XCTest
 @testable import Quran
@@ -252,6 +254,7 @@ final class HistoryDashboardTests: XCTestCase {
     }
 
     /// Uses the review sheet PNG convention. ImageRenderer draws the dashboard without a window.
+    #if os(macOS)
     @MainActor
     func testWriteDashboardReviewImages() throws {
         guard let dir = ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] else { return }
@@ -282,6 +285,7 @@ final class HistoryDashboardTests: XCTestCase {
             }
         }
     }
+    #endif
 
     func testNoDurationAnywhere() {
         // The banner reads rows that carry no duration at all.

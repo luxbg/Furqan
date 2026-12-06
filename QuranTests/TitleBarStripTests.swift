@@ -1,3 +1,4 @@
+#if os(macOS)
 import XCTest
 import SwiftUI
 @testable import Quran
@@ -33,3 +34,4 @@ final class TitleBarStripTests: XCTestCase {
         XCTAssertEqual(pages.g, 0.5, accuracy: 0.1)
     }
 }
+#endif

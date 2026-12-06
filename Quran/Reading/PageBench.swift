@@ -1,5 +1,5 @@
 #if DEBUG
-import AppKit
+import QuartzCore
 
 /// QURAN_PAGE_BENCH=1: turns pages in the real reading view and logs how long each page took to be drawn after the action (0 = it was
 /// already ready), plus main-thread tick gaps. Written to /tmp/page-bench.txt. Pages report in with `mark` when drawn.

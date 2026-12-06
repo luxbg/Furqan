@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import SwiftUI
 import Testing
@@ -11,11 +13,13 @@ struct LocalisationTests {
         return String(localized: "\(percent)% \u{00B7} \(n) mistakes", bundle: l.bundle, locale: l.locale)
     }
 
+    #if os(macOS)
     private func render<V: View>(_ view: V, size: CGSize = CGSize(width: 300, height: 60)) -> NSBitmapImageRep? {
         let r = ImageRenderer(content: view.frame(width: size.width, height: size.height).background(Color.white))
         r.scale = 1
         return r.cgImage.map(NSBitmapImageRep.init(cgImage:))
     }
+    #endif
 
     private func inLanguage<V: View>(_ v: V, _ l: AppLanguage) -> some View {
         v.environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection)
@@ -53,6 +57,7 @@ struct LocalisationTests {
     }
 
     /// The Text locale path: the bar's stats under the Arabic environment draw the catalog's Arabic, not English.
+    #if os(macOS)
     @Test func statsTextFollowsEnvironmentLocale() throws {
         let live = render(inLanguage(statsText((percent: 96, mistakes: 2)), .arabic))
         let expected = render(inLanguage(Text(verbatim: "96% \u{00B7} خطآن"), .arabic))
@@ -166,4 +171,5 @@ struct LocalisationTests {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("gallery-en-ar.png"))
         }
     }
+    #endif
 }

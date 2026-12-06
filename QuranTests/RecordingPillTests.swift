@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import SwiftUI
 import Testing
@@ -6,6 +8,7 @@ import Testing
 
 @MainActor
 struct RecordingPillTests {
+    #if os(macOS)
     private func lang<V: View>(_ v: V, _ l: AppLanguage) -> some View {
         v.environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection)
     }
@@ -27,11 +30,13 @@ struct RecordingPillTests {
         let host = NSHostingView(rootView: lang(v, l))
         return host.fittingSize
     }
+    #endif
 
     private func text(_ key: String.LocalizationValue, _ l: AppLanguage) -> String {
         String(localized: key, bundle: l.bundle, locale: l.locale)
     }
 
+    #if os(macOS)
     /// The pill has one fixed width in every language, and long numbers still fit it.
     @Test func widthAndLongNumbers() {
         for l in AppLanguage.allCases {
@@ -82,6 +87,7 @@ struct RecordingPillTests {
             #expect(quadrants.count == 4, "\(l) \(percent)")
         } }
     }
+    #endif
 
     /// Green at 100% and above, red at 80% and below, linear between (90% is the midpoint).
     @Test func circleColourMapping() {
@@ -216,6 +222,7 @@ struct RecordingPillTests {
         #expect(state.stats == nil)  // the eye never made a score
     }
 
+    #if os(macOS)
     /// The hint draws in both languages and mirrors: its text hugs the same side as the pill's reading order.
     @Test func hintRendersInBothLanguages() throws {
         for l in [AppLanguage.english, .arabic] {
@@ -225,4 +232,5 @@ struct RecordingPillTests {
             }
         }
     }
+    #endif
 }

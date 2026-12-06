@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -417,3 +418,4 @@ final class MistakeTapHitTests: XCTestCase {
 
     /// Not tappable (no session, overlay open, page off screen): no elements at all, same as the mouse.
 }
+#endif

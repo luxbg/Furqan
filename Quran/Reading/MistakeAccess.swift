@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 /// Transparent and click-through (never takes a mouse event); holds one `MistakeKey` per mistake word on screen.
@@ -131,3 +132,4 @@ final class MistakeKey: NSView {
     override func accessibilityValue() -> Any? { speech()?.word }
     override func accessibilityPerformPress() -> Bool { press(frame) }
 }
+#endif

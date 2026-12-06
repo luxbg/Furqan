@@ -1,3 +1,4 @@
+#if os(macOS)
 import XCTest
 import SwiftUI
 @testable import Quran
@@ -258,3 +259,4 @@ final class SpreadRevealSequenceTests: XCTestCase {
         try rep.representation(using: .png, properties: [:])!.write(to: SpreadRevealSequenceTests.out.appendingPathComponent("spread-reveal-sequence.png"))
     }
 }
+#endif

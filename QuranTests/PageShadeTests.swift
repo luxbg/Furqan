@@ -42,6 +42,7 @@ final class PageShadeTests: XCTestCase {
     }
 
     /// WCAG contrast of every word state against both light papers: 3:1 at least (glyphs are large text), the mistake 4.5:1.
+    #if os(macOS)
     func testLightStateColoursAreReadable() throws {
         func luminance(_ c: Color) throws -> Double {
             let n = try XCTUnwrap(NSColor(c).usingColorSpace(.sRGB))
@@ -56,6 +57,7 @@ final class PageShadeTests: XCTestCase {
             }
         }
     }
+    #endif
 
     func testShownMistakesAreUnderlinedOnLightPagesOnly() {
         for shade in PageShade.allCases {
@@ -73,6 +75,7 @@ final class PageShadeTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
     func testEveryThemeColourFollowsTheAppearance() throws {
         func hex(_ c: Color, _ name: NSAppearance.Name) throws -> String {
             var out = ""
@@ -86,4 +89,5 @@ final class PageShadeTests: XCTestCase {
         XCTAssertEqual(try hex(Theme.background, .darkAqua), "242322")
         XCTAssertEqual(try hex(Theme.gold, .aqua), try hex(Theme.gold, .darkAqua))
     }
+    #endif
 }

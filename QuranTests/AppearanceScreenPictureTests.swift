@@ -1,3 +1,4 @@
+#if os(macOS)
 import XCTest
 import SwiftUI
 @testable import Quran
@@ -52,3 +53,4 @@ final class AppearanceScreenPictureTests: XCTestCase {
         try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
     }
 }
+#endif

@@ -1,7 +1,15 @@
+#if os(macOS)
 import CoreAudio
+#else
+import Foundation
+#endif
 
 nonisolated struct InputDevice: Equatable, Sendable {
+    #if os(macOS)
     var id: AudioDeviceID
+    #else
+    var id: UInt32
+    #endif
     /// Core Audio's persistent id: what `AppSettings.inputDeviceUID` stores.
     var uid: String
     var name: String
@@ -15,6 +23,7 @@ nonisolated struct InputDevices: Equatable, Sendable {
     /// The device a recitation will use: the chosen one while it is connected, else the system default.
     func effective(_ chosen: String?) -> InputDevice? { all.first { $0.uid == chosen } ?? systemDefault }
 
+    #if os(macOS)
     static func current() -> InputDevices {
         let ids: [AudioDeviceID] = array(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices)
         let all = ids.compactMap(device)
@@ -55,4 +64,7 @@ nonisolated struct InputDevices: Equatable, Sendable {
         guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &value) == noErr else { return nil }
         return value?.takeRetainedValue() as String?
     }
+    #else
+    static func current() -> InputDevices { InputDevices() }
+    #endif
 }

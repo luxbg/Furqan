@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 /// The resting bar: History, the mic, Settings in one column at the window's side, History on top. Hit targets are 52 pt (History,
@@ -28,6 +30,7 @@ struct IdleBar: View {
 /// Cmd+Y and Cmd+, by the typed character, exactly Command: Cmd+Shift+Y and the like are not ours. When the layout types a non-Latin
 /// character (an Arabic input source), the physical key decides (ANSI Y, comma). A Latin character always wins over the key position,
 /// so QWERTZ's Cmd+Z (the key at ANSI Y) stays Undo.
+#if os(macOS)
 enum BarShortcut: Equatable {
     case history, settings
 
@@ -84,3 +87,4 @@ enum BarShortcut: Equatable {
         }
     }
 }
+#endif

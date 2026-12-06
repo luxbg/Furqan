@@ -252,12 +252,20 @@
 					"@loader_path/../Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/vendor/whisper/ios-iphoneos/lib";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/vendor/whisper/ios-iphonesimulator/lib";
+				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+				SDKROOT = auto;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.luxbug.QuranTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/vendor/whisper/include";
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Quran.app/Contents/MacOS/Quran";
+				"TEST_HOST[sdk=iphone*]" = "$(BUILT_PRODUCTS_DIR)/Quran.app/Quran";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/Quran.app/Contents/MacOS/Quran";
 			};
 			name = Debug;
 		};
@@ -265,7 +273,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = Quran/Quran.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Quran/Quran.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -280,7 +288,15 @@
 					"@executable_path/../Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/vendor/whisper/ios-iphoneos/lib";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/vendor/whisper/ios-iphonesimulator/lib";
+				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+				SDKROOT = auto;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = NO;
 				MARKETING_VERSION = 1.0;
+				"OTHER_LDFLAGS[sdk=iphone*]" = "-lwhisper-all -lc++ -framework Accelerate -framework Metal";
 				OTHER_LDFLAGS = (
 					"-lwhisper-all",
 					"-lc++",
@@ -336,7 +352,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = Quran/Quran.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Quran/Quran.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -351,7 +367,15 @@
 					"@executable_path/../Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/vendor/whisper/ios-iphoneos/lib";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/vendor/whisper/ios-iphonesimulator/lib";
+				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+				SDKROOT = auto;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = NO;
 				MARKETING_VERSION = 1.0;
+				"OTHER_LDFLAGS[sdk=iphone*]" = "-lwhisper-all -lc++ -framework Accelerate -framework Metal";
 				OTHER_LDFLAGS = (
 					"-lwhisper-all",
 					"-lc++",
@@ -385,12 +409,20 @@
 					"@loader_path/../Frameworks",
 				);
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/vendor/whisper/ios-iphoneos/lib";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/vendor/whisper/ios-iphonesimulator/lib";
+				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+				SDKROOT = auto;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.luxbug.QuranTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/vendor/whisper/include";
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Quran.app/Contents/MacOS/Quran";
+				"TEST_HOST[sdk=iphone*]" = "$(BUILT_PRODUCTS_DIR)/Quran.app/Quran";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/Quran.app/Contents/MacOS/Quran";
 			};
 			name = Release;
 		};

@@ -44,12 +44,16 @@ struct ContentView: View {
     @State private var onboarding = OnboardingState()
     @State private var hints = FirstUseHints(settings: .shared)
     @State private var hintTask: Task<Void, Never>?
+    #if os(macOS)
     @State private var eventMonitors: [Any] = []
+    #endif
     @State private var saveTicket = SaveTicket()
+    #if os(macOS)
     @Environment(\.openSettings) private var openSettingsAction
     /// This view's window: key events from any other window (Settings, later) are not ours.
     @State private var hostWindow: NSWindow?
     @State private var previousFirstResponder: NSResponder?
+    #endif
     @FocusState private var overlayFocused: Bool
     @FocusState private var readingControlFocused: Bool
     @AppStorage(AppLanguage.key) private var language = AppLanguage.systemRawValue
@@ -157,7 +161,11 @@ struct ContentView: View {
                     TapGesture().onEnded {
                         // This layer takes every click, so a click on a red word is forwarded to its page.
                         guard recitationBar.mistakesReachable, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
+                        #if os(macOS)
                         NativePageRegistry.hitTestMistake(in: hostWindow) { if !$0 { toggleBar() } }
+                        #else
+                        toggleBar()
+                        #endif
                     }
                 )
         }
@@ -165,7 +173,7 @@ struct ContentView: View {
         .onAppear {
             containerWidth = size.width
             singlePage = wantsSinglePage(width: size.width)
-            #if DEBUG
+            #if DEBUG && os(macOS)
             if ProcessInfo.processInfo.environment["QURAN_PAGE_BENCH"] == "1" { runPageBench() }
             #endif
         }
@@ -232,12 +240,14 @@ struct ContentView: View {
                           override: Onboarding.launchOverride, reopenPending: takeReopen())
     }
     .onAppear {
+        #if os(macOS)
         if eventMonitors.isEmpty {
             eventMonitors = [
                 NSEvent.addLocalMonitorForEvents(matching: .keyDown) { handleKeyDown($0) },
                 NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { handleScroll($0) },
             ].compactMap { $0 }
         }
+        #endif
         preload(
             ahead: rightPage,
             direction: .forward,
@@ -297,16 +307,21 @@ struct ContentView: View {
     }
     .onDisappear {
         MistakePopover.close()
+        #if os(macOS)
         eventMonitors.forEach(NSEvent.removeMonitor)
         eventMonitors = []
+        #endif
     }
+    #if os(macOS)
     .background(WindowReader { hostWindow = $0; if Onboarding.lastWindow == nil { Onboarding.lastWindow = $0 } })
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
         if let w = note.object as? NSWindow, w === hostWindow { Onboarding.lastWindow = w }
     }
+    #endif
     .onChange(of: overlayRouter.isOpen) { _, open in
         MistakePopover.close()
         // Keyboard focus moves into the overlay on open and returns to where it was on close.
+        #if os(macOS)
         if open {
             previousFirstResponder = hostWindow?.firstResponder  // saved before focus moves, same step
             overlayFocused = true
@@ -314,6 +329,7 @@ struct ContentView: View {
             hostWindow?.makeFirstResponder(responder)
             previousFirstResponder = nil
         }
+        #endif
         guard open else { return }
         // An overlay opening mid-swipe must not leave a half-dragged page or stale swipe state behind.
         scrollTranslation = 0
@@ -369,11 +385,13 @@ struct ContentView: View {
 
     /// "Show welcome tour" from Settings: only the window that was last in front takes it, and it comes forward so the sheet is seen.
     private func reopenOnboarding() {
+        #if os(macOS)
         guard Onboarding.handlesReopen(host: hostWindow, last: Onboarding.lastWindow), let window = hostWindow else { return }
         _ = takeReopen()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        #endif
         onboarding.reopen()
     }
 
@@ -423,12 +441,16 @@ struct ContentView: View {
     private static let database = RecitationResources.database()
 
     /// True when a popover opened; a click on anything else falls through to the bar toggle.
-    private func showMistake(id: String, page: Int, rect: CGRect, in view: NSView) -> Bool {
+    private func showMistake(id: String, page: Int, rect: CGRect, in view: PlatformView) -> Bool {
+        #if os(macOS)
         guard let snapshot = recitationBar.tracking,
               let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
         MistakePopover.show(info, relativeTo: rect, of: view, actions: reviewActions(flat: info.flat))
         if hints.active == .redWord { actedOnHint(.redWord) }
         return true
+        #else
+        return false
+        #endif
     }
 
     /// The store the saved session is read from and marked in. Review screenshots use the fixture store, never the real one.
@@ -656,6 +678,7 @@ struct ContentView: View {
         }
     }
 
+    #if os(macOS)
     /// Two-finger trackpad swipe. Content follows the fingers (same sign
     /// as a drag), whatever the "natural scrolling" setting.
     private func handleScroll(_ event: NSEvent) -> NSEvent? {
@@ -692,6 +715,7 @@ struct ContentView: View {
         }
         return nil
     }
+    #endif
 
     private func resistedOffset(for translation: CGFloat) -> CGFloat {
         if translation > 0, adjacentRightPage(after: rightPage) == nil {
@@ -799,7 +823,7 @@ struct ContentView: View {
     private func actOn(_ failure: StartFailure) {
         recitationBar.startFailure = nil
         switch failure.action {
-        case .openSystemSettings: NSWorkspace.shared.open(MicAccess.settingsURL)
+        case .openSystemSettings: MicAccess.openSettings()
         case .tryAgain: recitationBar.beginPreparing(); startReciting()
         case .retrySave: break  // the save toast calls the model itself
         case nil: break
@@ -875,8 +899,12 @@ struct ContentView: View {
     }
 
     private var canUseRecitationCommands: Bool {
+        #if os(macOS)
         guard let hostWindow else { return false }
         return !onboarding.isOpen && hostWindow.attachedSheet == nil && !recitationBar.isPreparing
+        #else
+        return !onboarding.isOpen && !recitationBar.isPreparing
+        #endif
     }
 
     private var canToggleRecitation: Bool { canUseRecitationCommands && !overlayRouter.isOpen && !MicUse.shared.testBusy }
@@ -912,11 +940,16 @@ struct ContentView: View {
     /// Opens the Settings scene (#42) and brings it forward. `openSettings` is the supported route; the old `showSettingsWindow:`
     /// selector no longer reaches it on recent macOS.
     @discardableResult private func openSettings() -> Bool {
+        #if os(macOS)
         openSettingsAction()
         NSApp.activate(ignoringOtherApps: true)
         return true
+        #else
+        return false
+        #endif
     }
 
+    #if os(macOS)
     private func hasReadingFocus(in window: NSWindow) -> Bool {
         if readingControlFocused { return true }
         if BarShortcut.keepsSpace(window.firstResponder) { return true }
@@ -971,8 +1004,10 @@ struct ContentView: View {
             return event
         }
     }
+    #endif
 }
 
+#if os(macOS)
 /// Hands back the window a view lives in as soon as it has one (and nil if it leaves).
 struct WindowReader: NSViewRepresentable {
     let onWindow: (NSWindow?) -> Void
@@ -991,8 +1026,9 @@ struct WindowReader: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {}
 }
+#endif
 
-#if DEBUG
+#if DEBUG && os(macOS)
 extension ContentView {
     /// QURAN_PAGE_BENCH=1 (see `PageBench`): relaxed turns, far jumps, then a held arrow key.
     func runPageBench() {

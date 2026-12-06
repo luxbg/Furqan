@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import Testing
 @testable import Quran
@@ -9,6 +11,7 @@ struct AfterDonePillTests {
         .saving, .saved(id: 1, percent: 96, mistakes: 2, hasRecording: true), .saved(id: 1, percent: 100, mistakes: 128, hasRecording: false),
         .failed(percent: 96, mistakes: 2)]
 
+    #if os(macOS)
     private func fitting(_ state: RecitationBarState.AfterDone, _ l: AppLanguage) -> CGSize {
         let pill = AfterDonePill(state: state, stats: (96, 2), onReview: { _ in }, onRetry: {}, onDismiss: {})
         return NSHostingView(rootView: pill.environment(\.locale, l.locale).environment(\.layoutDirection, l.layoutDirection)).fittingSize
@@ -21,6 +24,7 @@ struct AfterDonePillTests {
             #expect(size.width == RecordingPill.width && size.height < 420, "\(l) \(s): \(size)")
         } }
     }
+    #endif
 
     @Test func stringsAreTranslated() {
         for key in ["Hear and review", "Review", "Couldn't save", "Try again", "Dismiss", "Close result", "Too short to save"] {

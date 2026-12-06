@@ -8,7 +8,9 @@ struct AudioPane: View {
     var modelBytes: Int? = CausalWhisperModel.bundledSize
     /// False only for review pictures: their window is never shown, so the meter would close at once.
     var live = true
+    #if os(macOS)
     @State private var window: NSWindow?
+    #endif
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
 
@@ -32,7 +34,9 @@ struct AudioPane: View {
                 .accessibilityElement(children: .combine)
             }
         }
+        #if os(macOS)
         .background(WindowReader { window = $0 })
+        #endif
         .onChange(of: meter.level.verdict) { _, verdict in
             if verdict != .listening { AccessibilityNotification.Announcement(Self.title(verdict, language: language)).post() }
         }
@@ -41,7 +45,11 @@ struct AudioPane: View {
             defer { meter.stop() }
             while !Task.isCancelled {
                 // A closed Settings window keeps its views, so visibility is asked each time: no hidden open mic.
+                #if os(macOS)
                 let visible = window.map { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) } ?? false
+                #else
+                let visible = true
+                #endif
                 await meter.tick(visible: visible)
                 try? await Task.sleep(for: .milliseconds(visible ? 100 : 500))
             }

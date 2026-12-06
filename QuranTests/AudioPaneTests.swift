@@ -49,6 +49,7 @@ final class AudioPaneTests: XCTestCase {
         XCTAssertEqual(d.effective(nil), builtIn)
     }
 
+    #if os(macOS)
     func testOnlyARecitationFallsBackToTheDefaultMic() {
         func opened(wants: Bool = true, fallsBack: Bool, chosen: Bool?) -> [String] {
             var log: [String] = []
@@ -64,12 +65,14 @@ final class AudioPaneTests: XCTestCase {
         XCTAssertEqual(opened(fallsBack: false, chosen: false), ["chosen", "failed"])
         XCTAssertEqual(opened(fallsBack: false, chosen: nil), ["failed"])
     }
+    #endif
 
     func testVerdictWordsFollowTheLanguage() {
         XCTAssertEqual(AudioPane.title(.good, language: .english), "Good level")
         XCTAssertEqual(AudioPane.title(.good, language: .arabic), "المستوى جيد")
     }
 
+    #if os(macOS)
     /// Reads the real device list (listing opens no mic and asks no permission).
     func testRealDeviceListIsWellFormed() {
         let d = InputDevices.current()
@@ -77,6 +80,8 @@ final class AudioPaneTests: XCTestCase {
         for m in d.all { XCTAssertFalse(m.uid.isEmpty); XCTAssertFalse(m.name.isEmpty); XCTAssertGreaterThan(InputDevices.sampleRate(m.id) ?? 0, 0) }
         if let def = d.systemDefault { XCTAssertFalse(def.name.isEmpty) }
     }
+
+    #endif
 
     private final class World { var access = MicAccess.authorized; var reciting = false; var made: [String?] = []; var sources: [ToneSource] = []; var fails = false, silent = false }
 

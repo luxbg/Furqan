@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 /// App palette and sizes from the design canvas ("all boards"). Every screen is built from these.
@@ -27,16 +29,24 @@ nonisolated enum Theme {
     static let controlEdge = textTertiary
 
     static let cardRadius: CGFloat = 14
-    static let floatingShadow = dynamic(NSColor(white: 0, alpha: 0.18), NSColor(white: 0, alpha: 0.45))
+    static let floatingShadow = dynamic(PlatformColor(white: 0, alpha: 0.18), PlatformColor(white: 0, alpha: 0.45))
 
     static func dynamic(_ light: String, _ dark: String) -> Color { dynamic(nsColor(light), nsColor(dark)) }
 
-    private static func dynamic(_ light: NSColor, _ dark: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light })
+    private static func dynamic(_ light: PlatformColor, _ dark: PlatformColor) -> Color {
+        #if os(macOS)
+        Color(nsColor: PlatformColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light })
+        #else
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        #endif
     }
 
-    private static func nsColor(_ hex: String) -> NSColor {
+    private static func nsColor(_ hex: String) -> PlatformColor {
         let v = UInt32(hex, radix: 16) ?? 0
+        #if os(macOS)
         return NSColor(srgbRed: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        #else
+        return UIColor(red: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        #endif
     }
 }

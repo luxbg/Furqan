@@ -7,13 +7,21 @@ struct AboutPane: View {
 
     var body: some View {
         VStack(spacing: 14) {
+            #if os(macOS)
             Image(nsImage: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage).resizable().frame(width: 128, height: 128).accessibilityHidden(true)
+            #else
+            Image(uiImage: PlatformImage(named: "AppIcon") ?? PlatformImage()).resizable().frame(width: 128, height: 128).accessibilityHidden(true)
+            #endif
             Text("Furqan").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.text)
             Text("Version \(Self.version)").font(.system(size: 12)).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
             Text("Recitation is checked on this Mac. Audio is never uploaded.")
                 .font(.system(size: 13)).foregroundStyle(Theme.text).multilineTextAlignment(.center).frame(maxWidth: 340)
             HStack(spacing: 10) {
+                #if os(macOS)
                 Button("Show welcome tour") { Onboarding.reopen(newWindow: { openWindow(id: QuranApp.mainWindowID); return true }) }
+                #else
+                Button("Show welcome tour") { Onboarding.reopen() }
+                #endif
                 Button("Credits…") { showCredits = true }
             }
             .buttonStyle(.bordered).controlSize(.large)
