@@ -36,7 +36,6 @@ struct PhoneClock: View {
                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
         }
-        .accessibilityHidden(true)
     }
 }
 

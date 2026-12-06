@@ -273,6 +273,8 @@ struct NativeMushafPage: View {
     var onMistakeTap: (String, CGRect, PlatformView) -> Bool = { _, _, _ in false }
     /// Names a mistake word for VoiceOver, asked only when VoiceOver reads it. nil = mistakes are not tappable on this page right now.
     var mistakeSpeech: ((String) -> (title: String, word: String)?)?
+    /// The phone's notch strip (see `PhoneLayout.band`), from the screen that lays the page out, so the page and the clock agree.
+    var band: CGFloat = 0
 
     @State private var loaded: (page: Int, scene: SVGScene)?
     @State private var memo = GeometryMemo()
@@ -288,7 +290,7 @@ struct NativeMushafPage: View {
         TimelineView(.animation(paused: reveal.isEmpty)) { timeline in
             PageCanvas(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, reveal: reveal,
                        now: timeline.date.timeIntervalSinceReferenceDate, memo: memo, shade: AppSettings.shared.pageShade(dark: colorScheme == .dark),
-                       reciteAgainMark: reciteAgainMark, phone: PhoneLayout.isPhone, band: PhoneLayout.band)
+                       reciteAgainMark: reciteAgainMark, phone: PhoneLayout.isPhone, band: band)
         }
         .task(id: "\(page)-\(priority.rawValue)") {
             let p = page
@@ -309,7 +311,7 @@ struct NativeMushafPage: View {
         .onDisappear { PageBench.clear(page) }
         #endif
         .overlay {
-            NativePageAccessLayer(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, phone: PhoneLayout.isPhone, band: PhoneLayout.band, onMistakeTap: onMistakeTap, mistakeSpeech: mistakeSpeech)
+            NativePageAccessLayer(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, phone: PhoneLayout.isPhone, band: band, onMistakeTap: onMistakeTap, mistakeSpeech: mistakeSpeech)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(accessibilityLabel))

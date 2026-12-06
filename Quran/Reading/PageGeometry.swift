@@ -43,7 +43,7 @@ nonisolated struct PageGeometry {
     /// `band` (a notch phone) is the height of the strip beside the Dynamic Island: the names sit on its shoulders, our clock under it, and the
     /// text starts `clockRoom` below it. 0 = a thin header row with the clock in it.
     enum Phone {
-        static let clockRoom: CGFloat = 4, shoulderGap: CGFloat = 140
+        static let clockRoom: CGFloat = 4, shoulderGap: CGFloat = 140, cornerInset: CGFloat = 8
         static let margin: CGFloat = 6, header: CGFloat = 18, footer: CGFloat = 18, headerGlyph: CGFloat = 11, pad: CGFloat = 2
     }
 
@@ -193,10 +193,11 @@ nonisolated struct PageGeometry {
 
             // header: two crops, `min(208, 40%)` wide and 26 tall, space-between with the frame, else centred with a gap
             if phone {
-                let w = band > 0 ? max(min(120, (rowW - Phone.shoulderGap) / 2 - baseX), 40) : min(120, 0.4 * rowW)
+                let edge = baseX + (band > 0 ? Phone.cornerInset : 0)  // the screen corner rounds in under the names
+                let w = band > 0 ? max(min(120, (rowW - Phone.shoulderGap) / 2 - edge), 40) : min(120, 0.4 * rowW)
                 let y = band > 0 ? band / 2 - Phone.headerGlyph / 2 : 3
-                if let sur { surah = Crop(viewBox: sur.view, box: snapped(CGRect(x: baseX, y: y, width: w, height: Phone.headerGlyph)), alignX: 0) }
-                if let juzR { juz = Crop(viewBox: juzR.view, box: snapped(CGRect(x: rowW - baseX - w, y: y, width: w, height: Phone.headerGlyph)), alignX: 1) }
+                if let sur { surah = Crop(viewBox: sur.view, box: snapped(CGRect(x: edge, y: y, width: w, height: Phone.headerGlyph)), alignX: 0) }
+                if let juzR { juz = Crop(viewBox: juzR.view, box: snapped(CGRect(x: rowW - edge - w, y: y, width: w, height: Phone.headerGlyph)), alignX: 1) }
             } else if !opener {
                 let cw = rowW - headerPadding.left - headerPadding.right
                 // the gap holds in both layouts, and the crops shrink to leave it

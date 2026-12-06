@@ -57,6 +57,7 @@ struct ContentView: View {
     @FocusState private var overlayFocused: Bool
     /// The phone's notch strip (#61): the page runs under it, the status bar is hidden, and our clock and names sit in it. 0 = none.
     @State private var band = PhoneLayout.band
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     /// Phone (#61): Settings as a full screen, and the red word's card as a small sheet.
     @State private var showsSettings = false
@@ -132,6 +133,8 @@ struct ContentView: View {
         GeometryReader { stage(size: $0.size) }
             .modifier(PhoneTopBand(band: band))
             .onAppear { band = PhoneLayout.band }
+            .task { try? await Task.sleep(for: .milliseconds(300)); band = PhoneLayout.band }  // the window may not have its safe area yet at first layout
+            .onChange(of: scenePhase) { band = PhoneLayout.band }
             .alert("This recording could not be played.", isPresented: $reviewPlaybackFailed) {
                 Button("OK", role: .cancel) {}
             }
@@ -191,7 +194,7 @@ struct ContentView: View {
             if ProcessInfo.processInfo.environment["QURAN_PAGE_BENCH"] == "1" { runPageBench() }
             #endif
         }
-        .onChange(of: size) { MistakePopover.close() }
+        .onChange(of: size) { MistakePopover.close(); band = PhoneLayout.band }
         .onChange(of: size.width) { _, newWidth in
             containerWidth = newWidth
             let narrow = wantsSinglePage(width: newWidth)
@@ -666,7 +669,8 @@ struct ContentView: View {
                           let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return nil }
                     let marked = recitationBar.markedCorrect.contains(info.flat)
                     return (marked ? String(localized: "Marked correct", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale) : info.reason.title(in: AppLanguage.current), info.expected)
-                } : nil
+                } : nil,
+                band: band
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
