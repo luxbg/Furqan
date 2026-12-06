@@ -3692,6 +3692,54 @@
         }
       }
     },
+    "Words you miss most": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Words you miss most"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أكثر كلماتك خطأً"
+          }
+        }
+      }
+    },
+    "word %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "word %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الكلمة %@"
+          }
+        }
+      }
+    },
+    "Times missed: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Times missed: %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عدد مرات الخطأ: %@"
+          }
+        }
+      }
+    },
     "Juz recited": {
       "extractionState": "manual",
       "localizations": {

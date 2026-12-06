@@ -3,10 +3,21 @@ import Charts
 
 // MARK: Model
 
-/// What the History banner shows: streak, recent accuracy, and juz recited.
-/// Pure: the calendar and "now" are passed in. Session duration is never shown.
+/// What the History dashboard shows: streak, recent accuracy, juz recited, and repeated mistakes.
+/// The calendar and "now" are passed in. Session duration is never shown.
 nonisolated struct DashboardModel {
     enum Range: Int, CaseIterable { case week = 7, month = 30 }
+    struct MissedWord: Identifiable {
+        let id: Int  // flat word index
+        let count: Int
+        let sessionID: Int64
+        let surah: SurahInfo
+        let verse: Int
+        let position: Int
+        let refs: [GlyphRef]
+        let glyphWidth: CGFloat
+        static let glyphHeight = 32.0
+    }
     /// One calendar cell: how many sessions that day, and the colour step (0 none ... 4 most) it is drawn with.
     struct Day { var date: Date; var sessions: Int; var isToday: Bool; var level: Int { DashboardModel.level(sessions: sessions) } }
 
@@ -54,6 +65,7 @@ nonisolated struct DashboardModel {
     let days: [Day]
     /// Nil until the recited-words query first succeeds.
     let juz: [JuzProgress]?
+    let missedWords: [MissedWord]
     private let rows: [SessionStatsRow]
     private let now: Date
     private let calendar: Calendar
@@ -61,6 +73,7 @@ nonisolated struct DashboardModel {
     init(rows: [SessionStatsRow], now: Date, calendar: Calendar, juz: [JuzProgress]? = nil, previousJuz: [JuzProgress]? = nil) {
         self.juz = juz ?? previousJuz
         self.rows = rows; self.now = now; self.calendar = calendar
+        missedWords = Self.missedWords(in: rows)
         (current, longest) = HistoryStats.streaks(of: rows.map(\.date), now: now, calendar: calendar)
         hasSessions = !rows.isEmpty
         let today = calendar.startOfDay(for: now)
@@ -74,6 +87,25 @@ nonisolated struct DashboardModel {
     }
 
     var sessionDaysShown: Int { days.filter { $0.sessions > 0 }.count }
+
+    private static func missedWords(in rows: [SessionStatsRow]) -> [MissedWord] {
+        let ranked = HistoryStats.mostMissed(rows, limit: 5).filter { $0.count >= 2 }
+        guard !ranked.isEmpty else { return [] }
+        let database = RecitationResources.database()
+        return ranked.compactMap { flat, count in
+            guard database.flatWords.indices.contains(flat),
+                  let latest = rows.lazy.filter({ $0.openMistakes.contains(flat) }).max(by: { ($0.date, $0.id) < ($1.date, $1.id) })
+            else { return nil }
+            let word = database.flatWords[flat]
+            guard let surah = SurahNames.all[word.surah] else { return nil }
+            let refs = GlyphPicker.word(flat: flat, tone: .normal, database: database)
+            // Measuring the run also warms the SVG shape cache before SwiftUI draws the glyphs.
+            let width = GlyphRun(refs, px: MissedWord.glyphHeight, width: 0, wraps: false).size.width
+            guard width > 0 else { return nil }
+            return MissedWord(id: flat, count: count, sessionID: latest.id, surah: surah,
+                              verse: word.ayahNumber, position: word.wordIndexInAyah + 1, refs: refs, glyphWidth: width)
+        }
+    }
 
     func chart(_ range: Range) -> Chart {
         let n = range.rawValue, today = calendar.startOfDay(for: now)
@@ -140,6 +172,13 @@ extension HistoryText {
         return partial.isEmpty ? summary : "\(summary). \(partial)"
     }
 
+    var mostMissedTitle: String { s("Words you miss most") }
+    func missedCount(_ n: Int) -> String { s("Times missed: \(num(n))") }
+    func missedWordLabel(_ word: DashboardModel.MissedWord, surah: String, verse: String) -> String {
+        let position = s("word \(num(word.position))")
+        return "\(surah), \(verse), \(position), \(missedCount(word.count))"
+    }
+
     func streakLabel(_ m: DashboardModel) -> String {
         m.current == 0 ? s("No streak. \(longest(m.longest))") : s("Streak \(daysCount(m.current)). \(longest(m.longest))")
     }
@@ -156,11 +195,13 @@ extension HistoryText {
 /// Variant B: a full-width band at the top of History. Streak card with a 5-week calendar, accuracy card with axes, session dots and a 7/30-day toggle.
 struct HistoryDashboard: View {
     let model: DashboardModel
+    var onOpenSession: (Int64) -> Void = { _ in }
     @Environment(\.locale) private var envLocale
     @Environment(\.layoutDirection) private var direction
     @State private var range = DashboardModel.Range.month
     @State private var selected: Int?  // index in the chart's line: the hovered or arrow-keyed point
     @FocusState private var chartFocused: Bool
+    @FocusState private var focusedWord: Int?
     @ScaledMetric(relativeTo: .callout) private var dot: CGFloat = 16
     @ScaledMetric(relativeTo: .callout) private var chartHeight: CGFloat = 150
 
@@ -176,9 +217,54 @@ struct HistoryDashboard: View {
                 VStack(spacing: 12) { streakCard(text); accuracyCard(text, chart) }
             }
             if let juz = model.juz { juzCard(text, juz) }
+            if !model.missedWords.isEmpty { missedWordsSection(text) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Progress"))
+    }
+
+    private func missedWordsSection(_ text: HistoryText) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: text.mostMissedTitle).font(.headline).foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                ForEach(model.missedWords) { word in
+                    let surah = text.language == .arabic ? word.surah.arabic : word.surah.transliteration
+                    let verse = text.s("Verse \(text.num(word.verse))")
+                    Button { onOpenSession(word.sessionID) } label: {
+                        KitCard(selected: focusedWord == word.id) {
+                            VStack(spacing: 4) {
+                                GeometryReader { geo in
+                                    let height = DashboardModel.MissedWord.glyphHeight
+                                    GlyphText(refs: word.refs, px: height * min(1, geo.size.width / word.glyphWidth), wraps: false)
+                                        .environment(\.layoutDirection, .leftToRight)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
+                                .frame(height: DashboardModel.MissedWord.glyphHeight)
+                                .accessibilityHidden(true)
+                                VStack(spacing: 0) {
+                                    Text(verbatim: surah)
+                                    Text(verbatim: verse)
+                                }
+                                .font(.caption).foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                                Text(verbatim: "×" + text.num(word.count))
+                                    .font(.callout.weight(.semibold)).foregroundStyle(Theme.bad)
+                                    .environment(\.layoutDirection, .leftToRight)
+                            }
+                            .padding(.horizontal, 4).padding(.vertical, 8)
+                            .frame(minWidth: 0, maxWidth: .infinity)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focused($focusedWord, equals: word.id)
+                    .accessibilityLabel(Text(verbatim: text.missedWordLabel(word, surah: surah, verse: verse)))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint(Text(verbatim: text.opensSession))
+                }
+            }
+        }
     }
 
     private func juzCard(_ text: HistoryText, _ juz: [JuzProgress]) -> some View {
@@ -383,32 +469,31 @@ struct HistoryDashboardSlot: View {
     let hasSessions: Bool
     var store: SessionStore?
     var pending: PendingSession?
+    var onOpenSession: (Int64) -> Void = { _ in }
     @State private var model: DashboardModel?
     @State private var day = Calendar.current.startOfDay(for: Date())
     @State private var marks = 0  // bumped when a mark-correct changes a score (the session screen is a different view)
 
     var body: some View {
         Group {
-            if let m = model ?? (hasSessions ? nil : DashboardModel(rows: [], now: Date(), calendar: .current)) { HistoryDashboard(model: m) } else { Color.clear.frame(height: 200) }  // keeps the list from jumping
+            if let m = model ?? (hasSessions ? nil : DashboardModel(rows: [], now: Date(), calendar: .current)) { HistoryDashboard(model: m, onOpenSession: onOpenSession) } else { Color.clear.frame(height: 200) }  // keeps the list from jumping
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in day = Calendar.current.startOfDay(for: Date()) }  // past midnight the streak and windows move on
         .onReceive(NotificationCenter.default.publisher(for: .sessionMarksChanged)) { _ in marks += 1 }
         .task(id: Reload(pending: pending, store: store.map(ObjectIdentifier.init), hasSessions: hasSessions, day: day, marks: marks)) {
             guard pending == nil else { return }  // the placeholder row is still saving
             // Off the main actor, on a private read-only connection: the queries read every session, which is slow for a big history.
-            let rows: [SessionStatsRow], juz: [JuzProgress]?
-            if let path = store?.filePath {
-                (rows, juz) = await Task.detached(priority: .userInitiated) {
-                    let data = try? SessionStore.dashboardData(reading: path)
-                    return (data?.rows ?? [], data?.recitedFlats.map(Self.juzProgress))
-                }.value
-            } else {
-                // In-memory fixtures are visible only through their owning connection.
-                rows = (try? store?.statsRows()) ?? []
-                juz = (try? store?.recitedFlats()).map(Self.juzProgress)
-            }
+            let path = store?.filePath, previousJuz = model?.juz
+            // In-memory fixtures are visible only through their owning connection.
+            let memoryRows = path == nil ? (try? store?.statsRows()) ?? [] : []
+            let memoryFlats = path == nil ? try? store?.recitedFlats() : nil
+            let loaded = await Task.detached(priority: .userInitiated) {
+                let data = path.flatMap { try? SessionStore.dashboardData(reading: $0) }
+                let juz = (data?.recitedFlats ?? memoryFlats).map(Self.juzProgress)
+                return DashboardModel(rows: data?.rows ?? memoryRows, now: Date(), calendar: .current, juz: juz, previousJuz: previousJuz)
+            }.value
             guard !Task.isCancelled else { return }
-            model = DashboardModel(rows: rows, now: Date(), calendar: .current, juz: juz, previousJuz: model?.juz)
+            model = loaded
         }
     }
 
