@@ -14,6 +14,11 @@ enum PhoneLayout {
         #endif
     }
 
+    /// Where the page's first content (banner / first line) starts on a notch phone: 10% down the screen, clearly below the island.
+    static func contentTop(height: CGFloat, band: CGFloat) -> CGFloat { max(0.1 * height, band + 16) }
+    /// The clock sits centred between the bottom of the island's strip and that content.
+    static func clockCentre(height: CGFloat, band: CGFloat) -> CGFloat { (band + contentTop(height: height, band: band)) / 2 }
+
     /// Height of the strip beside the Dynamic Island / notch, 0 on a phone without one (SE) and off the phone. Read from the window, which
     /// keeps its safe area when the status bar is hidden.
     @MainActor static var band: CGFloat {

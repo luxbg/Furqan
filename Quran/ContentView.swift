@@ -235,7 +235,7 @@ struct ContentView: View {
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: overlayRouter.current)
     .overlay(alignment: .top) {
-        if PhoneLayout.isPhone, !overlayRouter.isOpen { PhoneClock().padding(.top, band > 0 ? band - 9 : 3).allowsHitTesting(false) }
+        if PhoneLayout.isPhone, !overlayRouter.isOpen { PhoneClock().padding(.top, band > 0 ? PhoneLayout.clockCentre(height: size.height, band: band) - 7 : 3).allowsHitTesting(false) }
     }
     .overlay(alignment: .bottom) {
         if let hint = hints.active {
