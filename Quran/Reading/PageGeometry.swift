@@ -41,7 +41,7 @@ nonisolated struct PageGeometry {
 
     /// The phone page (one page, no frame): points of margin, header and footer rows, and page-unit padding above and below the text.
     enum Phone {
-        static let margin: CGFloat = 4, header: CGFloat = 18, footer: CGFloat = 18, headerGlyph: CGFloat = 11, pad: CGFloat = 2
+        static let margin: CGFloat = 6, header: CGFloat = 18, footer: CGFloat = 18, headerGlyph: CGFloat = 11, pad: CGFloat = 2
     }
 
     static let frameY: CGFloat = 48.3, frameXOdd: CGFloat = 21.5, frameXEven: CGFloat = 68, bleed: CGFloat = 3
@@ -119,7 +119,7 @@ nonisolated struct PageGeometry {
                 let k = max(size.width - 2 * Phone.margin, 1) / inner.width
                 let room = max(size.height - Phone.header - Phone.footer, 1) / k - (inner.height + 2 * Phone.pad)
                 let n = CGFloat(s.lines.count)
-                let extra = min(max(room, 0), inner.height / n * 2.5 * (n - 1))  // a very short page (opener) keeps gaps in check and sits centred
+                let extra = opener ? 0 : max(room, 0)  // the two opener pages keep their own even pitch (step 3) and sit centred
                 for (i, l) in s.lines.enumerated() { lineShift[l, default: 0] += extra * CGFloat(i) / (n - 1) }
             }
         }
