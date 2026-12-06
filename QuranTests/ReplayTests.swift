@@ -54,7 +54,7 @@ final class ReplayTests: XCTestCase {
     /// digest, regenerate it with `testReplayEvents` and say why in the commit.
     func testStrictDigestsOnRecordedEvents() throws {
         let dir = ProcessInfo.processInfo.environment["QURAN_EVENTS_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/Furqan-replay-events")
+            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Caches/Furqan-replay-events")
         var checked = 0
         for (id, golden) in Self.strictDigests.sorted(by: { $0.key < $1.key }) {
             let file = dir.appendingPathComponent("session-\(id).json")

@@ -133,10 +133,12 @@ struct HistoryDataPane: View {
     }
 
     private func export() {
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "furqan-history.json"
         if panel.runModal() == .OK, let url = panel.url { model.export(to: url) }
+        #endif
     }
 }
 
@@ -186,7 +188,9 @@ struct DeleteSheet: View {
             }
             if everything {
                 Toggle(isOn: $understood) { Text("I understand this can’t be undone").font(.system(size: 13)).foregroundStyle(Theme.text) }
+                    #if os(macOS)
                     .toggleStyle(.checkbox)
+                    #endif
             }
             HStack(spacing: 8) {
                 if everything { Button("Export first…", action: onExport).buttonStyle(.bordered) }

@@ -1,39 +1,47 @@
 import SwiftUI
 
 struct QuranApp: App {
+    #if os(macOS)
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    #endif
 
     static let mainWindowID = "main"
 
     var body: some Scene {
         WindowGroup(id: Self.mainWindowID) {
             Group {
-                #if DEBUG
+                #if os(macOS) && DEBUG
                 if UserDefaults.standard.bool(forKey: "kitGallery") || ProcessInfo.processInfo.environment["QURAN_KIT"] != nil {
                     KitGallery()
                 } else {
                     ContentView()
                         .reviewContentSize()
                 }
-                #else
+                #elseif os(macOS)
                 ContentView()
                     .frame(minWidth: 420, idealWidth: 1512, minHeight: 760, idealHeight: 912)
+                #else
+                ContentView()
                 #endif
             }
             .appLanguage()
-            #if DEBUG
+            #if os(macOS) && DEBUG
             .reviewWindowPlacement()
             #endif
         }
         // No title bar (owner's call): only the traffic lights. The page colour runs to the top edge; the pages stay below them,
         // and that strip still drags the window. The window keeps its title for VoiceOver and the Window menu.
+        #if os(macOS)
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .commands { RecitationCommands() }
+        #endif
 
+        #if os(macOS)
         Settings {
             SettingsView().appLanguage()
         }
+        #endif
     }
 }
 
@@ -67,6 +75,7 @@ extension FocusedValues {
     }
 }
 
+#if os(macOS)
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         AppSettings.shared.appearance.apply()  // before the first window draws
@@ -84,3 +93,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RecitationSession.shutdown()
     }
 }
+#endif

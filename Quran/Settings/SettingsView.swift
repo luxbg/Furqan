@@ -35,6 +35,7 @@ struct SettingsView: View {
         .focusable()
         .focused($sidebarFocused)
         .focusEffectDisabled()
+        #if os(macOS)
         .onMoveCommand { dir in
             switch dir {
             case .up: pane = pane.moved(by: -1)
@@ -42,6 +43,7 @@ struct SettingsView: View {
             default: break
             }
         }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Settings"))
     }

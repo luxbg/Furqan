@@ -114,6 +114,7 @@ final class HintTests: XCTestCase {
 
     // MARK: Key
 
+    #if os(macOS)
     func testKey() {
         XCTAssertTrue(BarShortcut.isHint(characters: "h", keyCode: 4, modifiers: []))
         XCTAssertTrue(BarShortcut.isHint(characters: "ا", keyCode: 4, modifiers: []), "Arabic layout: the key at H")
@@ -121,6 +122,7 @@ final class HintTests: XCTestCase {
         XCTAssertFalse(BarShortcut.isHint(characters: "j", keyCode: 38, modifiers: []))
         XCTAssertFalse(BarShortcut.isHint(characters: "ت", keyCode: 17, modifiers: []))
     }
+    #endif
 
     // MARK: History
 

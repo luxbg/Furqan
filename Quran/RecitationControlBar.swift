@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 /// Visibility/recording state for the bottom recitation control. Owned by

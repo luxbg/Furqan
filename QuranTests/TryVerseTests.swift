@@ -154,6 +154,7 @@ final class TryVerseTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
     func testStartPageHiddenSwitchReflectsTheSetting() throws {
         let suite = "TryVerseTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -234,4 +235,5 @@ final class TryVerseTests: XCTestCase {
             }
         }
     }
+    #endif
 }

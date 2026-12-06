@@ -64,7 +64,11 @@ struct OnboardingSheet: View {
             AccessibilityNotification.Announcement(String(localized: String.LocalizationValue(Self.title), bundle: l.bundle, locale: l.locale)).post()
         }
         // Back from System Settings: the status may have changed.
+        #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if refreshesOnActivate { mic.refresh() } }
+        #else
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in if refreshesOnActivate { mic.refresh() } }
+        #endif
     }
 }
 
@@ -109,7 +113,7 @@ private struct MicRow: View {
             case .authorized:
                 Label("Allowed", systemImage: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.good)
             case .denied:
-                Button { NSWorkspace.shared.open(MicAccess.settingsURL) } label: {
+                Button { MicAccess.openSettings() } label: {
                     Text("Open System Settings").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.link)
                         .multilineTextAlignment(.trailing).frame(minHeight: 44)
                 }

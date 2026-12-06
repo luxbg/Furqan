@@ -186,6 +186,7 @@ final class HistoryDataModelTests: XCTestCase {
         XCTAssertEqual(PageBrightness.dimOpacity(1), 0)
     }
 
+    #if os(macOS)
     /// The dimmer really darkens what is under it (a native page is a Canvas, so a filter on it is not enough).
     func testDimmerDarkensThePage() throws {
         func grey(_ b: Double) throws -> Double {
@@ -197,4 +198,5 @@ final class HistoryDataModelTests: XCTestCase {
         let half = try grey(0.5), floor = try grey(0)  // blended in the renderer's colour space, so not exactly linear
         XCTAssertTrue((0.4...0.65).contains(half), "\(half)"); XCTAssertLessThan(floor, 0.2); XCTAssertLessThan(floor, half)
     }
+    #endif
 }

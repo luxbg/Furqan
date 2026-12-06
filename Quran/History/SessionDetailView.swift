@@ -190,8 +190,10 @@ struct SessionDetailScreen: View {
             #if DEBUG
             .onAppear {
                 let mode = ProcessInfo.processInfo.environment["QURAN_SESSION_SCROLL"]
+                #if os(macOS)
                 if mode == "bench" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { SessionScrollBench.run() } }
                 if mode == "bottom" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { SessionScrollBench.bottom() } }
+                #endif
             }
             #endif
             if toast != nil { undoToast }

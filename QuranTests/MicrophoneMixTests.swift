@@ -1,3 +1,4 @@
+#if os(macOS)
 import AVFoundation
 import XCTest
 @testable import Quran
@@ -31,3 +32,4 @@ final class MicrophoneMixTests: XCTestCase {
         XCTAssertEqual(mono[50], 0.5, accuracy: 1e-6)
     }
 }
+#endif

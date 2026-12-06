@@ -102,7 +102,11 @@ struct StartFailureToast: View {
     var autoDismiss = true
     var retryBlocked = false
     /// VoiceOver is read once per toast; tests and screenshots leave it off.
+    #if os(macOS)
     var voiceOverRunning: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
+    #else
+    var voiceOverRunning: () -> Bool = { UIAccessibility.isVoiceOverRunning }
+    #endif
 
     @State private var timer = ToastTimer()
     @FocusState private var focused: Bool

@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import Observation
 import SwiftUI
 
@@ -111,8 +113,10 @@ struct TryVerseView: View {
     let onBack: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
+    #if os(macOS)
     @State private var window: NSWindow?
     @State private var keys: Any?
+    #endif
     @State private var scene = PageScenes.cached(page: Self.page)
     private let pageURL = QuranPageStore().svgURL(for: Self.page)
 
@@ -129,19 +133,25 @@ struct TryVerseView: View {
             footer.frame(minHeight: 52)
         }
         .padding(.horizontal, 28).padding(.vertical, 18)
+        #if os(macOS)
         .background(WindowReader { window = $0 })
         .onAppear {
             keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { handle($0) }
         }
+        #endif
         .onDisappear {
+            #if os(macOS)
             keys.map(NSEvent.removeMonitor)
             keys = nil
+            #endif
             test.cancel()
         }
+        #if os(macOS)
         // A closed Settings window keeps its views: the microphone must not stay open behind it.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
             if let w = note.object as? NSWindow, w === window { onBack() }
         }
+        #endif
         .onChange(of: failureAnnouncement, initial: true) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
         }
@@ -174,9 +184,13 @@ struct TryVerseView: View {
                     svgURL: pageURL, isOpenerPage: true, wordStates: test.bar.wordStates(page: Self.page),
                     accessibilityLabel: String(localized: "Quran page \(Self.page)", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale),
                     onMistakeTap: { id, rect, view in
+                        #if os(macOS)
                         guard let info = mistake(id) else { return false }
                         MistakePopover.show(info, relativeTo: rect, of: view)
                         return true
+                        #else
+                        return false
+                        #endif
                     },
                     mistakeSpeech: test.bar.tracking == nil ? nil : { id in mistake(id).map { ($0.reason.title(in: AppLanguage.current), $0.expected) } }
                 )
@@ -190,7 +204,9 @@ struct TryVerseView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .mushafLayout()
         .contentShape(Rectangle())
+        #if os(macOS)
         .onTapGesture { NativePageRegistry.hitTestMistake(in: window) { _ in } }
+        #endif
     }
 
     private func mistake(_ id: String) -> MistakeInfo? {
@@ -250,12 +266,13 @@ struct TryVerseView: View {
 
     private func act(_ failure: StartFailure) {
         switch failure.action {
-        case .openSystemSettings: NSWorkspace.shared.open(MicAccess.settingsURL)
+        case .openSystemSettings: MicAccess.openSettings()
         case .tryAgain: test.start()
         case .retrySave, nil: break
         }
     }
 
+    #if os(macOS)
     /// Esc goes back, H hints. Only this window's keys: the reading window and the word popover have their own.
     private func handle(_ event: NSEvent) -> NSEvent? {
         guard let window, event.window === window else { return event }
@@ -266,6 +283,7 @@ struct TryVerseView: View {
         }
         return event
     }
+    #endif
 
     private func announce(_ phase: TryVerse.Phase) {
         let l = AppLanguage.current

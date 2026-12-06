@@ -5,6 +5,7 @@ import SwiftUI
 /// Word states of a page mid-recitation, for tests.
 enum PageStates {
     /// The page as the app draws it, at `size` points (scale 2), over transparent.
+    #if os(macOS)
     @MainActor static func picture(page: Int, size: CGSize, align: MushafPage.TextAlign, states: [String: Int]? = nil) throws -> NSBitmapImageRep {
         let scene = try XCTUnwrap(PageScenes.scene(page: page))
         let a: PageGeometry.Align = align == .leading ? .xMin : align == .trailing ? .xMax : .xMid
@@ -12,6 +13,7 @@ enum PageStates {
         r.scale = 2
         return try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(r.nsImage?.tiffRepresentation)))
     }
+    #endif
 
     static func midRecitation(page: Int = 415) throws -> (off: [String: Int], on: [String: Int], recited: [String: Int], flats: [Int]) {
         let db = Q.database
@@ -51,6 +53,7 @@ final class SpreadSpacingTests: XCTestCase {
 }
 
 /// Review pictures, written only when QURAN_SHOT_DIR is set (they are not checks).
+#if os(macOS)
 @MainActor
 final class PagePictureTests: XCTestCase {
     private func dir() throws -> String {
@@ -154,3 +157,4 @@ final class PagePictureTests: XCTestCase {
         return renderer.nsImage
     }
 }
+#endif

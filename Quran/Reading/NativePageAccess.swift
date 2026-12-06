@@ -50,6 +50,7 @@ final class NativePageModel {
     }
 }
 
+#if os(macOS)
 /// Sits over the page's canvas (click-through): answers taps and holds the VoiceOver / keyboard stops for the page's mistake words, like
 /// the old web page did. Its coordinates are the canvas's (top left origin), which is what the popover anchors to.
 final class NativePageContainer: NSView {
@@ -133,3 +134,22 @@ struct NativePageAccessLayer: NSViewRepresentable {
         if changed { DispatchQueue.main.async { v.refreshAccessibility() } }  // after this update, which is when the model is current
     }
 }
+#else
+// Stub until iOS mistake accessibility and hit testing are implemented.
+struct NativePageAccessLayer: UIViewRepresentable {
+    var scene: SVGScene?
+    var page: Int
+    var opener: Bool
+    var align: PageGeometry.Align
+    var states: [String: Int]?
+    var onMistakeTap: (String, CGRect, UIView) -> Bool
+    var mistakeSpeech: ((String) -> (title: String, word: String)?)?
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+#endif

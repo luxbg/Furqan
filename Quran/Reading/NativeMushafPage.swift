@@ -268,7 +268,7 @@ struct NativeMushafPage: View {
     /// Seconds this page's eye reveal waits for the pages before it in the spread (`WordReveal.leadIn`).
     var revealLeadIn = 0.0
     /// A red word was tapped: its glyph id and its rect in this page's coordinates. Returns whether it was handled (a popover opened).
-    var onMistakeTap: (String, CGRect, NSView) -> Bool = { _, _, _ in false }
+    var onMistakeTap: (String, CGRect, PlatformView) -> Bool = { _, _, _ in false }
     /// Names a mistake word for VoiceOver, asked only when VoiceOver reads it. nil = mistakes are not tappable on this page right now.
     var mistakeSpeech: ((String) -> (title: String, word: String)?)?
 

@@ -1,5 +1,6 @@
 import AVFoundation
 
+#if os(macOS)
 /// Taps the chosen input device (the system default unless one is picked in Settings), converts whatever native format the
 /// device gives (typically 44.1/48kHz) to 16kHz mono Float32, and keeps a
 /// rolling 30-second window of samples that RecitationSession reads the new
@@ -191,6 +192,15 @@ nonisolated final class MicrophoneCapture {
         }
     }
 }
+#else
+// iOS capture awaits audio session support.
+nonisolated final class MicrophoneCapture {
+    init(deviceUID: String? = nil, fallsBack: Bool = true) {}
+    func start() async throws { throw MicrophoneCaptureError.noInput }
+    func stop() {}
+    func snapshot() -> (samples: [Float], totalAppended: Int) { ([], 0) }
+}
+#endif
 
 enum MicrophoneCaptureError: Error {
     case permissionDenied

@@ -1,10 +1,13 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 /// Appearance > Mode (#50). `system` follows the Mac's own Light or Dark.
 enum AppearanceMode: String, CaseIterable {
     case light, dark, system
 
+    #if os(macOS)
     var appearance: NSAppearance? {
         switch self {
         case .light: NSAppearance(named: .aqua)
@@ -15,6 +18,9 @@ enum AppearanceMode: String, CaseIterable {
 
     /// Every window, sheet and popover takes it from the app.
     func apply() { NSApp?.appearance = appearance }
+    #else
+    func apply() {}
+    #endif
 }
 
 /// Appearance > Page colour: the Quran page's background, ink and word-state colours. Two light pages and two dark ones;

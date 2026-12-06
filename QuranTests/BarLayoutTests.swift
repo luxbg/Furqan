@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -267,3 +268,4 @@ final class BarRenderTests: XCTestCase {
         print("FRAME HEIGHTS\n" + lines.joined(separator: "\n"))
     }
 }
+#endif

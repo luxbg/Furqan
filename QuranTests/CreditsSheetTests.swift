@@ -1,3 +1,4 @@
+#if os(macOS)
 import XCTest
 import SwiftUI
 @testable import Quran
@@ -22,3 +23,4 @@ final class CreditsSheetTests: XCTestCase {
         XCTAssertEqual(closed, 2)
     }
 }
+#endif

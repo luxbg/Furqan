@@ -5,6 +5,7 @@ xcuserdata/
 *.xcuserstate
 scripts/.qul_cache/
 /vendor/whisper/lib
+/vendor/whisper/ios-*/lib/
 *.bin
 scripts/.debug_cache/
 __pycache__/

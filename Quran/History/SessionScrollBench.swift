@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG && os(macOS)
 import AppKit
 
 /// QURAN_SESSION_SCROLL=bench: scrolls the session detail top to bottom and back, 20 pt per 16 ms tick, and logs the tick gaps

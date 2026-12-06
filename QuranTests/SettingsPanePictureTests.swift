@@ -1,3 +1,4 @@
+#if os(macOS)
 import XCTest
 import SwiftUI
 @testable import Quran
@@ -71,3 +72,4 @@ final class SettingsPanePictureTests: XCTestCase {
         }
     }
 }
+#endif

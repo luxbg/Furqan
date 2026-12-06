@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import AVFoundation
 import Foundation
 
@@ -36,8 +40,20 @@ enum MicAccess: Equatable {
         return current
     }
 
+    @MainActor static func openSettings() {
+        #if os(macOS)
+        NSWorkspace.shared.open(settingsURL)
+        #else
+        UIApplication.shared.open(settingsURL)
+        #endif
+    }
+
     /// Privacy > Microphone in System Settings.
+    #if os(macOS)
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
+    #else
+    static let settingsURL = URL(string: UIApplication.openSettingsURLString)!
+    #endif
 }
 
 /// What the sheet's microphone row shows. Re-read when the app becomes active again (back from System Settings).
@@ -80,6 +96,7 @@ enum Onboarding {
     /// Set until a window takes the reopen; a window that appears later (after the last one was closed) takes it then.
     static var reopenPending = false
     /// The last recitation window to be in front: Settings is in front when it posts, so the target cannot be the key window.
+    #if os(macOS)
     static weak var lastWindow: NSWindow?
 
     /// "Show welcome tour". With a window up the notification reaches it; with none (all closed) a new one is requested and takes the
@@ -94,6 +111,9 @@ enum Onboarding {
 
     /// Only the recitation window that was last in front reacts (every ContentView sees the notification).
     static func handlesReopen(host: NSWindow?, last: NSWindow?) -> Bool { host != nil && host === last }
+    #else
+    static func reopen() { NotificationCenter.default.post(name: reopenNotification, object: nil) }
+    #endif
 
     /// Keys written by earlier builds. Any of them means this is not a new install. Not the two retention keys: creating
     /// `AppSettings` writes their defaults on every install, so they count only when they differ from the defaults.

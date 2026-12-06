@@ -48,6 +48,7 @@ final class OnboardingTests: XCTestCase {
     }
 
     /// The sheet's controls, pressed through accessibility: Begin and Skip each call their own closure and not the other's.
+    #if os(macOS)
     @MainActor func testBeginAndSkipButtonsAreWired() throws {
         var begun = 0, skipped = 0
         // English pinned: the buttons are found by their labels, whatever the system language.
@@ -82,6 +83,7 @@ final class OnboardingTests: XCTestCase {
         for child in (ask("accessibilityChildren") as? [NSObject] ?? []) { if let hit = element(in: child, label: label) { return hit } }
         return nil
     }
+    #endif
 
     func testExistingUserCheckIsSkippedOnceDone() {
         let s = settings()
@@ -307,6 +309,7 @@ final class OnboardingTests: XCTestCase {
 
     // MARK: reopen
 
+    #if os(macOS)
     func testReopenWithAWindowPostsAndWaits() {
         let center = NotificationCenter()  // isolated: the test host's own windows never see it
         var requested = 0
@@ -342,4 +345,5 @@ final class OnboardingTests: XCTestCase {
         XCTAssertFalse(Onboarding.handlesReopen(host: nil, last: nil))
         XCTAssertFalse(Onboarding.handlesReopen(host: a, last: nil))
     }
+    #endif
 }
