@@ -55,6 +55,11 @@ struct ContentView: View {
     @State private var previousFirstResponder: NSResponder?
     #endif
     @FocusState private var overlayFocused: Bool
+    #if os(iOS)
+    /// Phone (#61): Settings as a full screen, and the red word's card as a small sheet.
+    @State private var showsSettings = false
+    @State private var phoneMistake: PhoneMistake?
+    #endif
     @FocusState private var readingControlFocused: Bool
     @AppStorage(AppLanguage.key) private var language = AppLanguage.systemRawValue
     private let maxMountedSpreads = 6
@@ -69,7 +74,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var pageBackground: Color { settings.pageShade(dark: colorScheme == .dark).background }
-    private func wantsSinglePage(width: CGFloat) -> Bool { settings.pageLayout.usesSinglePage(width: width, autoBelow: Self.singlePageMaxWidth) }
+    private func wantsSinglePage(width: CGFloat) -> Bool { PhoneLayout.isPhone || settings.pageLayout.usesSinglePage(width: width, autoBelow: Self.singlePageMaxWidth) }
     private static let lastReadPageKey = "lastReadPage"
 
     /// Restores `rightPage` to wherever the user last left off, falling
@@ -158,13 +163,13 @@ struct ContentView: View {
                 .contentShape(Rectangle())
                 .gesture(dragGesture(width: size.width))
                 .simultaneousGesture(
-                    TapGesture().onEnded {
+                    SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
                         // This layer takes every click, so a click on a red word is forwarded to its page.
                         guard recitationBar.mistakesReachable, !overlayRouter.isOpen else { return toggleBar() }  // same rule as `mistakesTappable`
                         #if os(macOS)
                         NativePageRegistry.hitTestMistake(in: hostWindow) { if !$0 { toggleBar() } }
                         #else
-                        toggleBar()
+                        NativePageRegistry.hitTestMistake(atWindowPoint: tap.location) { if !$0 { toggleBar() } }
                         #endif
                     }
                 )
@@ -223,6 +228,13 @@ struct ContentView: View {
         }
     }
     .animation(.easeOut(duration: 0.15), value: hints.active)
+    #if os(iOS)
+    .fullScreenCover(isPresented: $showsSettings) { PhoneSettings { showsSettings = false }.appLanguage() }
+    .sheet(item: $phoneMistake) { m in
+        MistakeCard(info: m.info, actions: m.actions, close: { phoneMistake = nil }).appLanguage()
+            .presentationDetents([.height(m.actions == nil ? 230 : 290)]).presentationDragIndicator(.visible)
+    }
+    #endif
     .sheet(isPresented: Binding(get: { onboarding.isOpen }, set: { if !$0 { onboarding.finish(settings: .shared) } })) {
         OnboardingSheet(settings: .shared, begin: { onboarding.finish(settings: .shared) }, skip: { onboarding.finish(settings: .shared) }).appLanguage()
     }
@@ -235,6 +247,9 @@ struct ContentView: View {
     .onChange(of: recitationBar.stats?.mistakes) { refreshHint() }
     .onChange(of: recitationBar.showsWholePage) { _, whole in if whole, hints.active == .eye { actedOnHint(.eye) } }
     .onAppear {
+        #if os(iOS)
+        MistakePopover.onClose = { phoneMistake = nil }
+        #endif
         MicUse.shared.register(recitationBar)
         onboarding.launch(settings: .shared, existingUser: Onboarding.isExistingUser(hasSessions: Onboarding.hasSavedSessions()),
                           override: Onboarding.launchOverride, reopenPending: takeReopen())
@@ -449,7 +464,11 @@ struct ContentView: View {
         if hints.active == .redWord { actedOnHint(.redWord) }
         return true
         #else
-        return false
+        guard let snapshot = recitationBar.tracking,
+              let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
+        phoneMistake = PhoneMistake(info: info, actions: reviewActions(flat: info.flat))
+        if hints.active == .redWord { actedOnHint(.redWord) }
+        return true
         #endif
     }
 
@@ -832,7 +851,7 @@ struct ContentView: View {
 
     @ViewBuilder private var historyOverlay: some View {
         if let overlay = overlayRouter.current {
-            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting,
+            OverlayHost(overlay: overlay, router: $overlayRouter, sideInset: showsBar && !PhoneLayout.isPhone ? PageFit.barClearance : 0, keyboardFocus: $overlayFocused, onStartReciting: startReciting,
                         pendingSession: recitationBar.pendingSession, canReciteAgain: canReciteAgain, onReciteAgain: reciteAgain)
                 .transition(.opacity)
         }
@@ -943,6 +962,9 @@ struct ContentView: View {
         #if os(macOS)
         openSettingsAction()
         NSApp.activate(ignoringOtherApps: true)
+        return true
+        #elseif os(iOS)
+        showsSettings = true
         return true
         #else
         return false
@@ -1072,5 +1094,14 @@ extension ContentView {
             try? out.write(toFile: "/tmp/page-bench.txt", atomically: true, encoding: .utf8)
         }
     }
+}
+#endif
+
+#if os(iOS)
+/// The red word's card on the phone: what the Mac shows in a popover.
+struct PhoneMistake: Identifiable {
+    let id = UUID()
+    let info: MistakeInfo
+    let actions: MistakeActions?
 }
 #endif

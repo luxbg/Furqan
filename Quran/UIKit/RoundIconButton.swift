@@ -5,7 +5,8 @@ enum RoundIconKind {
     case primary    // 68 pt, gold
     case plain      // 44 pt, no background (eye inside the pill)
 
-    var size: CGFloat { self == .primary ? 68 : self == .secondary ? 52 : 44 }
+    /// The phone's capsule (#61) is slimmer: 44 pt round buttons, 48 pt for the mic.
+    var size: CGFloat { PhoneLayout.isPhone ? (self == .primary ? 48 : 44) : self == .primary ? 68 : self == .secondary ? 52 : 44 }
 }
 
 /// The round buttons of the bar: History, mic, Settings. `label` is the VoiceOver name and the tooltip.

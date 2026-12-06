@@ -238,6 +238,7 @@ struct PageCanvas: View {
     var memo = GeometryMemo()
     var shade = PageShade.black
     var reciteAgainMark: String?
+    var phone = false
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -248,7 +249,7 @@ struct PageCanvas: View {
             let drawnPage = page
             DispatchQueue.main.async { PageBench.mark(drawnPage) }
             #endif
-            let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: displayScale)
+            let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: displayScale, phone: phone)
             PageRenderer.draw(ctx, scene: scene, art: PageScenes.art, geo: geo, states: states, reveal: reveal, now: now, shade: shade, reciteAgainMark: reciteAgainMark)
         }
     }
@@ -286,7 +287,7 @@ struct NativeMushafPage: View {
         TimelineView(.animation(paused: reveal.isEmpty)) { timeline in
             PageCanvas(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, reveal: reveal,
                        now: timeline.date.timeIntervalSinceReferenceDate, memo: memo, shade: AppSettings.shared.pageShade(dark: colorScheme == .dark),
-                       reciteAgainMark: reciteAgainMark)
+                       reciteAgainMark: reciteAgainMark, phone: PhoneLayout.isPhone)
         }
         .task(id: "\(page)-\(priority.rawValue)") {
             let p = page
@@ -307,7 +308,7 @@ struct NativeMushafPage: View {
         .onDisappear { PageBench.clear(page) }
         #endif
         .overlay {
-            NativePageAccessLayer(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, onMistakeTap: onMistakeTap, mistakeSpeech: mistakeSpeech)
+            NativePageAccessLayer(scene: scene, page: page, opener: isOpenerPage, align: align, states: wordStates, phone: PhoneLayout.isPhone, onMistakeTap: onMistakeTap, mistakeSpeech: mistakeSpeech)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(accessibilityLabel))
@@ -327,11 +328,11 @@ final class GeometryMemo: @unchecked Sendable {
     private var key = ""
     private var value: PageGeometry?
     private let lock = NSLock()
-    func geometry(scene: SVGScene, page: Int, opener: Bool, align: PageGeometry.Align, size: CGSize, scale: CGFloat) -> PageGeometry {
+    func geometry(scene: SVGScene, page: Int, opener: Bool, align: PageGeometry.Align, size: CGSize, scale: CGFloat, phone: Bool = false) -> PageGeometry {
         lock.lock(); defer { lock.unlock() }
-        let k = "\(page)|\(opener)|\(align)|\(size.width)x\(size.height)|\(scale)"
+        let k = "\(page)|\(opener)|\(align)|\(size.width)x\(size.height)|\(scale)|\(phone)"
         if k == key, let value { return value }
-        let g = PageGeometry(scene: scene, art: PageScenes.art, page: page, opener: opener, align: align, size: size, scale: scale)
+        let g = PageGeometry(scene: scene, art: PageScenes.art, page: page, opener: opener, align: align, size: size, scale: scale, phone: phone)
         key = k; value = g
         return g
     }

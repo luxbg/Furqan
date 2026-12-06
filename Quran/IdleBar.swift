@@ -23,7 +23,21 @@ struct IdleBar: View {
                 .disabled(isPreparing)
         }
         // As wide as the recording pill, so idle and recording share one centre line and nothing jumps sideways.
-        .frame(width: RecordingPill.width)
+        .frame(width: PhoneLayout.isPhone ? 48 : RecordingPill.width)
+        .modifier(PhoneCapsule())
+    }
+}
+
+/// The phone's bar (#61, design A): the same round buttons in one slim glass capsule. Nothing on the Mac or iPad.
+struct PhoneCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if PhoneLayout.isPhone {
+            content.padding(5)
+                .background(Capsule().fill(.ultraThinMaterial))
+                .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
+        } else {
+            content
+        }
     }
 }
 

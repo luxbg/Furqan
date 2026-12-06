@@ -330,7 +330,7 @@ struct RecitationControlBar: View {
     }
 
     /// Space between the bar and the window edge (the trailing edge, so the left in Arabic).
-    static let sideMargin: CGFloat = 16
+    static var sideMargin: CGFloat { PhoneLayout.isPhone ? 8 : 16 }
 
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))

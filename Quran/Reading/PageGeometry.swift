@@ -39,6 +39,11 @@ nonisolated struct PageGeometry {
     var textBox = CGRect.zero
     var headerPadding = (left: CGFloat(0), right: CGFloat(0))
 
+    /// The phone page (one page, no frame): points of margin, header and footer rows, and page-unit padding above and below the text.
+    enum Phone {
+        static let margin: CGFloat = 4, header: CGFloat = 18, footer: CGFloat = 18, headerGlyph: CGFloat = 11, pad: CGFloat = 2
+    }
+
     static let frameY: CGFloat = 48.3, frameXOdd: CGFloat = 21.5, frameXEven: CGFloat = 68, bleed: CGFloat = 3
 
     /// The final transform of shape `i`: its own, the page's line shifts, and the opener's surah-name scale.
@@ -50,7 +55,7 @@ nonisolated struct PageGeometry {
     }
 
     /// `scale`: device pixels per point. A crop's box lands on whole device pixels, as the web view paints its svg elements.
-    init(scene s: SVGScene, art: SVGScene?, page: Int, opener: Bool, align: Align, size: CGSize, scale deviceScale: CGFloat = 1) {
+    init(scene s: SVGScene, art: SVGScene?, page: Int, opener: Bool, align: Align, size: CGSize, scale deviceScale: CGFloat = 1, phone: Bool = false) {
         // flex items are laid out on a 1/64 grid; the web view paints them with both edges on device pixels
         func snappedEdges(_ r: CGRect) -> CGRect {
             let x0 = (r.minX * deviceScale).rounded() / deviceScale, y0 = (r.minY * deviceScale).rounded() / deviceScale
@@ -60,12 +65,12 @@ nonisolated struct PageGeometry {
         func snapped(_ r: CGRect) -> CGRect {
             CGRect(x: (r.minX * deviceScale).rounded() / deviceScale, y: (r.minY * deviceScale).rounded() / deviceScale, width: r.width, height: r.height)
         }
-        let hasFrame = !opener && art?.groups["pf-frame"] != nil
+        let hasFrame = !opener && !phone && art?.groups["pf-frame"] != nil
         func lineBox(_ id: String) -> CGRect { let b = s.bbox(of: id) ?? .null; return b.isNull ? .zero : b }
         var centres: [(center: CGFloat, shift: CGFloat)] = []
 
         // 1. Extra air between lines: each is moved down by its index times 3% of the first line's height.
-        if s.lines.count >= 2 {
+        if s.lines.count >= 2 && !phone {
             let gap = lineBox(s.lines[0]).height * 0.03
             for (i, l) in s.lines.enumerated() {
                 centres.append((lineBox(l).midY, CGFloat(i) * gap))
@@ -107,6 +112,18 @@ nonisolated struct PageGeometry {
             }
         }
 
+        // 3b. Phone: the text fills the width; the height left over goes between the lines, evenly (glyphs never stretch).
+        if phone, s.lines.count >= 2 {
+            let before = self
+            if let inner = s.bbox(of: "md-page-inner", adjust: { before.transform(of: $0, in: s) }), !inner.isNull, inner.width > 0 {
+                let k = max(size.width - 2 * Phone.margin, 1) / inner.width
+                let room = max(size.height - Phone.header - Phone.footer, 1) / k - (inner.height + 2 * Phone.pad)
+                let n = CGFloat(s.lines.count)
+                let extra = min(max(room, 0), inner.height / n * 1.2 * (n - 1))  // a short page keeps modest gaps and sits centred
+                for (i, l) in s.lines.enumerated() { lineShift[l, default: 0] += extra * CGFloat(i) / (n - 1) }
+            }
+        }
+
         // 4. The regions' boxes (padded by 1.5%), and the content crop widened to the frame and its crowns.
         let settled = self
         func region(_ id: String) -> (box: CGRect, view: CGRect)? {
@@ -116,7 +133,7 @@ nonisolated struct PageGeometry {
         }
         let sur = region("md-non-quranic-header-surah-name"), juzR = region("md-non-quranic-header-juz-name"),
             inner = region("md-page-inner"), num = region("md-non-quranic-page-number")
-        var contentView = inner?.view
+        var contentView = phone ? inner.map { $0.box.insetBy(dx: 0, dy: -Phone.pad) } : inner?.view
         if let inner, let f = frame {
             let b = inner.box
             let x0 = min(b.minX, f.x - Self.bleed), y0 = min(b.minY, f.y - Self.bleed)
@@ -127,7 +144,7 @@ nonisolated struct PageGeometry {
 
         // The hizb marker: art centred on its text, from the frame art (none without the frame).
         var hizbView: CGRect?, hizbBox: [CGFloat]?, hizbY: CGFloat = 0, onLeft = false
-        if let hbox = s.bbox(of: "md-non-quranic-margin-juz-hisb"), !hbox.isNull, contentView != nil {
+        if !phone, let hbox = s.bbox(of: "md-non-quranic-margin-juz-hisb"), !hbox.isNull, contentView != nil {
             let artID = hbox.height < 19.5 ? "pf-juz-art" : "pf-hizb-art"
             hizbBox = hasFrame ? art?.groups[artID]?.attrs["data-box"]?.split(separator: " ").compactMap { Double($0) }.map { CGFloat($0) } : nil
             let c = CGPoint(x: hbox.midX, y: hbox.midY)
@@ -146,18 +163,21 @@ nonisolated struct PageGeometry {
         }
 
         // 5. The page's rows, as the web view lays them out: header 22 pt (25 on openers), content, footer 12.
-        let headerH: CGFloat = opener ? 25 : 22, footerH: CGFloat = opener ? 25 : 14
+        let headerH: CGFloat = phone ? Phone.header : opener ? 25 : 22, footerH: CGFloat = phone ? Phone.footer : opener ? 25 : 14
         let rowW = size.width, rowH = max(size.height - headerH - footerH, 0)
         var W = rowW, H = rowH, baseX: CGFloat = 0
         var contentBox = CGRect(x: 0, y: headerH, width: W, height: H)
-        if opener {
+        if phone {
+            baseX = Phone.margin; W = rowW - 2 * baseX
+            contentBox = CGRect(x: baseX, y: headerH, width: W, height: H)
+        } else if opener {
             let boxW = min(W, H * 0.61)
             baseX = align.fraction * (W - boxW)
             contentBox = CGRect(x: baseX, y: headerH + H * 0.2, width: boxW, height: H * 0.8)
             W = boxW
         }
         if let cv = contentView {
-            content = Crop(viewBox: cv, box: snapped(contentBox), alignX: align.fraction, alignY: opener ? 0 : 0.5)
+            content = Crop(viewBox: cv, box: snapped(contentBox), alignX: align.fraction, alignY: opener && !phone ? 0 : 0.5)
             let scale = min(W / cv.width, H / cv.height)
             let used = cv.width * scale
             let offX = align.fraction * (W - used), offY = (H - cv.height * scale) / 2
@@ -169,7 +189,11 @@ nonisolated struct PageGeometry {
             headerPadding = (q(baseX + edgeL), q(rowW - baseX - edgeR))
 
             // header: two crops, `min(208, 40%)` wide and 26 tall, space-between with the frame, else centred with a gap
-            if !opener {
+            if phone {
+                let w = min(120, 0.4 * rowW)
+                if let sur { surah = Crop(viewBox: sur.view, box: snapped(CGRect(x: baseX, y: 3, width: w, height: Phone.headerGlyph)), alignX: 0) }
+                if let juzR { juz = Crop(viewBox: juzR.view, box: snapped(CGRect(x: rowW - baseX - w, y: 3, width: w, height: Phone.headerGlyph)), alignX: 1) }
+            } else if !opener {
                 let cw = rowW - headerPadding.left - headerPadding.right
                 // the gap holds in both layouts, and the crops shrink to leave it
                 let gap = q(min(360, 0.3 * cw)), w = q(min(208, 0.4 * cw, (cw - gap) / 2))
@@ -186,7 +210,7 @@ nonisolated struct PageGeometry {
                 let area = CGRect(x: fl, y: top, width: max(rowW - fl - fr, 0), height: footerH - 2)
                 openerNumber = OpenerNumber(text: page == 1 ? "١" : "٢", rect: area, leading: leading)
             } else if let num {
-                footer = Crop(viewBox: num.view, box: snapped(CGRect(x: fl + (rowW - fl - fr - 22) / 2, y: top, width: 22, height: 12)))
+                footer = Crop(viewBox: num.view, box: snapped(phone ? CGRect(x: (rowW - 24) / 2, y: top + 3, width: 24, height: 12) : CGRect(x: fl + (rowW - fl - fr - 22) / 2, y: top, width: 22, height: 12)))
             }
 
             // hizb marker: in the margin outside the frame, drawn at page scale if it fits, hidden if there is no room
