@@ -887,6 +887,13 @@ struct ContentView: View {
                                                      discard: SessionSaving.defaultDiscard)
             Task { @MainActor in saving.present(outcome, ticket: ticket) }
         }
+        session.onInterrupted = { reason in
+            Task { @MainActor in
+                guard recitationSession === session, recitationBar.isRecording else { return }
+                recitationBar.done(stopReciting)
+                recitationBar.interrupted(reason.failure)
+            }
+        }
         recitationSession = session
         session.start()
     }

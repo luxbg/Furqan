@@ -1,11 +1,18 @@
 import AVFoundation
+#if os(iOS)
+import UIKit
+#endif
 
-#if os(macOS)
 /// Taps the chosen input device (the system default unless one is picked in Settings), converts whatever native format the
 /// device gives (typically 44.1/48kHz) to 16kHz mono Float32, and keeps a
 /// rolling 30-second window of samples that RecitationSession reads the new
 /// ones from, rather than growing the buffer for the whole session.
 nonisolated final class MicrophoneCapture {
+    #if os(iOS)
+    /// iOS (#60): set by `RecitationSession`; fired once when a call, headset change, media reset or backgrounding ends the capture.
+    var onInterrupt: (@Sendable (AudioInterruption) -> Void)?
+    private var interruptions: InterruptionGuard?
+    #endif
     private var engine = AVAudioEngine()
     private let deviceUID: String?
     private let fallsBack: Bool
@@ -35,7 +42,7 @@ nonisolated final class MicrophoneCapture {
     /// `@concurrent`: bringing the engine up takes a moment, and the Audio pane's meter calls this from the main actor (#170).
     @concurrent func start() async throws {
         try await requestAuthorizationIfNeeded()
-
+        #if os(macOS)
         let device = InputDevices.current().all.first { $0.uid == deviceUID }
         try Self.open(wantsChosen: deviceUID != nil, fallsBack: fallsBack, chosen: device.map { device in {
             guard self.select(device) else { throw MicrophoneCaptureError.noInput }
@@ -47,7 +54,38 @@ nonisolated final class MicrophoneCapture {
             }
             try self.run()
         })
+        #else
+        // The audio session before the engine: its input format is only valid once the session is active.
+        let session = try Self.activateSession()
+        let port = session.availableInputs?.first { $0.uid == deviceUID }
+        try Self.open(wantsChosen: deviceUID != nil, fallsBack: fallsBack, chosen: port.map { port in {
+            try session.setPreferredInput(port)
+            try self.run()
+        } }, systemDefault: { try self.run() })
+        let onInterrupt: @Sendable (AudioInterruption) -> Void = { [weak self] reason in self?.onInterrupt?(reason) }
+        interruptions = InterruptionGuard(source: SystemAudioEvents(engine: engine, route: Self.inputUIDs()), onInterrupt: onInterrupt)
+        await MainActor.run { UIApplication.shared.isIdleTimerDisabled = true }   // the screen must not sleep mid-recitation
+        #endif
     }
+
+    #if os(iOS)
+    /// `.playAndRecord`: one category for reciting and for 'Hear it' / recordings, so no switch (and no click) between them.
+    /// `.defaultToSpeaker`: without it playAndRecord plays through the earpiece. `.allowBluetoothHFP`: a headset mic is a valid
+    /// input (it is HFP, 16 kHz, which the ASR takes natively). Mode stays `.default`: no voice processing, which hurts the ASR.
+    static func configureSession() -> AVAudioSession {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+        return session
+    }
+
+    static func activateSession() throws -> AVAudioSession {
+        let session = configureSession()
+        try session.setActive(true)
+        return session
+    }
+
+    static func inputUIDs() -> [String] { AVAudioSession.sharedInstance().currentRoute.inputs.map(\.uid) }
+    #endif
 
     /// Which input opens: the chosen one (`chosen` is nil while it is not connected), else the system default when allowed.
     static func open(wantsChosen: Bool, fallsBack: Bool, chosen: (() throws -> Void)?, systemDefault: () throws -> Void) throws {
@@ -62,6 +100,7 @@ nonisolated final class MicrophoneCapture {
         }
     }
 
+    #if os(macOS)
     /// Points a fresh engine at `device`. False if the engine does not take it, or still reports another sample rate:
     /// `installTap` with a stale format raises an Objective-C exception nothing here can catch.
     private func select(_ device: InputDevice) -> Bool {
@@ -71,6 +110,7 @@ nonisolated final class MicrophoneCapture {
         else { return false }
         return engine.inputNode.inputFormat(forBus: 0).sampleRate == InputDevices.sampleRate(device.id)
     }
+    #endif
 
     private func run() throws {
         let input = engine.inputNode
@@ -98,6 +138,14 @@ nonisolated final class MicrophoneCapture {
     /// with no dialog shown at all.
     @MainActor
     private func requestAuthorizationIfNeeded() async throws {
+        #if os(iOS)
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: return
+        case .undetermined:
+            guard await AVAudioApplication.requestRecordPermission() else { throw MicrophoneCaptureError.permissionDenied }
+        default: throw MicrophoneCaptureError.permissionDenied   // denied; iOS has no separate "restricted" for the mic
+        }
+        #else
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             return
@@ -112,9 +160,14 @@ nonisolated final class MicrophoneCapture {
         @unknown default:
             throw MicrophoneCaptureError.permissionDenied
         }
+        #endif
     }
 
     func stop() {
+        #if os(iOS)
+        interruptions?.stop(); interruptions = nil
+        Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = false }
+        #endif
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         converter = nil
@@ -192,14 +245,8 @@ nonisolated final class MicrophoneCapture {
         }
     }
 }
-#else
-// iOS capture awaits audio session support.
-nonisolated final class MicrophoneCapture {
-    init(deviceUID: String? = nil, fallsBack: Bool = true) {}
-    func start() async throws { throw MicrophoneCaptureError.noInput }
-    func stop() {}
-    func snapshot() -> (samples: [Float], totalAppended: Int) { ([], 0) }
-}
+#if os(iOS)
+extension MicrophoneCapture: InterruptibleAudio {}
 #endif
 
 enum MicrophoneCaptureError: Error {

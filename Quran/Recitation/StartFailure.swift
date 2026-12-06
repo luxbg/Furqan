@@ -7,6 +7,10 @@ enum StartFailure: Equatable {
     case saveFailed
     /// A start or a playback asked for while the Settings test has the microphone (#167).
     case testRunning
+    /// iOS (#60): a call, Siri, a headset change or a media-services reset ended the recitation; it was saved like Done.
+    case interrupted
+    /// iOS: the app left the screen, where it cannot listen; saved like Done.
+    case leftScreen
 
     /// What `audio.start()` threw: a refused permission is its own state, anything else is "did not start".
     static func from(audioError error: Error) -> StartFailure {
@@ -33,6 +37,8 @@ enum StartFailure: Equatable {
         case .micFailed: "The microphone didn't start"
         case .saveFailed: "Your last session wasn't saved"
         case .testRunning: "The Settings test is using the microphone"
+        case .interrupted: "Your recitation was paused"
+        case .leftScreen: "Your recitation stopped"
         }
     }
     var detailKey: String {
@@ -43,6 +49,8 @@ enum StartFailure: Equatable {
         case .micFailed: "Another app may be using it, or no input is selected. Nothing was recorded."
         case .saveFailed: "It is kept until you try again or quit Furqan."
         case .testRunning: "Finish the test in Settings first"
+        case .interrupted: "Something interrupted the microphone, such as a call or a change of headphones. What you recited is saved."
+        case .leftScreen: "Furqan can't listen while it is in the background. What you recited is saved."
         }
     }
     /// The toast's one button; the bundled model has no way to be fetched, so that one has none.
@@ -50,7 +58,7 @@ enum StartFailure: Equatable {
     var action: Action? {
         switch self {
         case .micDenied: .openSystemSettings
-        case .micFailed: .tryAgain
+        case .micFailed, .interrupted, .leftScreen: .tryAgain
         case .saveFailed: .retrySave
         case .modelMissing, .micRestricted, .testRunning: nil   // nothing to press here
         }

@@ -28,7 +28,15 @@ enum MicAccess: Equatable {
             return ["denied": .denied, "authorized": .authorized, "restricted": .restricted][forced] ?? .notDetermined
         }
         #endif
+        #if os(iOS)
+        switch AVAudioApplication.shared.recordPermission {   // iOS 17; there is no "restricted" for the mic here
+        case .granted: return .authorized
+        case .undetermined: return .notDetermined
+        default: return .denied
+        }
+        #else
         return MicAccess(AVCaptureDevice.authorizationStatus(for: .audio))
+        #endif
     }
 
     /// Asks macOS once; later calls just report. Main actor: off it the system dialog may not appear (see MicrophoneCapture).
@@ -36,7 +44,11 @@ enum MicAccess: Equatable {
         #if DEBUG
         if ProcessInfo.processInfo.environment["QURAN_MIC"] != nil { return current }
         #endif
+        #if os(iOS)
+        if current == .notDetermined { _ = await AVAudioApplication.requestRecordPermission() }
+        #else
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .audio) }
+        #endif
         return current
     }
 
