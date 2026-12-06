@@ -71,11 +71,11 @@ struct MistakeCard: View {
     var body: some View {
         VStack(spacing: 4) {
             VStack(spacing: 6) {
-                Text(LocalizedStringKey(info.reason.key))
+                Text(actions?.marked == true ? "Marked correct" : LocalizedStringKey(info.reason.key))
                     .textCase(.uppercase)
                     .font(.caption.weight(.semibold))
                     .tracking(0.6)
-                    .foregroundStyle(Theme.bad)
+                    .foregroundStyle(actions?.marked == true ? Theme.good : Theme.bad)
                 Text(info.expected)
                     .font(.custom(MistakePopover.uthmaniFontName, size: 40))
                     .foregroundStyle(Theme.text)

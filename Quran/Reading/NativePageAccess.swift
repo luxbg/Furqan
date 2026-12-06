@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One mistake word of a native page: where it is on the page, for tapping and for VoiceOver. A mistake is a word in state 2 (red), 3
-/// (masked and underlined) or 8 (red and underlined), whether the eye is on or off.
+/// (masked and underlined), 8 (red and underlined) or 7 (marked correct), whether the eye is on or off.
 nonisolated struct MistakeSpot: Equatable {
     var id: String
     /// The word's box in its own space, and the map from there to the view's points (top left origin).
@@ -11,7 +11,8 @@ nonisolated struct MistakeSpot: Equatable {
     /// The word's box in view points.
     var rect: CGRect { box.applying(toView) }
 
-    static func isMistake(_ state: Int) -> Bool { state == 2 || state == 3 || state == 8 }
+    /// A word marked correct (7) is still a spot: VoiceOver and Tab reach it, and its popover offers Undo.
+    static func isMistake(_ state: Int) -> Bool { state == 2 || state == 3 || state == 8 || state == WordRenderState.fixed.rawValue }
 
     static func spots(scene s: SVGScene, geo: PageGeometry, states: [String: Int]?) -> [MistakeSpot] {
         guard let crop = geo.content else { return [] }
@@ -85,7 +86,7 @@ final class NativePageContainer: NSView {
     /// of words changes.
     func refreshAccessibility() {
         guard mistakeSpeech != nil else { access.show([]); return }
-        let words = spots().map { (id: $0.id, rect: $0.rect) }.filter { bounds.intersects($0.rect) }  // never one off screen
+        let words = spots().map { (id: $0.id, rect: $0.rect) }.filter { bounds.intersects($0.rect) && mistakeSpeech?($0.id) != nil }  // never one off screen, nor one nothing can be said of (a marked word's stop mark)
         access.show(words) { [weak self] id, _ in
             MistakeKey(id: id, speech: { [weak self] in self?.mistakeSpeech?(id) }, press: { [weak self] rect in
                 guard let self else { return false }

@@ -156,8 +156,8 @@ final class NativePageA11yTests: XCTestCase {
             return MistakeSpot.hit(c.spots(), at: CGPoint(x: r.midX, y: r.midY))?.id == id
         }
         XCTAssertTrue(hitsWord(), "red")
-        for (state, name) in [(3, "underlined (eye off)")] { c.model.states = states(id, state); XCTAssertTrue(hitsWord(), name) }
-        for state in [WordRenderState.visible, .masked, .current, .ahead, .fixed] {
+        for (state, name) in [(3, "underlined (eye off)"), (7, "marked correct (Undo from the page)")] { c.model.states = states(id, state); XCTAssertTrue(hitsWord(), name) }
+        for state in [WordRenderState.visible, .masked, .current, .ahead] {
             c.model.states = states(id, state.rawValue)
             XCTAssertTrue(c.spots().isEmpty, "\(state) must not be tappable")
         }
@@ -209,7 +209,7 @@ final class NativePageA11yTests: XCTestCase {
         let id = try firstWordID()
         let (_, window, c) = try await hosted(states: [:])
         defer { window.orderOut(nil) }
-        for state in [0, 1, 4, 5, 6, 7] { c.model.states = states(id, state); XCTAssertTrue(c.spots().isEmpty, "state \(state)") }
+        for state in [0, 1, 4, 5, 6] { c.model.states = states(id, state); XCTAssertTrue(c.spots().isEmpty, "state \(state)") }
         c.model.states = nil
         XCTAssertTrue(c.spots().isEmpty)
         c.model.states = states(id, 2)
