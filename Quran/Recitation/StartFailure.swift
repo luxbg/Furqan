@@ -66,8 +66,10 @@ enum StartFailure: Equatable {
 
 extension StartFailure {
     /// "Title. Detail", in the app language: what VoiceOver says when the toast appears.
-    func announcement(in l: AppLanguage) -> String {
-        [titleKey, detailKey].map { String(localized: String.LocalizationValue($0), bundle: l.bundle, locale: l.locale) }.joined(separator: ". ")
+    func announcement(in l: AppLanguage, retryBlocked: Bool = false) -> String {
+        let reason = [titleKey, detailKey].map { String(localized: String.LocalizationValue($0), bundle: l.bundle, locale: l.locale) }.joined(separator: ". ")
+        guard retryBlocked else { return reason }
+        return reason + " " + String(localized: "Finish your recitation first", bundle: l.bundle, locale: l.locale)
     }
 }
 
@@ -98,6 +100,7 @@ struct StartFailureToast: View {
     var onExpire: () -> Void = {}
     /// False for a toast that guards unsaved work: it stays until the work is saved.
     var autoDismiss = true
+    var retryBlocked = false
     /// VoiceOver is read once per toast; tests and screenshots leave it off.
     var voiceOverRunning: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
 
@@ -127,7 +130,9 @@ struct StartFailureToast: View {
                 Text(LocalizedStringKey(failure.detailKey)).font(.system(size: 12)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let key = failure.actionKey {
+            if retryBlocked {
+                Text("Finish your recitation first").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+            } else if let key = failure.actionKey {
                 GoldPillButton(label: LocalizedStringKey(key), action: onAction).focused($focused)
             }
         }

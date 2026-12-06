@@ -333,7 +333,7 @@ struct ContentView: View {
         if open { reviewPlayer?.close() } else { refreshAfterDone() }
     }
     .onChange(of: MicUse.shared.testBusy) { _, busy in if busy { reviewPlayer?.close() } }
-    .onReceive(NotificationCenter.default.publisher(for: MicUse.playbackRefused)) { _ in recitationBar.failToStart(.testRunning) }
+    .environment(recitationBar)
     .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
     .overlay(alignment: .bottom) {
         VStack(spacing: 8) {
@@ -450,7 +450,8 @@ struct ContentView: View {
             hear = {
                 reviewPlayer?.close()
                 reviewPlayer = SessionPlayer.open(audioPath: path, plan: PlaybackPlan(record: r, database: Self.database), folder: Self.audioFolder())
-                if reviewPlayer?.hear(flat: flat) != true, !MicUse.shared.testBusy {  // refused, not unplayable: the toast says why
+                reviewPlayer?.readingBar = recitationBar
+                if (reviewPlayer?.hear(flat: flat) ?? .unplayable) == .unplayable {
                     MistakePopover.close()
                     reviewPlaybackFailed = true
                 }

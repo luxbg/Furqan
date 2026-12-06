@@ -221,10 +221,10 @@ final class RecordingPlayer: NSObject, AVAudioPlayerDelegate {
 
     init(folder: @escaping () -> URL? = { try? RecordingStore.existingFolder() }) { self.folder = folder }
 
-    func toggle(id: Int64, audioPath: String) {
+    func toggle(id: Int64, audioPath: String, in bar: RecitationBarState? = nil) {
         if playingID == id { stop(); return }
         stop()
-        guard !MicUse.shared.refusePlayback() else { return }
+        guard !MicUse.shared.refusePlayback(in: bar) else { return }
         guard let url = folder()?.appendingPathComponent(audioPath), let p = try? AVAudioPlayer(contentsOf: url) else { return }
         p.delegate = self
         guard p.play() else { return }
@@ -249,6 +249,7 @@ struct HistorySessionList: View {
 
     @Environment(\.locale) private var envLocale
     @State private var model: HistoryListModel
+    @Environment(RecitationBarState.self) private var readingBar: RecitationBarState?
     @State private var player = RecordingPlayer()
     @State private var cursor: Int64?
     @State private var hovered: Int64?
@@ -323,7 +324,7 @@ struct HistorySessionList: View {
 
     private func play(_ r: HistoryRow) {
         guard let path = r.record.audioPath, !r.isSaving else { return }
-        player.toggle(id: r.id, audioPath: path)
+        player.toggle(id: r.id, audioPath: path, in: readingBar)
     }
 
     private func header(_ day: Date, text: HistoryText, now: Date) -> some View {

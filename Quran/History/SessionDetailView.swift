@@ -39,6 +39,7 @@ struct SessionDetailScreen: View {
     @State private var loaded = false
     @State private var confirmDelete = false
     @State private var deleteFailed = false
+    @Environment(RecitationBarState.self) private var readingBar: RecitationBarState?
     @State private var playbackFailed = false
     /// The word just marked correct: the toast with Undo shows until it is undone, replaced, or a few seconds pass.
     @State private var toast: Int?
@@ -95,6 +96,7 @@ struct SessionDetailScreen: View {
                 #else
                 player = SessionPlayer.open(audioPath: path, plan: plan)
                 #endif
+                player?.readingBar = readingBar
             }
             #if DEBUG
             if let n = ProcessInfo.processInfo.environment["QURAN_SESSION_MARK"].flatMap(Int.init), let record {  // review screenshots: marks the n-th mistake
@@ -388,7 +390,7 @@ struct SessionDetailScreen: View {
     private func actions(_ m: SessionDetail.Mistake) -> some View {
         HStack(spacing: 8) {
             if let player, player.plan.start(of: m.flat) != nil {
-                Button { if !player.hear(flat: m.flat), !MicUse.shared.testBusy { playbackFailed = true } } label: {  // refused: the toast says why
+                Button { if player.hear(flat: m.flat) == .unplayable { playbackFailed = true } } label: {  // refused: the toast says why
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill").font(.system(size: 10))
                         Text("Hear it").font(.system(size: 13))

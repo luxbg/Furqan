@@ -86,14 +86,22 @@ final class TryVerseTests: XCTestCase {
     /// #167: while the test has the mic, saved audio is refused, and the reading window is told why.
     func testPlaybackIsRefusedWhileTheTestHasTheMicrophone() {
         let mic = MicUse(), test = make(mic)
-        var told = 0
-        let observer = NotificationCenter.default.addObserver(forName: MicUse.playbackRefused, object: nil, queue: nil) { _ in told += 1 }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        XCTAssertFalse(mic.refusePlayback())
+        let requester = RecitationBarState(), other = RecitationBarState()
+        mic.register(requester)
+        mic.register(other)
+        XCTAssertFalse(mic.refusePlayback(in: requester))
+        XCTAssertNil(requester.startFailure)
         test.start()
-        XCTAssertTrue(mic.refusePlayback())
-        XCTAssertEqual(told, 1)
+        XCTAssertTrue(mic.refusePlayback(in: requester))
+        XCTAssertEqual(requester.startFailure, .testRunning)
+        XCTAssertNil(other.startFailure)
         test.cancel()
+    }
+
+    func testBlockedRetryAnnouncesTheFailureAndNextStep() {
+        let failure = StartFailure.micFailed
+        XCTAssertEqual(failure.announcement(in: .english, retryBlocked: true),
+                       failure.announcement(in: .english) + " Finish your recitation first")
     }
 
     func testAFailedStartFreesTheMicrophone() async throws {

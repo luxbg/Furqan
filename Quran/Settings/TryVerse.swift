@@ -18,11 +18,11 @@ import SwiftUI
     var readingBusy: Bool { readers.contains { $0.state.map { $0.isRecording || $0.isPreparing } ?? false } }
     var testBusy: Bool { testSessions > 0 }
     /// True while the test has the microphone: nothing may play into it. The reading window then says why (#167).
-    func refusePlayback() -> Bool {
-        if testBusy { NotificationCenter.default.post(name: Self.playbackRefused, object: nil) }
-        return testBusy
+    func refusePlayback(in bar: RecitationBarState?) -> Bool {
+        guard testBusy else { return false }
+        bar?.failToStart(.testRunning)
+        return true
     }
-    static let playbackRefused = Notification.Name("MicUse.playbackRefused")
 }
 
 /// "Try it on a verse" (#45): a read of Al-Fatiha with the current settings, through the same session, tracker and page as the reading
@@ -142,6 +142,9 @@ struct TryVerseView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
             if let w = note.object as? NSWindow, w === window { onBack() }
         }
+        .onChange(of: failureAnnouncement, initial: true) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
         .onChange(of: test.phase) { _, phase in announce(phase) }
     }
 
@@ -183,8 +186,8 @@ struct TryVerseView: View {
         }
         .task { scene = await PageScenes.request(page: Self.page, priority: .userInitiated).value }
         .background(settings.pageShade(dark: colorScheme == .dark).background)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay { PageDimmer(brightness: settings.brightness) }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .mushafLayout()
         .contentShape(Rectangle())
         .onTapGesture { NativePageRegistry.hitTestMistake(in: window) { _ in } }
@@ -231,12 +234,18 @@ struct TryVerseView: View {
                     .disabled(MicUse.shared.readingBusy).opacity(MicUse.shared.readingBusy ? 0.4 : 1)
             }
         case .failed(let failure):
-            if failure.action == .tryAgain, MicUse.shared.readingBusy {  // Try again would be refused (#167)
-                Text("Finish your recitation first").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-            } else {
-                StartFailureToast(failure: failure, onAction: { act(failure) }, autoDismiss: false)
-            }
+            StartFailureToast(failure: failure, onAction: { act(failure) }, autoDismiss: false, retryBlocked: retryBlocked)
         }
+    }
+
+    private var retryBlocked: Bool {
+        guard case .failed(let failure) = test.phase else { return false }
+        return failure.action == .tryAgain && MicUse.shared.readingBusy
+    }
+
+    private var failureAnnouncement: String? {
+        guard case .failed(let failure) = test.phase else { return nil }
+        return failure.announcement(in: .current, retryBlocked: retryBlocked)
     }
 
     private func act(_ failure: StartFailure) {
@@ -266,8 +275,7 @@ struct TryVerseView: View {
         case .result:
             let said = test.score.map { text("\($0.percent)% \u{00B7} \($0.mistakes) mistakes") + ($0.hints > 0 ? ", " + text("\($0.hints) hints") : "") } ?? text("Nothing was recited")
             AccessibilityNotification.Announcement(said).post()
-        case .failed(let failure): AccessibilityNotification.Announcement(failure.announcement(in: l)).post()
-        case .starting, .finishing: break
+        case .failed, .starting, .finishing: break
         }
     }
 }

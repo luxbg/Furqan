@@ -55,6 +55,7 @@ final class SpreadSpacingTests: XCTestCase {
 final class PagePictureTests: XCTestCase {
     private func dir() throws -> String {
         guard let dir = ProcessInfo.processInfo.environment["QURAN_SHOT_DIR"] else { throw XCTSkip("set QURAN_SHOT_DIR to write pictures") }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         return dir
     }
 

@@ -106,6 +106,7 @@ extension AVAudioPlayer: ClipPlaying {}
 final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     static let speeds: [Float] = [0.75, 1, 1.25, 1.5]
 
+    @ObservationIgnored weak var readingBar: RecitationBarState?
     /// Rebuilt from the record when words are marked correct or unmarked (#66), so the mistake jumps and ticks follow.
     var plan: PlaybackPlan
     private(set) var isPlaying = false
@@ -154,9 +155,11 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
     func next() { if let target = nextTarget { jump(target) } }
     func previous() { if let target = plan.previousMistake(before: position) { jump(target) } }
 
-    /// "Hear it": from just before the word, to just after it. False when the word has no time.
-    @discardableResult func hear(flat: Int) -> Bool {
-        guard let t = plan.start(of: flat) else { return false }
+    enum PlaybackResult { case playing, refused, unplayable }
+
+    /// "Hear it": from just before the word, to just after it.
+    @discardableResult func hear(flat: Int) -> PlaybackResult {
+        guard let t = plan.start(of: flat) else { return .unplayable }
         seek(to: t)
         stopAt = plan.stop(after: flat)
         return resume()
@@ -186,16 +189,16 @@ final class SessionPlayer: NSObject, AVAudioPlayerDelegate {
         if !isPlaying { resume() }
     }
 
-    @discardableResult private func resume() -> Bool {
-        guard !MicUse.shared.refusePlayback() else { return false }
+    @discardableResult private func resume() -> PlaybackResult {
+        guard !MicUse.shared.refusePlayback(in: readingBar) else { return .refused }
         clip.rate = speed
-        guard clip.play() else { return false }
+        guard clip.play() else { return .unplayable }
         isPlaying = true
         timer?.invalidate()
         let t = Timer(timeInterval: 1.0 / 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(t, forMode: .common)  // .common: keeps ticking while the list scrolls
         timer = t
-        return true
+        return .playing
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
