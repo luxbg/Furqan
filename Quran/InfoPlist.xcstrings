@@ -1,0 +1,12 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Used to transcribe your recitation and identify the ayah you're reading." } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "يُستخدم لتفريغ تلاوتك وتحديد الآية التي تقرؤها." } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

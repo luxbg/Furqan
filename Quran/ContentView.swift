@@ -359,7 +359,7 @@ struct ContentView: View {
                     .transition(.opacity)
             }
             if let failure = recitationBar.startFailure {
-                StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } })
+                StartFailureToast(failure: failure, onAction: { actOn(failure) }, onExpire: { if recitationBar.startFailure == failure { recitationBar.startFailure = nil } }, retryBlocked: retryBlocked(failure))
                     .id(recitationBar.startFailureSerial)
                     .transition(.opacity)
             }
@@ -820,6 +820,9 @@ struct ContentView: View {
     }
 
     /// The toast's button (#51): Privacy > Microphone in System Settings, or another go at starting.
+    /// A retry waits for the previous session's flush: starting now would share its models (#60).
+    private func retryBlocked(_ failure: StartFailure) -> Bool { recitationBar.isPreparing && failure.action == .tryAgain }
+
     private func actOn(_ failure: StartFailure) {
         recitationBar.startFailure = nil
         switch failure.action {
@@ -886,6 +889,13 @@ struct ContentView: View {
             let outcome = SessionSaveOutcome.persist(finished, database: RecitationResources.database(), makeStore: SessionSaving.defaultStore,
                                                      discard: SessionSaving.defaultDiscard)
             Task { @MainActor in saving.present(outcome, ticket: ticket) }
+        }
+        session.onInterrupted = { [weak session] reason in   // weak: the session owns this closure
+            Task { @MainActor in
+                guard let session, recitationSession === session, recitationBar.isRecording else { return }
+                recitationBar.done(stopReciting)
+                recitationBar.interrupted(reason.failure)
+            }
         }
         recitationSession = session
         session.start()

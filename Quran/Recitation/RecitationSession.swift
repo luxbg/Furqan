@@ -54,6 +54,9 @@ nonisolated final class RecitationSession {
     /// Called once when the session is over on every path, a cancel while it was still starting too: mic stopped, models let go.
     /// Set before `start()`.
     var onEnded: (@Sendable () -> Void)?
+    /// iOS (#60): the audio ended the recitation (call, headset change, backgrounding). Called once, after `stop()` has run: the
+    /// session is saved like Done; the caller closes the bar and shows the reason. Set before `start()`.
+    var onInterrupted: (@Sendable (AudioInterruption) -> Void)?
     private let recordingOutcome = OSAllocatedUnfairLock<Result<Recording, Error>??>(initialState: nil)
     private var startedAt = Date()
 
@@ -96,6 +99,9 @@ nonisolated final class RecitationSession {
             config.strictness = await MainActor.run { AppSettings.shared.strictness }  // read at start: a change applies to the next session
             let tracker = RecitationTracker(reference: RecitationResources.reference(), config: config)
             guard !Task.isCancelled else { loopExited.signal(); persisted.signal(); return }
+            // Before `start()`: an event right after the engine is up must not find no handler.
+            let interrupted = onInterrupted
+            (audio as? InterruptibleAudio)?.onInterrupt = { [weak self] reason in self?.stop(); interrupted?(reason) }
             do {
                 try await audio.start()
             } catch {

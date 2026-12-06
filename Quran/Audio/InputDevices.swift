@@ -1,7 +1,7 @@
 #if os(macOS)
 import CoreAudio
 #else
-import Foundation
+import AVFoundation
 #endif
 
 nonisolated struct InputDevice: Equatable, Sendable {
@@ -65,6 +65,11 @@ nonisolated struct InputDevices: Equatable, Sendable {
         return value?.takeRetainedValue() as String?
     }
     #else
-    static func current() -> InputDevices { InputDevices() }
+    /// The session's available inputs (#60); `id` is unused. The category is set first: with the default one iOS lists no Bluetooth mics.
+    static func current() -> InputDevices {
+        let session = MicrophoneCapture.configureSession()
+        func device(_ port: AVAudioSessionPortDescription) -> InputDevice { InputDevice(id: 0, uid: port.uid, name: port.portName) }
+        return InputDevices(all: (session.availableInputs ?? []).map(device), systemDefault: session.currentRoute.inputs.first.map(device))
+    }
     #endif
 }

@@ -5544,6 +5544,74 @@
           }
         }
       }
+    },
+    "Your recitation stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your recitation stopped"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقّفت تلاوتك"
+          }
+        }
+      }
+    },
+    "Your recitation was interrupted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your recitation was interrupted"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقطعت تلاوتك"
+          }
+        }
+      }
+    },
+    "Something interrupted the microphone, such as a call or a change of headphones.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Something interrupted the microphone, such as a call or a change of headphones."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقطع الميكروفون، كما يحدث عند مكالمة أو تغيير سماعة الرأس."
+          }
+        }
+      }
+    },
+    "Furqan can't listen while it is in the background.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Furqan can't listen while it is in the background."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يستطيع فرقان الاستماع وهو في الخلفية."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
