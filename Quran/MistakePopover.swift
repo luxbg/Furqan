@@ -58,7 +58,9 @@ enum MistakePopover {
         popover?.close()
     }
     #else
-    static func close() {}
+    /// Set by the page: dismisses the card sheet.
+    @MainActor static var onClose: (() -> Void)?
+    @MainActor static func close() { onClose?() }
     #endif
 }
 

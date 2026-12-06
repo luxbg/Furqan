@@ -46,7 +46,7 @@ struct OnboardingSheet: View {
             }
         }
         .padding(.horizontal, 30).padding(.top, 28).padding(.bottom, 24)
-        .frame(width: 520)
+        .frame(width: PhoneLayout.isPhone ? nil : 520)
         .background(Theme.surface)
         .overlay(alignment: .topTrailing) {
             Button(action: skip) {

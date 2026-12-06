@@ -18,6 +18,7 @@ struct OverlayHost: View {
     /// A session still being saved after Stop (set by whoever ends the recording); its placeholder row leads the list.
     var pendingSession: PendingSession?
     var canReciteAgain = false
+    private var phone: Bool { PhoneLayout.isPhone }
     var onReciteAgain: (Int) -> Void = { _ in }
 
     /// The overlay's usual 48 pt side padding, or the bar's clearance when that is wider.
@@ -60,9 +61,9 @@ struct OverlayHost: View {
                                                        canReciteAgain: canReciteAgain, onReciteAgain: onReciteAgain)
             }
         }
-        .padding(.top, 40).padding(.leading, 48).padding(.trailing, Self.trailingPadding(sideInset: sideInset)).padding(.bottom, 24)
+        .padding(.top, phone ? 8 : 40).padding(.leading, phone ? 16 : 48).padding(.trailing, phone ? 16 : Self.trailingPadding(sideInset: sideInset)).padding(.bottom, phone ? 8 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Theme.background)  // opaque: nothing reaches the page below
+        .background { Theme.background.ignoresSafeArea(edges: phone ? .all : []) }  // opaque: nothing reaches the page below; on the phone it is the whole screen
         .contentShape(Rectangle())  // and no click gets through either
         // Not .isModal: that would hide the recitation bar (a sibling) from VoiceOver; the page is hidden separately.
         .accessibilityAction(.escape) { router.wrappedValue.back() }
