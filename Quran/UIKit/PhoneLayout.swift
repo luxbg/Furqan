@@ -14,6 +14,9 @@ enum PhoneLayout {
         #endif
     }
 
+    /// Centre line of the one header row (juz, clock, surah) on a notch phone: 8.7% down the screen, clearly below the island.
+    static func rowCentre(height: CGFloat, band: CGFloat) -> CGFloat { max(0.087 * height, band + 12) }
+
     /// Height of the strip beside the Dynamic Island / notch, 0 on a phone without one (SE) and off the phone. Read from the window, which
     /// keeps its safe area when the status bar is hidden.
     @MainActor static var band: CGFloat {
