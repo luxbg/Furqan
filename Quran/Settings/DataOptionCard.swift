@@ -26,6 +26,7 @@ struct OptionCard<Face: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable(true, interactions: .activate)  // Tab reaches it without the system's full keyboard access
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

@@ -132,7 +132,7 @@ nonisolated enum PageRenderer {
                 guard words, let word = op.word else { one(i, ctx, fill: nil); i += 1; continue }
                 var j = i
                 while j < range.upperBound, scene.ops[j].word == word { j += 1 }
-                if word == reciteAgainMark {
+                if word == reciteAgainMark, word.hasPrefix("md-aya-mark-") {  // an end mark stays drawn; a first word keeps its state (no spoiler)
                     for k in i..<j { one(k, ctx, fill: nil) }
                 } else if let v = reveal.visual(of: word, at: now) {
                     // an animating word: its own layer, with the fade and blur
