@@ -64,6 +64,8 @@ final class WordOffsetTests: XCTestCase {
         let wrong = word("نَصَرَ", 30)
         t.asr(ASRUpdate(windowID: 0, windowStart: 0, final: [wrong, word(Q.text(c), 31)], tentative: []))
         t.end()
+        XCTAssertTrue(t.snapshot.committed.revealed.contains(c))
+        XCTAssertEqual(t.snapshot.committed.cursor, c + 1)
         XCTAssertEqual(t.snapshot.status(of: c), .correctAfterMistake)
         XCTAssertEqual(t.snapshot.committed.offsets[c], wrong.start)
     }

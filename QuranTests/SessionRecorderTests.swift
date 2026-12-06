@@ -42,7 +42,7 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertEqual(rec.seconds, 4, accuracy: 0.001)
     }
 
-    func testTrackerOffsetMatchesRecordingClockAfterGap() async throws {
+    func testTrackerOffsetAlignsWithFileOnsetAfterGap() async throws {
         let recorder = try SessionRecorder(folder: folder)
         let start = Q.flat(32, 2)
         let words = (0..<3).map { word(Q.text(start + $0), 10 + $0) }

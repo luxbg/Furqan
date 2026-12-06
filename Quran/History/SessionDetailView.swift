@@ -10,7 +10,7 @@ nonisolated struct SessionDetailText {
     static let keys: [String.LocalizationValue] = [
         "Back to page", "Recite again", "Mistakes", "Marked correct", "Words", "Mistakes by verse", "You said", "Nothing", "Another word",
         "Other vowel marks", "No mistakes in this session", "Every word matched the page.", "Saved without audio",
-        "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.",
+        "Playback and “Hear it” are off. The score and mistakes are kept.",
         "Delete session", "Delete this session?", "Delete", "Cancel", "OK", "The score and mistakes will be removed. This can’t be undone.", "The score, mistakes and recording will be removed. This can’t be undone.", "This session could not be deleted.", "Playback controls", "Play", "Pause", "Playback speed", "Previous mistake", "Next mistake", "Position in the recording",
         "Hear it", "This recording could not be played.", "I said it right", "Undo", "This session could not be opened.", "Wrong word", "Skipped", "Vowel marks",
     ]
@@ -268,10 +268,8 @@ struct SessionDetailScreen: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(SessionDetailText(language: language).recordingBannerTitle(hasAudioPath: hasAudioPath))
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.warning)
-                if !hasAudioPath {
-                    Text("There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.")
-                        .font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-                }
+                Text("Playback and “Hear it” are off. The score and mistakes are kept.")
+                    .font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
