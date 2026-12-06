@@ -24,7 +24,7 @@ final class CatalogArabicTests: XCTestCase {
     func testEveryKeyHasTranslatedArabic() throws {
         let strings = try catalog()
         XCTAssertGreaterThan(strings.count, 100)
-        for key in ["Words you miss most", "Times missed: %@"] {
+        for key in ["Words you miss most", "Times missed: %@", "word %@"] {
             XCTAssertNotNil(strings[key]?["localizations"].flatMap { ($0 as? [String: Any])?["en"] }, key)
         }
         for (key, entry) in strings {

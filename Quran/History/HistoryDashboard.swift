@@ -13,6 +13,7 @@ nonisolated struct DashboardModel {
         let sessionID: Int64
         let surah: SurahInfo
         let verse: Int
+        let position: Int
         let refs: [GlyphRef]
         let glyphWidth: CGFloat
         static let glyphHeight = 32.0
@@ -102,7 +103,7 @@ nonisolated struct DashboardModel {
             let width = GlyphRun(refs, px: MissedWord.glyphHeight, width: 0, wraps: false).size.width
             guard width > 0 else { return nil }
             return MissedWord(id: flat, count: count, sessionID: latest.id, surah: surah,
-                              verse: word.ayahNumber, refs: refs, glyphWidth: width)
+                              verse: word.ayahNumber, position: word.wordIndexInAyah + 1, refs: refs, glyphWidth: width)
         }
     }
 
@@ -173,6 +174,10 @@ extension HistoryText {
 
     var mostMissedTitle: String { s("Words you miss most") }
     func missedCount(_ n: Int) -> String { s("Times missed: \(num(n))") }
+    func missedWordLabel(_ word: DashboardModel.MissedWord, surah: String, verse: String) -> String {
+        let position = s("word \(num(word.position))")
+        return "\(surah), \(verse), \(position), \(missedCount(word.count))"
+    }
 
     func streakLabel(_ m: DashboardModel) -> String {
         m.current == 0 ? s("No streak. \(longest(m.longest))") : s("Streak \(daysCount(m.current)). \(longest(m.longest))")
@@ -254,7 +259,7 @@ struct HistoryDashboard: View {
                     }
                     .buttonStyle(.plain)
                     .focused($focusedWord, equals: word.id)
-                    .accessibilityLabel(Text(verbatim: "\(surah), \(verse), \(text.missedCount(word.count))"))
+                    .accessibilityLabel(Text(verbatim: text.missedWordLabel(word, surah: surah, verse: verse)))
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint(Text(verbatim: text.opensSession))
                 }

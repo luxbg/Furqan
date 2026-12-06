@@ -219,6 +219,28 @@ final class HistoryDashboardTests: XCTestCase {
         XCTAssertGreaterThan(try height([0]), withoutRepeats)
     }
 
+    func testSameVerseMissedWordLabelsIncludePosition() throws {
+        let db = RecitationResources.database()
+        let ayah = try XCTUnwrap(db.ayahs.firstIndex { $0.surah == 2 && $0.ayahNumber == 5 })
+        let start = db.flatStart(ofAyahIndex: ayah)
+        let missed = [start, start + 2]
+        let words = model([row(daysAgo: 0, acc: 0.9, missed: missed),
+                           row(daysAgo: 1, acc: 0.9, missed: missed)]).missedWords
+        XCTAssertEqual(words.map(\.verse), [5, 5])
+        XCTAssertEqual(words.map(\.count), [2, 2])
+
+        let en = HistoryText(language: .english)
+        let ar = HistoryText(language: .arabic, digits: .arabicIndic)
+        let arWestern = HistoryText(language: .arabic, digits: .western)
+        XCTAssertEqual(words.map { en.missedWordLabel($0, surah: "Surah", verse: "Verse 5") },
+                       ["Surah, Verse 5, word 1, Times missed: 2", "Surah, Verse 5, word 3, Times missed: 2"])
+        let plain = { (s: String) in s.filter { !"\u{2068}\u{2069}".unicodeScalars.contains($0.unicodeScalars.first!) } }  // bidi isolates
+        XCTAssertEqual(words.map { plain(ar.missedWordLabel($0, surah: "السورة", verse: "الآية ٥")) },
+                       ["السورة, الآية ٥, الكلمة ١, عدد مرات الخطأ: ٢", "السورة, الآية ٥, الكلمة ٣, عدد مرات الخطأ: ٢"])
+        let third = try XCTUnwrap(words.last)
+        XCTAssertTrue(plain(arWestern.missedWordLabel(third, surah: "السورة", verse: "الآية 5")).contains("الكلمة 3"))
+    }
+
     func testMostMissedTextFollowsLanguageAndDigitStyle() {
         let en = HistoryText(language: .english)
         let ar = HistoryText(language: .arabic, digits: .arabicIndic)

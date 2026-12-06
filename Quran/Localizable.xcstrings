@@ -3708,6 +3708,22 @@
         }
       }
     },
+    "word %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "word %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الكلمة %@"
+          }
+        }
+      }
+    },
     "Times missed: %@": {
       "localizations": {
         "en": {
