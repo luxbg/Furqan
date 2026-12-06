@@ -2546,19 +2546,19 @@
         }
       }
     },
-    "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept.": {
+    "Playback and “Hear it” are off. The score and mistakes are kept.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "There is no recording for this session, so playback and “Hear it” are off. The score and mistakes are kept."
+            "value": "Playback and “Hear it” are off. The score and mistakes are kept."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "لا يوجد تسجيل لهذه الجلسة، لذا التشغيل و«اسمعها» غير متاحين. النتيجة والأخطاء محفوظة."
+            "value": "التشغيل و«اسمعها» غير متاحين. النتيجة والأخطاء محفوظة."
           }
         }
       }

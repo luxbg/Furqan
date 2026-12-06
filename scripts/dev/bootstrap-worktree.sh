@@ -21,7 +21,10 @@ for asset in "$model" "$archive"; do
     [ -f "$main/$asset" ] || fail "missing required file in the main checkout: $main/$asset"
 done
 
-[ "$worktree" != "$main" ] || exit 0
+if [ "$worktree" = "$main" ]; then
+    echo "bootstrap-worktree: this is the main checkout; nothing was linked."
+    exit 0
+fi
 
 link_asset() {
     if [ -e "$2" ] || [ -L "$2" ]; then
