@@ -81,20 +81,20 @@ final class SessionPlaybackTests: XCTestCase {
     func testHearItReportsPlaybackFailureForATimedWord() {
         let (p, clip, _) = make()
         clip.playResult = false
-        XCTAssertFalse(p.hear(flat: flat(32, 2, 2)))
+        XCTAssertEqual(p.hear(flat: flat(32, 2, 2)), .unplayable)
         XCTAssertFalse(p.isPlaying)
     }
 
     func testHearItStartsBeforeWordAndStopsAfterIt() {
         let (p, clip, _) = make()
-        XCTAssertTrue(p.hear(flat: flat(32, 2, 2)))
+        XCTAssertEqual(p.hear(flat: flat(32, 2, 2)), .playing)
         XCTAssertEqual(clip.currentTime, (1 - PlaybackPlan.lead), accuracy: 0.001)
         XCTAssertTrue(p.isPlaying)
         clip.currentTime = 13.0; p.tick()                       // next word starts at 13: still within its grace
         XCTAssertTrue(p.isPlaying)
         clip.currentTime = 13.4; p.tick()
         XCTAssertFalse(p.isPlaying)
-        XCTAssertFalse(p.hear(flat: flat(32, 9, 9)))             // no time: nothing plays
+        XCTAssertEqual(p.hear(flat: flat(32, 9, 9)), .unplayable)             // no time: nothing plays
     }
 
     func testPreviousAndNextMistake() {
