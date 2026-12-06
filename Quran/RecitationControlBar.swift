@@ -187,6 +187,12 @@ final class RecitationBarState {
         startFailureSerial += 1   // the same failure again is a new toast: its timer starts over
     }
 
+    /// The audio ended a recitation that was saved (#60): say why. Set after `done`, which clears any earlier failure.
+    func interrupted(_ failure: StartFailure) {
+        startFailure = failure
+        startFailureSerial += 1
+    }
+
     /// Clean revealed words / attempted (percent), and mistakes; nil until there is something to show.
     var stats: (percent: Int, mistakes: Int)? {
         #if DEBUG
@@ -330,7 +336,7 @@ struct RecitationControlBar: View {
     }
 
     /// Space between the bar and the window edge (the trailing edge, so the left in Arabic).
-    static var sideMargin: CGFloat { PhoneLayout.isPhone ? 8 : 16 }
+    static let sideMargin: CGFloat = 16
 
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))

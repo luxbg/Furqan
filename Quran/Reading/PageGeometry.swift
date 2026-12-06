@@ -119,7 +119,7 @@ nonisolated struct PageGeometry {
                 let k = max(size.width - 2 * Phone.margin, 1) / inner.width
                 let room = max(size.height - Phone.header - Phone.footer, 1) / k - (inner.height + 2 * Phone.pad)
                 let n = CGFloat(s.lines.count)
-                let extra = min(max(room, 0), inner.height / n * 1.2 * (n - 1))  // a short page keeps modest gaps and sits centred
+                let extra = min(max(room, 0), inner.height / n * 2.5 * (n - 1))  // a very short page (opener) keeps gaps in check and sits centred
                 for (i, l) in s.lines.enumerated() { lineShift[l, default: 0] += extra * CGFloat(i) / (n - 1) }
             }
         }
