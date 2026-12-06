@@ -21,6 +21,7 @@ final class MarkCorrectPageTests: XCTestCase {
         let idsA = Set(db.slot(atFlatIndex: a).svgElementIds)
         XCTAssertTrue(idsA.allSatisfy { plain[$0] == WordRenderState.underlined.rawValue })
         XCTAssertTrue(idsA.allSatisfy { marked[$0] == WordRenderState.fixed.rawValue })
+        XCTAssertTrue(MistakeSpot.isMistake(WordRenderState.fixed.rawValue), "a marked word keeps a VoiceOver stop, with Undo in its popover")
         for id in db.slot(atFlatIndex: b).svgElementIds where !idsA.contains(id) { XCTAssertEqual(marked[id], plain[id]) }   // the other red word is unchanged
         XCTAssertEqual(wordRenderStates(page: 3, snapshot: snap, database: db, markedCorrect: [flats[0]]), plain)           // a word that is not red cannot turn green
     }

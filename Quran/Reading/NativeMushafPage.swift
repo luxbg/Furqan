@@ -5,7 +5,8 @@ import SwiftUI
 nonisolated enum PageScenes {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [(page: Int, scene: SVGScene)] = []
-    nonisolated(unsafe) private static var inflight: [Int: Task<SVGScene?, Never>] = [:]
+    nonisolated(unsafe) private static var inflight: [Int: (id: UInt64, task: Task<SVGScene?, Never>)] = [:]
+    nonisolated(unsafe) private static var nextID: UInt64 = 0
     static let limit = 8
 
     /// The page's scene if it is already parsed.
@@ -18,24 +19,36 @@ nonisolated enum PageScenes {
     static func request(page: Int, priority: TaskPriority = .userInitiated) -> Task<SVGScene?, Never> {
         lock.lock(); defer { lock.unlock() }
         if let hit = cache.first(where: { $0.page == page }) { return Task { hit.scene } }
-        if let running = inflight[page] { return running }
+        if let running = inflight[page] { return running.task }
+        nextID += 1
+        let id = nextID
         let task = Task.detached(priority: priority) { () -> SVGScene? in
             guard !Task.isCancelled else { return nil }  // dropped by `cancel` before it started: leave `inflight` to whoever asks next
             let s = parse(page: page)
-            lock.lock(); defer { lock.unlock() }
-            if let s { cache = Array((cache.filter { $0.page != page } + [(page, s)]).suffix(limit)) }
-            inflight[page] = nil
+            settle(page, id: id, scene: s)
             return s
         }
-        inflight[page] = task
+        inflight[page] = (id, task)
         return task
     }
+
+    /// A parse is done: keeps its scene, and frees the page's inflight slot only if it is still this parse's (a cancelled one that was
+    /// running must not clear the newer parse started after it). Returns whether it freed the slot.
+    @discardableResult static func settle(_ page: Int, id: UInt64, scene: SVGScene?) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let scene { cache = Array((cache.filter { $0.page != page } + [(page, scene)]).suffix(limit)) }
+        guard inflight[page]?.id == id else { return false }
+        inflight[page] = nil
+        return true
+    }
+
+    static func inflightID(page: Int) -> UInt64? { lock.lock(); defer { lock.unlock() }; return inflight[page]?.id }
 
     /// Drops the parses of every page not in `keep` (a rapid jump leaves the old spreads' prefetches queued; a parse already running
     /// finishes, only queued ones stop). Whoever asks for a dropped page again starts it afresh.
     static func cancel(except keep: Set<Int>) {
         lock.lock(); defer { lock.unlock() }
-        for (page, task) in inflight where !keep.contains(page) { task.cancel(); inflight[page] = nil }
+        for (page, entry) in inflight where !keep.contains(page) { entry.task.cancel(); inflight[page] = nil }
     }
 
     static var inflightPages: Set<Int> { lock.lock(); defer { lock.unlock() }; return Set(inflight.keys) }

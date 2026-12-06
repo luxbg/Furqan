@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One mistake word of a native page: where it is on the page, for tapping and for VoiceOver. A mistake is a word in state 2 (red), 3
-/// (masked and underlined) or 8 (red and underlined), whether the eye is on or off.
+/// (masked and underlined), 8 (red and underlined) or 7 (marked correct), whether the eye is on or off.
 nonisolated struct MistakeSpot: Equatable {
     var id: String
     /// The word's box in its own space, and the map from there to the view's points (top left origin).
@@ -11,7 +11,8 @@ nonisolated struct MistakeSpot: Equatable {
     /// The word's box in view points.
     var rect: CGRect { box.applying(toView) }
 
-    static func isMistake(_ state: Int) -> Bool { state == 2 || state == 3 || state == 8 }
+    /// A word marked correct (7) is still a spot: VoiceOver and Tab reach it, and its popover offers Undo.
+    static func isMistake(_ state: Int) -> Bool { state == 2 || state == 3 || state == 8 || state == WordRenderState.fixed.rawValue }
 
     static func spots(scene s: SVGScene, geo: PageGeometry, states: [String: Int]?) -> [MistakeSpot] {
         guard let crop = geo.content else { return [] }

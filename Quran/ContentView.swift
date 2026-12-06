@@ -610,7 +610,8 @@ struct ContentView: View {
                 mistakeSpeech: mistakesTappable(page: page) ? { id in
                     guard let snapshot = recitationBar.tracking,
                           let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return nil }
-                    return (info.reason.title(in: AppLanguage.current), info.expected)
+                    let marked = recitationBar.markedCorrect.contains(info.flat)
+                    return (marked ? String(localized: "Marked correct", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale) : info.reason.title(in: AppLanguage.current), info.expected)
                 } : nil
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)

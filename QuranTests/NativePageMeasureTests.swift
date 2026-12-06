@@ -42,6 +42,20 @@ final class NativePageMeasureTests: XCTestCase {
         XCTAssertLessThan(moving, max(still * 3, 60), "an animating frame stays within a few frames of a still one")
     }
 
+    /// A cancelled parse that finishes late must not free the slot of the newer parse of the same page.
+    func testCancelledParseLeavesNewerInflight() async throws {
+        let page = 530
+        _ = PageScenes.request(page: page, priority: .background)
+        let old = try XCTUnwrap(PageScenes.inflightID(page: page))
+        PageScenes.cancel(except: [])
+        _ = PageScenes.request(page: page, priority: .background)
+        XCTAssertFalse(PageScenes.settle(page, id: old, scene: nil), "the old parse is not the slot's owner")
+        let current = PageScenes.inflightID(page: page)
+        if let current { XCTAssertNotEqual(current, old) }
+        let scene = await PageScenes.request(page: page).value
+        XCTAssertNotNil(scene)
+    }
+
     /// After a rapid jump the parses of pages nobody wants any more are dropped; wanted ones stay.
     func testStalePrefetchIsCancelled() async throws {
         let far = Array(500...520)
