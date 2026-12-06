@@ -117,7 +117,7 @@ nonisolated enum GlyphPicker {
     }
 }
 
-/// The reading position and optional SVG landmark for reciting a saved passage again.
+/// The reading position and SVG landmark (the previous verse's end mark, else the verse's first word) for reciting a saved passage again.
 nonisolated struct ReciteAgain: Equatable {
     let verse: Int
     let rightPage: Int
@@ -137,6 +137,10 @@ nonisolated struct ReciteAgain: Equatable {
             if shown.contains(previous.endPage), let id = endMarkID(previous.surah, previous.ayahNumber, previous.endPage) {
                 mark = GlyphRef(page: previous.endPage, id: id)
             }
+        }
+        // no end mark to ring (verse 1, or the mark is on another spread): ring the verse's first word instead
+        if mark == nil, let slot = database.wordMaps[index].slots.first, let id = slot.svgElementIds.first, shown.contains(slot.page) {
+            mark = GlyphRef(page: slot.page, id: id)
         }
         return Self(verse: ayah.ayahNumber, rightPage: right, mark: mark)
     }

@@ -182,25 +182,27 @@ final class SessionDetailTests: XCTestCase {
         XCTAssertEqual(start.mark, GlyphRef(page: 415, id: "md-aya-mark-013"))
     }
 
-    func testReciteAgainOmitsTheMarkForVerseOne() throws {
+    func testReciteAgainRingsTheFirstWordForVerseOne() throws {
         let start = try target(flat(2, 1, 1), singlePage: false)
         XCTAssertEqual(start.verse, 1)
         XCTAssertEqual(start.rightPage, 1)
-        XCTAssertNil(start.mark)
+        XCTAssertEqual(start.mark?.page, 2)
+        XCTAssertEqual(start.mark?.id, db.wordMaps[db.flatWords[flat(2, 1, 1)].ayahIndex].slots[0].svgElementIds.first, "verse 1 rings its first word")
     }
 
     func testReciteAgainOnlyRingsAPreviousPageMarkOnTheSameSpread() throws {
         let first = flat(2, 17, 1)
         let single = try target(first, singlePage: true)
         XCTAssertEqual(single.rightPage, 4)
-        XCTAssertNil(single.mark)
+        XCTAssertEqual(single.mark?.page, 4, "end mark on another page: ring the first word of the verse")
+        XCTAssertFalse(single.mark?.id.hasPrefix("md-aya-mark") ?? true)
         let facing = try target(first, singlePage: false)
         XCTAssertEqual(facing.rightPage, 3)
         XCTAssertEqual(facing.mark, GlyphRef(page: 3, id: "md-aya-mark-160"))
 
         let nextSpread = try target(flat(2, 25, 1), singlePage: false)
         XCTAssertEqual(nextSpread.rightPage, 5)
-        XCTAssertNil(nextSpread.mark)
+        XCTAssertFalse(nextSpread.mark?.id.hasPrefix("md-aya-mark") ?? true)
     }
 
     // MARK: Text
