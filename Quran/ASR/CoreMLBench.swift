@@ -5,12 +5,17 @@ import UIKit
 import os
 
 /// Prototype measurement, not a feature: one encoder step (15 new frames) every 300 ms, as live audio would ask for it.
-/// `-coremlBench ggml|int8|fp16 [-benchSeconds 60]`. The Core ML chunks (scripts/coreml/convert_encoder.py) are copied
+/// `-coremlBench ggml|int8|fp16|clean [-benchSeconds 60]`. The Core ML chunks (scripts/coreml/convert_encoder.py) are copied
 /// by hand to Documents/coreml/<mode>/enc*.mlmodelc. One line per 30 s goes to Documents/coreml-bench.txt.
 nonisolated enum CoreMLBench {
     static func startIfAsked() {
         guard let mode = UserDefaults.standard.string(forKey: "coremlBench") else { return }
         let seconds = UserDefaults.standard.integer(forKey: "benchSeconds")
+        if mode == "clean" {  // removes the hand-copied models and the results
+            try? FileManager.default.removeItem(at: .documentsDirectory.appending(path: "coreml"))
+            try? FileManager.default.removeItem(at: .documentsDirectory.appending(path: "coreml-bench.txt"))
+            return
+        }
         DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = true }
         DispatchQueue.global(qos: .userInitiated).async { run(mode, seconds: seconds > 0 ? seconds : 60) }
     }
