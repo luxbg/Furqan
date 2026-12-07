@@ -129,6 +129,7 @@ nonisolated final class Tier0ASR {
             }
             guard ok else {
                 print("[tier0] encode failed at frames \(f0)..<\(nCtx)")
+                if model.coreML != nil { PowerLog.keep("coreml encode failed at frames \(f0)..<\(nCtx)") }
                 return
             }
             framesDone = nCtx

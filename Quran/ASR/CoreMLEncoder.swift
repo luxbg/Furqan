@@ -38,13 +38,28 @@ nonisolated final class CoreMLEncoder {
             guard !chunks.isEmpty else { throw CocoaError(.fileNoSuchFile) }
             log.notice("Core ML encoder: \(chunks.count) chunks loaded in \((DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) ms")
             print("[coreml] encoder loaded from \(folder.path)")
+            PowerLog.keep("coreml loaded in \((DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) ms")
             return (chunks, positions)
         } catch {
             log.error("Core ML encoder not loaded, ggml encodes: \(error.localizedDescription, privacy: .public)")
             print("[coreml] NOT loaded, ggml encodes: \(error)")
+            PowerLog.keep("coreml NOT loaded, ggml encodes: \(error)")
             return nil
         }
     }()
+
+    #if os(iOS)
+    /// With the flag on: load the models at launch (the first Neural Engine compile takes a while) and run the real path
+    /// once, so Start does not wait and the log says whether it works on this phone. They then stay loaded.
+    static func preloadIfAsked() {
+        guard folder != nil else { return }
+        // later than launch: iOS refuses GPU work until the app is in front
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 3) {
+            let loaded = RecitationResources.acquireModels() != nil
+            PowerLog.keep("coreml ready: models \(loaded ? "loaded" : "MISSING"), encoder \(name), memory left \(os_proc_available_memory() >> 20) MB")
+        }
+    }
+    #endif
 
     /// For the power log: which encoder this process really runs.
     static var name: String { shared == nil ? "ggml" : "coreml" }

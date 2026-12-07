@@ -8,7 +8,10 @@ struct QuranApp: App {
     static let mainWindowID = "main"
 
     #if os(iOS)
-    init() { CoreMLBench.startIfAsked() }
+    init() {
+        CoreMLBench.startIfAsked()
+        CoreMLEncoder.preloadIfAsked()
+    }
     #endif
 
     var body: some Scene {

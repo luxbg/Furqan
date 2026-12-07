@@ -48,13 +48,17 @@ nonisolated struct PowerLog {
             + "thermal \(Self.thermalName) lowPower \(ProcessInfo.processInfo.isLowPowerModeEnabled) | "
             + "encoder \(CoreMLEncoder.name) backlog max \(backlog / 16) ms"
         Self.log.notice("\(line, privacy: .public)")
+        Self.keep(line)
+        last = (stats.mel, stats.encode, stats.decode, stats.shadow)
+    }
+
+    /// iPhone: also a file in Documents (`xcrun devicectl device copy from` fetches it without Console.app).
+    static func keep(_ line: String) {
         #if os(iOS)
-        // Also a file in Documents: `xcrun devicectl device copy from` can fetch it without Console.app.
         let url = URL.documentsDirectory.appending(path: "power-log.txt")
         let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         try? (old + "\(Date().formatted(.iso8601)) \(line)\n").write(to: url, atomically: true, encoding: .utf8)
         #endif
-        last = (stats.mel, stats.encode, stats.decode, stats.shadow)
     }
 
     private static var thermalName: String {
