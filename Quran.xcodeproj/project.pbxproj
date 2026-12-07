@@ -140,6 +140,7 @@
 				5CC47932920B2B785FACF676 /* Sources */,
 				91C5D58BA2273F7AD616C962 /* Frameworks */,
 				DB2BAFE1170DF20D9614984B /* Resources */,
+				C0DE11C0DE11C0DE11C0DE11 /* Copy Core ML encoder */,
 			);
 			buildRules = (
 			);
@@ -212,6 +213,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		C0DE11C0DE11C0DE11C0DE11 /* Copy Core ML encoder */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Copy Core ML encoder";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/coreml",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$PLATFORM_NAME\" != iphoneos ]; then exit 0; fi\nSRC=\"$SRCROOT/vendor/coreml/ios-int8\"\nDST=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/coreml\"\nrm -rf \"$DST\"\nif [ -f \"$SRC/pos.f16\" ]; then ditto \"$SRC\" \"$DST\"; else echo \"warning: no Core ML encoder (run scripts/build_coreml_encoder.sh): the app encodes with ggml\"; fi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		5CC47932920B2B785FACF676 /* Sources */ = {

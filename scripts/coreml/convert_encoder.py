@@ -8,7 +8,7 @@ the decoder's cross-attention K/V for those frames.
 
 usage: convert_encoder.py model.bin outdir [--int8] [--chunk 8] [--ctx 1500]
 then:  for i in 0 1 2 3; do xcrun coremlcompiler compile outdir/enc$i.mlpackage outdir --platform macos|ios --deployment-target 15|18; done
-The app reads outdir/{enc*.mlmodelc,pos.f16}: Documents/coreml/int8 on iOS (`-coreMLEncoder YES`), $QURAN_COREML in tests.
+The app reads outdir/{enc*.mlmodelc,pos.f16}: bundled as coreml/ on iOS (scripts/build_coreml_encoder.sh), $QURAN_COREML in tests.
 """
 import argparse
 import os

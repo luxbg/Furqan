@@ -77,6 +77,7 @@ nonisolated final class Tier0ASR {
         private var melRows: [[Float]]
         private(set) var melBlocks = 0
         private var framesDone = 0
+        private var ggmlBehind = false  // Core ML encoded blocks ggml's cache never saw
         private(set) var blocks = 0
 
         init(model: CausalWhisperModel, stats: Tier0Stats) {
@@ -121,15 +122,23 @@ nonisolated final class Tier0ASR {
             defer { model.lock.unlock() }
             let ok = stats.time(.encode) {
                 if let coreML = model.coreML, framesDone > 0 {
-                    return coreML.step(context: model.context, state: model.state, melData: flat, melFrames: nLen, f0: f0, f1: nCtx)
+                    if coreML.step(context: model.context, state: model.state, melData: flat, melFrames: nLen, f0: f0, f1: nCtx) {
+                        ggmlBehind = true
+                        return true
+                    }
+                    model.dropCoreML()
+                    PowerLog.keep("Core ML encode failed at frames \(f0)..<\(nCtx), ggml takes over")
                 }
+                // after Core ML, ggml re-encodes the whole window: its cache has none of those frames
+                let from = ggmlBehind ? 0 : f0
                 _ = flat.withUnsafeBufferPointer { whisper_set_mel_with_state(model.context, model.state, $0.baseAddress, Int32(nLen), Int32(model.nMels)) }
-                return whisper_encode_stream_with_state(model.context, model.state, Int32(f0), Int32(nCtx), 15, 1, 4) == 0
-                    && model.coreML?.seed(context: model.context, state: model.state, frames: nCtx) != false
+                guard whisper_encode_stream_with_state(model.context, model.state, Int32(from), Int32(nCtx), 15, 1, 4) == 0 else { return false }
+                ggmlBehind = false
+                if model.coreML?.seed(context: model.context, state: model.state, frames: nCtx) == false { model.dropCoreML() }
+                return true
             }
             guard ok else {
                 print("[tier0] encode failed at frames \(f0)..<\(nCtx)")
-                if model.coreML != nil { PowerLog.keep("coreml encode failed at frames \(f0)..<\(nCtx)") }
                 return
             }
             framesDone = nCtx
@@ -222,6 +231,7 @@ nonisolated final class Tier0ASR {
     }
 
     private var end: Int { bufferStart + buffer.count }
+    var usesCoreML: Bool { window.encoder.model.coreML != nil }
     private var net: CausalWhisperModel { window.encoder.model }
 
     /// Feeds new mic samples. Returns an update when the words may have changed, nil when no block completed.

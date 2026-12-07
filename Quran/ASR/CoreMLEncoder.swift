@@ -4,10 +4,11 @@ import CWhisper
 import Foundation
 import os
 
-/// Opt-in prototype, off by default: the streaming encoder on Core ML (Neural Engine), int8 weights, converted by
-/// scripts/coreml/convert_encoder.py. iOS: launch argument `-coreMLEncoder YES` with the models hand-copied to
-/// Documents/coreml/int8. Tests (any platform): QURAN_COREML=<that folder>. The decoder stays ggml, and so does a
-/// stream's first call (30 frames); every later 15-frame block runs here.
+/// The streaming encoder on Core ML (Neural Engine), int8 weights: the iPhone's default (about 2x slower per block than
+/// ggml on the GPU, but the phone stays cool and barely uses battery). Built by scripts/build_coreml_encoder.sh and
+/// copied into iOS device builds as `coreml/`; `-coreMLEncoder NO` turns it off. The Mac uses it only in tests
+/// (QURAN_COREML=<folder>). The decoder stays ggml, and so does a stream's first call (30 frames); every later
+/// 15-frame block runs here. When it cannot load or a prediction fails, ggml encodes.
 ///
 /// One instance per whisper state: it holds that stream's self-attention K/V (~245 MB).
 nonisolated final class CoreMLEncoder {
@@ -18,13 +19,25 @@ nonisolated final class CoreMLEncoder {
     private static let folder: URL? = {
         if let path = ProcessInfo.processInfo.environment["QURAN_COREML"] { return URL(fileURLWithPath: path) }
         #if os(iOS)
-        if UserDefaults.standard.bool(forKey: "coreMLEncoder") { return URL.documentsDirectory.appending(path: "coreml/int8") }
-        #endif
+        // shortcut: 8 GB phones only (models + two caches cost over 1 GB, and older Neural Engines are slower still),
+        // lower the bar once measured on a smaller one
+        guard UserDefaults.standard.object(forKey: "coreMLEncoder") == nil || UserDefaults.standard.bool(forKey: "coreMLEncoder"),
+              ProcessInfo.processInfo.physicalMemory >= 7 << 30 else { return nil }
+        return Bundle.main.url(forResource: "coreml", withExtension: nil)
+        #else
         return nil
+        #endif
     }()
 
-    /// The chunk models and positional table, loaded once per process (the Neural Engine compiles them on first use).
-    private static let shared: (chunks: [MLModel], positions: [UInt16])? = {
+    private typealias Models = (chunks: [MLModel], positions: [UInt16])
+    private static let loadLock = NSLock()
+    private static var loaded: Models?   // guarded by `loadLock`
+
+    /// The chunk models and positional table, loaded if needed; the Neural Engine compiles them on first use (~11 s).
+    private static func models() -> Models? {
+        loadLock.lock()
+        defer { loadLock.unlock() }
+        if let loaded { return loaded }
         guard let folder else { return nil }
         let began = DispatchTime.now().uptimeNanoseconds
         let configuration = MLModelConfiguration()
@@ -36,33 +49,33 @@ nonisolated final class CoreMLEncoder {
             }
             let positions = try Data(contentsOf: folder.appendingPathComponent("pos.f16")).withUnsafeBytes { Array($0.bindMemory(to: UInt16.self)) }
             guard !chunks.isEmpty else { throw CocoaError(.fileNoSuchFile) }
-            log.notice("Core ML encoder: \(chunks.count) chunks loaded in \((DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) ms")
-            print("[coreml] encoder loaded from \(folder.path)")
-            PowerLog.keep("coreml loaded in \((DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) ms")
-            return (chunks, positions)
+            let line = "Core ML encoder: \(chunks.count) chunks loaded in \((DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) ms"
+            log.notice("\(line, privacy: .public)")
+            PowerLog.keep(line)
+            loaded = (chunks, positions)
         } catch {
-            log.error("Core ML encoder not loaded, ggml encodes: \(error.localizedDescription, privacy: .public)")
-            print("[coreml] NOT loaded, ggml encodes: \(error)")
-            PowerLog.keep("coreml NOT loaded, ggml encodes: \(error)")
-            return nil
+            let line = "Core ML encoder not loaded, ggml encodes: \(error.localizedDescription)"
+            log.error("\(line, privacy: .public)")
+            PowerLog.keep(line)
         }
-    }()
+        return loaded
+    }
 
-    #if os(iOS)
-    /// With the flag on: load the models at launch (the first Neural Engine compile takes a while) and run the real path
-    /// once, so Start does not wait and the log says whether it works on this phone. They then stay loaded.
-    static func preloadIfAsked() {
+    /// Lets go of the models; an encoder still alive keeps its own references.
+    static func unload() {
+        loadLock.lock()
+        defer { loadLock.unlock() }
+        loaded = nil
+    }
+
+    /// At app launch: load once in the background and let go, so the first compile is usually done before Start.
+    static func warmUp() {
         guard folder != nil else { return }
-        // later than launch: iOS refuses GPU work until the app is in front
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 3) {
-            let loaded = RecitationResources.acquireModels() != nil
-            PowerLog.keep("coreml ready: models \(loaded ? "loaded" : "MISSING"), encoder \(name), memory left \(os_proc_available_memory() >> 20) MB")
+        DispatchQueue.global(qos: .utility).async {
+            _ = models()
+            if !RecitationResources.hasModels { unload() }
         }
     }
-    #endif
-
-    /// For the power log: which encoder this process really runs.
-    static var name: String { shared == nil ? "ggml" : "coreml" }
 
     /// A self-attention cache the model reads in place: [channel][frame] fp16 on an IOSurface.
     private struct Cache {
@@ -95,7 +108,7 @@ nonisolated final class CoreMLEncoder {
 
     /// nil unless the flag is on and the models load.
     init?() {
-        guard let shared = Self.shared else { return nil }
+        guard let shared = Self.models() else { return nil }
         (chunks, positions) = shared
         var first = 0
         layers = chunks.map { model in

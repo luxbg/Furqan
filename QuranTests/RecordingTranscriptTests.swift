@@ -4,6 +4,27 @@ import XCTest
 /// Opt-in (loads the model): QURAN_RECORDINGS=<folder of audio> QURAN_OUT=<folder>. One word per line per file, with
 /// the lead-in noise seeded, so two runs differ only by what changed between them (e.g. QURAN_COREML set or not).
 final class RecordingTranscriptTests: XCTestCase {
+    /// QURAN_E2E=1 + QURAN_COREML: Core ML dropped mid-window (as after a failed prediction), ggml carries on with the same words.
+    func testGgmlTakesOverMidStream() throws {
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(env["QURAN_E2E"] == "1" && env["QURAN_COREML"] != nil, "set QURAN_E2E=1 and QURAN_COREML")
+        let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let samples = try WAVLoader.load(url: tests.appendingPathComponent("Fixtures/audio/Al sajadah ayah 2-4 correct.m4a")) + [Float](repeating: 0, count: 16_000)
+        let expected = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/correct.txt"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).map(String.init)
+        let model = CausalWhisperModel()!, shadow = CausalWhisperModel(sharing: model)!
+        let asr = Tier0ASR(model: model, shadowModel: shadow, tuning: .tests)
+        XCTAssertTrue(asr.usesCoreML)
+        var final: [String] = [], tail: [String] = []
+        for lo in stride(from: 0, to: samples.count, by: 4_800) {
+            if lo == 8 * 16_000 { model.dropCoreML(); shadow.dropCoreML() }
+            if let u = asr.push(Array(samples[lo..<min(lo + 4_800, samples.count)])) { final += u.final.map(\.text); tail = u.tentative.map(\.text) }
+        }
+        XCTAssertFalse(asr.usesCoreML)
+        let d = Tier0ParityTests.diff(final + tail, expected)
+        XCTAssertTrue(d.inserted.isEmpty && d.deleted.isEmpty, "\(d)")
+    }
+
     func testTranscribeFolder() throws {
         let env = ProcessInfo.processInfo.environment
         guard let folder = env["QURAN_RECORDINGS"], let out = env["QURAN_OUT"] else { throw XCTSkip("set QURAN_RECORDINGS and QURAN_OUT") }

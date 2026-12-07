@@ -18,8 +18,9 @@ nonisolated final class CausalWhisperModel {
     let eot: Int32
     let prefix: [Int32]
     let lock = NSLock()
-    /// nil (the default) = ggml encodes.
+    /// nil = ggml encodes (the Mac; a phone where Core ML is off or failed).
     private(set) var coreML: CoreMLEncoder?
+    func dropCoreML() { coreML = nil }
     private let warmLock = NSLock()
     private var warmWork: DispatchWorkItem?
     private var closed = false  // guarded by `lock`
