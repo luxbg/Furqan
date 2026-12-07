@@ -17,7 +17,8 @@ nonisolated enum CoreMLBench {
             return
         }
         DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = true }
-        DispatchQueue.global(qos: .userInitiated).async { run(mode, seconds: seconds > 0 ? seconds : 60) }
+        // later than launch: iOS refuses GPU work until the app is in front, and ggml stays broken after one refusal
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 5) { run(mode, seconds: seconds > 0 ? seconds : 60) }
     }
 
     private static func note(_ line: String) {
