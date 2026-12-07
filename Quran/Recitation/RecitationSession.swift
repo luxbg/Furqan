@@ -23,6 +23,7 @@ nonisolated final class RecitationSession {
     private var asr: Tier0ASR?
     private var detector = SilenceDetector(config: .live)
     private var tracker: RecitationTracker?
+    private var powerLog = PowerLog()
     /// Samples already fed to the detector and the ASR.
     private var fed = 0
     /// Set by `tick` when it fed audio; the loop only idle-sleeps otherwise.
@@ -66,7 +67,7 @@ nonisolated final class RecitationSession {
          },
          loadModels: @escaping () -> (() -> Tier0ASR)? = {
              guard let m = RecitationResources.acquireModels() else { return nil }
-             return { Tier0ASR(model: m.main, shadowModel: m.shadow) }
+             return { Tier0ASR(model: m.main, shadowModel: m.shadow, tuning: .platform) }
          },
          releaseModels: @escaping () -> Void = RecitationResources.releaseModels) {
         self.loadModels = loadModels
@@ -187,7 +188,11 @@ nonisolated final class RecitationSession {
             quiet = event.end == nil
         }
         if !quiet { Task { @MainActor [barState] in barState.speechHeard() } }  // dismisses the stall nudge; touches no score
-        if let update = asr.push(chunk) {
+        asr.economy = PowerLog.needsEconomy
+        let began = PowerLog.enabled ? DispatchTime.now().uptimeNanoseconds : 0
+        let update = asr.push(chunk, quiet: quiet)
+        if PowerLog.enabled { powerLog.record(ns: DispatchTime.now().uptimeNanoseconds - began, quiet: quiet, stats: asr.stats, handovers: asr.handovers) }
+        if let update {
             tracker?.asr(update)
             finalWords = (finalWords + update.final.map(\.text)).suffix(12)
             let shown = finalWords.joined(separator: " ")

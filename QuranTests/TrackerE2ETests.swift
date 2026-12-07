@@ -15,14 +15,15 @@ final class TrackerE2ETests: XCTestCase {
 
     private func run(_ name: String, model: CausalWhisperModel, shadow: CausalWhisperModel, config: TrackerConfig = .live) throws -> TrackerSnapshot {
         let samples = try WAVLoader.load(url: Self.audio.appendingPathComponent(name)) + [Float](repeating: 0, count: 16_000)
-        let asr = Tier0ASR(model: model, shadowModel: shadow)
+        let asr = Tier0ASR(model: model, shadowModel: shadow, tuning: .tests)
         var detector = SilenceDetector(config: config)
         var tracker = RecitationTracker(reference: Self.reference, config: config)
         var redFlashes = Set<Int>()
+        var quiet = false
         for lo in stride(from: 0, to: samples.count, by: 1_600) {
             let chunk = Array(samples[lo..<min(lo + 1_600, samples.count)])
-            for event in detector.process(chunk, start: lo) { tracker.silence(event) }
-            let update = asr.push(chunk)
+            for event in detector.process(chunk, start: lo) { tracker.silence(event); quiet = event.end == nil }
+            let update = asr.push(chunk, quiet: quiet)
             if let update { tracker.asr(update) }
             tracker.clock(lo + chunk.count)
             for (flat, status) in tracker.snapshot.statuses where status == .mistakeLive && redFlashes.insert(flat).inserted {
@@ -93,7 +94,7 @@ final class TrackerE2ETests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
         let model = CausalWhisperModel()!, shadow = CausalWhisperModel(sharing: model)!
         func words(_ samples: [Float]) -> [ASRWord] {
-            let asr = Tier0ASR(model: model, shadowModel: shadow)
+            let asr = Tier0ASR(model: model, shadowModel: shadow, tuning: .tests)
             var final: [ASRWord] = [], tentative: [ASRWord] = []
             for lo in stride(from: 0, to: samples.count, by: 1_600) {
                 guard let u = asr.push(Array(samples[lo..<min(lo + 1_600, samples.count)])) else { continue }

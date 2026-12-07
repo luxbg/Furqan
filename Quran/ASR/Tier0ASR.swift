@@ -2,6 +2,28 @@ import Accelerate
 import CWhisper
 import Foundation
 
+/// Where one session's ASR time goes (opt-in power log, `PowerLog`). Written by the loop's thread only.
+nonisolated final class Tier0Stats {
+    private(set) var mel: UInt64 = 0, encode: UInt64 = 0, decode: UInt64 = 0, shadow: UInt64 = 0, blocks = 0
+    fileprivate var inShadow = false
+    private(set) var shadowBlocks = 0
+    /// Nanoseconds of `body` go to `stage`; time inside the shadow's handover work counts as shadow (all of it).
+    fileprivate func time<T>(_ stage: Stage, _ body: () -> T) -> T {
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        defer {
+            let ns = DispatchTime.now().uptimeNanoseconds - t0
+            if inShadow { shadow += ns } else { switch stage { case .mel: mel += ns; case .encode: encode += ns; case .decode: decode += ns } }
+        }
+        return body()
+    }
+    enum Stage { case mel, encode, decode }
+    private(set) var shadowStarts = 0, rejects = 0, forced = 0
+    fileprivate func started() { shadowStarts += 1 }
+    fileprivate func rejected() { rejects += 1 }
+    fileprivate func cutForced() { forced += 1 }
+    fileprivate func block() { if inShadow { shadowBlocks += 1 } else { blocks += 1 } }
+}
+
 /// Unbounded live transcription: a chain of causal windows joined at word boundaries. Port of tier0/stream.py (cpp
 /// backend) in careless-whisper-quran; read its docs/tier0-longform-streaming.md before changing the handover.
 nonisolated final class Tier0ASR {
@@ -12,27 +34,54 @@ nonisolated final class Tier0ASR {
     private static let maxNewTokens = 8
     private static let maxTokens = 300
     private static let catchUpBlocks = 4
-    private static let shadowStart = 15 * sampleRate
-    private static let keepLo = 6 * sampleRate
-    private static let keepHi = 11 * sampleRate
-    private static let hardCut = 26 * sampleRate
     private static let promptTokens = 32
     private static let accept: Float = 0.85
     private static let leadIn = 6_400          // 400 ms of noise before a new window's first sample
     private static let settleBlocks = 2.0
     private static let tailTokens = 2
 
+    /// Handover timing, in seconds of window age / of audio behind the live edge. The defaults are the tuned, parity-tested values.
+    struct Tuning {
+        var shadowStart = 15, keepLo = 6, keepHi = 11, hardCut = 26
+        /// A short GPU burst after each chunk keeps the clocks up (a Mac gains ~1.5 ms); on a battery it only costs power.
+        var keepWarm = true
+        /// Seconds of silence after which the ASR stops (0 = never); the next speech opens a fresh window like a forced cut, which
+        /// can garble its first word when the reciter carries on mid-verse (seen after 3 s pauses, not after 12 s ones): only for long idles.
+        var parkAfter = 0
+        /// Samples of the silence before the speech that returns, which the fresh window also hears.
+        var preRoll = 8_000
+
+        /// iPhone: no clock keep-warm (a Mac gains ~1.5 ms, a phone only pays power) and the ASR stops in a long silence.
+        static let phone = Tuning(keepWarm: false, parkAfter: 15)
+        /// `phone` plus later, closer handovers: the shadow window (~half of all ASR work on a Mac) re-encodes far less audio,
+        /// ASR time -31% on a Mac. Not the default: it moves where a window starts, which flipped a borderline word («أَتَاهُمْ»
+        /// heard as «آتَاهُمْ») in one tracker fixture. Launch argument `-ecoHandover YES` to try it on a phone.
+        static let ecoHandover = Tuning(shadowStart: 19, keepLo: 4, keepHi: 8, keepWarm: false, parkAfter: 15)
+        static var platform: Tuning {
+            #if os(iOS)
+            UserDefaults.standard.bool(forKey: "ecoHandover") ? .ecoHandover : .phone
+            #else
+            Tuning()
+            #endif
+        }
+    }
+    let tuning: Tuning
+    /// Hot phone or Low Power Mode: the decoder runs every other 300 ms block (words show up to 300 ms later), the encoder still every block.
+    var economy = false
+
     /// One whisper context as a causal-encoder window (`CppEnc`).
     private final class Encoder {
         let model: CausalWhisperModel
+        private let stats: Tier0Stats
         private var mel: StreamingMel
         private var melRows: [[Float]]
         private(set) var melBlocks = 0
         private var framesDone = 0
         private(set) var blocks = 0
 
-        init(model: CausalWhisperModel) {
+        init(model: CausalWhisperModel, stats: Tier0Stats) {
             self.model = model
+            self.stats = stats
             mel = StreamingMel(nMels: model.nMels, filters: model.melFilters)
             melRows = Array(repeating: [], count: model.nMels)
         }
@@ -45,7 +94,9 @@ nonisolated final class Tier0ASR {
             while done < maxBlocks, melBlocks < available(samples) {
                 let k = melBlocks
                 let lo = k == 0 ? 0 : k * Tier0ASR.block + Tier0ASR.lookahead
-                let (data, n) = mel.push(audio(lo, (k + 1) * Tier0ASR.block + Tier0ASR.lookahead))
+                let chunk = audio(lo, (k + 1) * Tier0ASR.block + Tier0ASR.lookahead)
+                let (data, n) = stats.time(.mel) { mel.push(chunk) }
+                stats.block()
                 for m in 0..<model.nMels { melRows[m] += data[m * n..<(m + 1) * n] }
                 melBlocks += 1
                 done += 1
@@ -68,8 +119,11 @@ nonisolated final class Tier0ASR {
             let f0 = framesDone < 30 ? 0 : 15 * (framesDone / 15)
             model.lock.lock()
             defer { model.lock.unlock() }
-            _ = flat.withUnsafeBufferPointer { whisper_set_mel_with_state(model.context, model.state, $0.baseAddress, Int32(nLen), Int32(model.nMels)) }
-            guard whisper_encode_stream_with_state(model.context, model.state, Int32(f0), Int32(nCtx), 15, 1, 4) == 0 else {
+            let ok = stats.time(.encode) {
+                _ = flat.withUnsafeBufferPointer { whisper_set_mel_with_state(model.context, model.state, $0.baseAddress, Int32(nLen), Int32(model.nMels)) }
+                return whisper_encode_stream_with_state(model.context, model.state, Int32(f0), Int32(nCtx), 15, 1, 4) == 0
+            }
+            guard ok else {
                 print("[tier0] encode failed at frames \(f0)..<\(nCtx)")
                 return
             }
@@ -82,8 +136,10 @@ nonisolated final class Tier0ASR {
         func decode(_ tokens: [Int32], nPast: Int, firstRow: Int = 0) -> UnsafePointer<Float>? {
             model.lock.lock()
             defer { model.lock.unlock() }
-            let rc = tokens.withUnsafeBufferPointer {
-                whisper_decode_logits_packed_with_state(model.context, model.state, $0.baseAddress, Int32(tokens.count), Int32(nPast), 4, Int32(firstRow))
+            let rc = stats.time(.decode) {
+                tokens.withUnsafeBufferPointer {
+                    whisper_decode_logits_packed_with_state(model.context, model.state, $0.baseAddress, Int32(tokens.count), Int32(nPast), 4, Int32(firstRow))
+                }
             }
             guard rc == 0, let rows = whisper_get_logits_from_state(model.state) else {
                 print("[tier0] decode failed")
@@ -150,31 +206,51 @@ nonisolated final class Tier0ASR {
     private var closed: [ASRWord] = []
     private var lastEnd: Sample = 0
     private(set) var handovers = 0
+    private var quietRun = 0                   // samples of silence in a row, as the caller reports it
+    private var parked = false
+    let stats = Tier0Stats()
 
-    init(model: CausalWhisperModel, shadowModel: CausalWhisperModel) {
+    init(model: CausalWhisperModel, shadowModel: CausalWhisperModel, tuning: Tuning = Tuning()) {
+        self.tuning = tuning
         free = [shadowModel]
-        window = Window(id: 0, start: 0, encoder: Encoder(model: model))
+        window = Window(id: 0, start: 0, encoder: Encoder(model: model, stats: stats))
     }
 
     private var end: Int { bufferStart + buffer.count }
     private var net: CausalWhisperModel { window.encoder.model }
 
     /// Feeds new mic samples. Returns an update when the words may have changed, nil when no block completed.
-    func push(_ samples: [Float]) -> ASRUpdate? {
+    /// `quiet`: the silence detector says the reciter is silent now; `Tuning.parkAfter` seconds of it stop all work.
+    func push(_ samples: [Float], quiet: Bool = false) -> ASRUpdate? {
         buffer += samples
+        quietRun = quiet ? quietRun + samples.count : 0
+        var resumed = false
+        if tuning.parkAfter > 0 {
+            if parked, !quiet { resumed = resume(chunk: samples.count) }
+            else if !parked, quietRun >= tuning.parkAfter * Self.sampleRate { park() }
+            if parked {
+                let keep = end - 3 * Self.sampleRate
+                if keep > bufferStart { buffer.removeFirst(keep - bufferStart); bufferStart = keep }
+                return nil
+            }
+        }
         let w = window
         let fed = w.encoder.feed(samples: end - w.origin) { audio(w, $0, $1) }
-        if fed > 0, w.encoder.blocks > 0 {
+        var stepped = false
+        if fed > 0, w.encoder.blocks > 0, !economy || w.encoder.blocks % 2 == 0 {
             step(w)
-            net.keepWarm()
+            stepped = true
+            if tuning.keepWarm { net.keepWarm() }
         }
+        stats.inShadow = true
         let cut = handover()
+        stats.inShadow = false
         let keep = min(window.start, shadow?.start ?? window.start) - Self.sampleRate
         if keep - bufferStart > 20 * Self.sampleRate {
             buffer.removeFirst(keep - bufferStart)
             bufferStart = keep
         }
-        return fed > 0 || cut ? update() : nil
+        return stepped || cut || resumed ? update() : nil
     }
 
     // MARK: Decoding
@@ -259,8 +335,8 @@ nonisolated final class Tier0ASR {
 
     /// Quietest 100 ms in [now-keepHi, now-keepLo], away from spots that already failed.
     private func pickSpot() -> Int? {
-        let lo = max(window.start + 3 * Self.sampleRate, end - Self.keepHi)
-        let hi = end - Self.keepLo
+        let lo = max(window.start + 3 * Self.sampleRate, end - tuning.keepHi * Self.sampleRate)
+        let hi = end - tuning.keepLo * Self.sampleRate
         guard hi - lo >= Self.sampleRate else { return nil }
         let frames = (hi - lo) / 160
         let db: [Float] = (0..<frames).map { f in
@@ -287,20 +363,22 @@ nonisolated final class Tier0ASR {
     private func handover() -> Bool {
         let age = end - window.start
         guard let sh = shadow else {
-            if age >= Self.shadowStart, end >= retryAt {
-                if age >= Self.hardCut { failed = [] }  // every nearby spot failed: the window can't grow past 30 s
+            if age >= tuning.shadowStart * Self.sampleRate, end >= retryAt {
+                if age >= tuning.hardCut * Self.sampleRate { failed = [] }  // every nearby spot failed: the window can't grow past 30 s
                 if let s = pickSpot(), !free.isEmpty {
-                    shadow = Window(id: nextWindowID, start: s, encoder: Encoder(model: free.removeLast()), noise: leadIn(at: s))
+                    shadow = Window(id: nextWindowID, start: s, encoder: Encoder(model: free.removeLast(), stats: stats), noise: leadIn(at: s))
                     nextWindowID += 1
+                    stats.started()
                 }
             }
             return false
         }
         let enc = sh.encoder
-        _ = enc.feed(samples: end - sh.origin, maxBlocks: age >= Self.hardCut ? 99 : Self.catchUpBlocks) { audio(sh, $0, $1) }
+        _ = enc.feed(samples: end - sh.origin, maxBlocks: age >= tuning.hardCut * Self.sampleRate ? 99 : Self.catchUpBlocks) { audio(sh, $0, $1) }
         guard enc.melBlocks >= enc.available(end - sh.origin) else { return false }  // still catching up
-        let forced = age >= Self.hardCut
+        let forced = age >= tuning.hardCut * Self.sampleRate
         let best = validate(sh)
+        if forced { stats.cutForced() }
         if let best, best.score >= Self.accept || forced {
             cut(sh, best)
             return true
@@ -311,6 +389,7 @@ nonisolated final class Tier0ASR {
         }
         if best != nil {  // judged and rejected
             failed.append(sh.start)
+            stats.rejected()
             free.append(enc.model)
             shadow = nil
             retryAt = end + Self.sampleRate
@@ -388,6 +467,26 @@ nonisolated final class Tier0ASR {
         window = Window(id: sh.id, start: sh.start, encoder: sh.encoder, noise: sh.noise, prompt: prompt, tokens: tokens, born: born, probs: probs)
         shadow = nil
         failed = []
+    }
+
+    // MARK: Parking
+
+    /// Long silence: nothing to encode or decode until speech returns. The shadow, if any, is dropped.
+    private func park() {
+        parked = true
+        if let sh = shadow { free.append(sh.encoder.model); shadow = nil }
+    }
+
+    /// Speech again: a fresh window starts half a second before this chunk (room noise, so the first word is not clipped)
+    /// and takes over like a forced cut, which also closes the old window's words. True when it did.
+    private func resume(chunk: Int) -> Bool {
+        parked = false
+        guard let model = free.popLast() else { return false }  // no spare state: the old window feeds on, catching up on the gap
+        let s = max(end - chunk - tuning.preRoll, bufferStart, window.start)
+        let sh = Window(id: nextWindowID, start: s, encoder: Encoder(model: model, stats: stats), noise: leadIn(at: s))
+        nextWindowID += 1
+        cut(sh, nil)
+        return true
     }
 
     // MARK: Output
