@@ -19,7 +19,7 @@ final class Tier0ParityTests: XCTestCase {
             let expected = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/\(name).txt"), encoding: .utf8)
                 .split(whereSeparator: \.isWhitespace).map(String.init)
             let samples = try WAVLoader.load(url: tests.appendingPathComponent(path)) + [Float](repeating: 0, count: 16_000)
-            let asr = Tier0ASR(model: model, shadowModel: shadow)
+            let asr = Tier0ASR(model: model, shadowModel: shadow, tuning: .tests)
             var final: [ASRWord] = []
             var tentative: [ASRWord] = []
             var joins: [Int] = []
