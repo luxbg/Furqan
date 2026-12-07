@@ -60,7 +60,48 @@ nonisolated enum CoreMLBench {
         let mel = [Float](repeating: 0, count: model.nMels * 1500)
         mel.withUnsafeBufferPointer { _ = whisper_set_mel_with_state(model.context, model.state, $0.baseAddress, 1500, Int32(model.nMels)) }
         guard whisper_encode_stream_with_state(model.context, model.state, 0, 750, 15, 1, 4) == 0 else { return nil }
-        return { _ = whisper_encode_stream_with_state(model.context, model.state, 735, 750, 15, 1, 4) }
+        // Metal runs behind the call: a one-token decode waits for the encoder, and its own cost (timed alone) is reported too.
+        let decode = {
+            var token = model.prefix[0]
+            let rc = whisper_decode_logits_packed_with_state(model.context, model.state, &token, 1, 0, 4, 0)
+            if rc != 0 || whisper_get_logits_from_state(model.state) == nil { note("bench ggml: decode failed \(rc)") }
+        }
+        decode()
+        var alone: [Double] = []
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.28)
+            let t = now()
+            decode()
+            alone.append(now() - t)
+        }
+        note(String(format: "bench ggml: one-token decode alone median %.1f ms (included in the step below)", alone.sorted()[10]))
+        return {
+            let rc = whisper_encode_stream_with_state(model.context, model.state, 735, 750, 15, 1, 4)
+            if rc != 0 { note("bench ggml: encode failed \(rc)") }
+            decode()
+        }
+    }
+
+    /// Where Core ML plans to run the chunk's ops.
+    @available(iOS 17.4, *)
+    private static func logDevices(_ url: URL, _ configuration: MLModelConfiguration, chunk: Int) {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            defer { done.signal() }
+            guard let plan = try? await MLComputePlan.load(contentsOf: url, configuration: configuration),
+                  case .program(let program) = plan.modelStructure, let main = program.functions["main"] else { return }
+            var count: [String: Int] = [:]
+            for op in main.block.operations where op.operatorName != "const" {
+                switch plan.deviceUsage(for: op)?.preferred {
+                case .neuralEngine: count["ANE", default: 0] += 1
+                case .gpu: count["GPU", default: 0] += 1
+                case .cpu: count["CPU", default: 0] += 1
+                default: break
+                }
+            }
+            note("bench chunk \(chunk) ops \(count)")
+        }
+        done.wait()
     }
 
     private static func coreML(_ folder: URL) -> (() -> Void)? {
@@ -71,6 +112,7 @@ nonisolated enum CoreMLBench {
             let t = now()
             guard let model = try? MLModel(contentsOf: url, configuration: configuration) else { return nil }
             note("bench chunk \(chunks.count) load \(Int(now() - t)) ms")
+            if #available(iOS 17.4, *) { logDevices(url, configuration, chunk: chunks.count) }
             var inputs: [String: MLFeatureValue] = [:]
             for (name, description) in model.modelDescription.inputDescriptionsByName {
                 guard let shape = description.multiArrayConstraint?.shape, let a = try? MLMultiArray(shape: shape, dataType: .float16) else { return nil }
