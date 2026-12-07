@@ -97,6 +97,7 @@ nonisolated final class CausalWhisperModel {
         defer { lock.unlock() }
         guard !closed else { return }
         closed = true
+        coreML = nil  // its caches (~245 MB) go now, even if a finished session still holds this model
         whisper_free_state(state)
         if owner == nil { whisper_free(context) }
     }
