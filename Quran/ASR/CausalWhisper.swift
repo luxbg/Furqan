@@ -25,7 +25,12 @@ nonisolated final class CausalWhisperModel {
     private var warmWork: DispatchWorkItem?
     private var closed = false  // guarded by `lock`
 
-    static var bundledURL: URL? { Bundle.main.url(forResource: "ggml-quran-ep3-q5_1", withExtension: "bin") }
+    /// iOS device builds carry it in the mapped layout (scripts/pack_whisper_mmap.py): same numbers, weights not charged to
+    /// the app. QURAN_MODEL=<file> overrides it, for tests of that layout on the Mac.
+    static var bundledURL: URL? {
+        if let path = ProcessInfo.processInfo.environment["QURAN_MODEL"] { return URL(fileURLWithPath: path) }
+        return Bundle.main.url(forResource: "ggml-quran-ep3-q5_1", withExtension: "bin")
+    }
     /// The model file's size in bytes (Settings > Audio and model); nil when it is missing.
     static var bundledSize: Int? { (try? bundledURL?.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
 
@@ -36,6 +41,7 @@ nonisolated final class CausalWhisperModel {
             (context, state, self.owner) = (owner.context, st, owner)
             (melFilters, nVocab, nMels, eot, prefix) = (owner.melFilters, owner.nVocab, owner.nMels, owner.eot, owner.prefix)
             coreML = CoreMLEncoder()
+            if coreML != nil { whisper_stream_set_lean(state) }  // ggml only opens each window then: no full cache
             _ = Tier0ASR(model: self, shadowModel: self).push([Float](repeating: 0, count: 16_000))  // see below
             return
         }
@@ -64,6 +70,7 @@ nonisolated final class CausalWhisperModel {
         prefix = [whisper_token_sot(ctx), whisper_token_lang(ctx, whisper_lang_id("ar")),
                   whisper_token_transcribe(ctx), whisper_token_not(ctx)]
         coreML = CoreMLEncoder()
+        if coreML != nil { whisper_stream_set_lean(state) }
         // Metal pipelines compile on first use: pay it at load, not on the first live chunk.
         _ = Tier0ASR(model: self, shadowModel: self).push([Float](repeating: 0, count: 16_000))  // no shadow before 15 s
     }

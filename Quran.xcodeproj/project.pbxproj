@@ -141,6 +141,7 @@
 				91C5D58BA2273F7AD616C962 /* Frameworks */,
 				DB2BAFE1170DF20D9614984B /* Resources */,
 				C0DE11C0DE11C0DE11C0DE11 /* Copy Core ML encoder */,
+				C0DE22C0DE22C0DE22C0DE22 /* Pack model for mapping */,
 			);
 			buildRules = (
 			);
@@ -230,6 +231,21 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "if [ \"$PLATFORM_NAME\" != iphoneos ]; then exit 0; fi\nSRC=\"$SRCROOT/vendor/coreml/ios-int8\"\nDST=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/coreml\"\nrm -rf \"$DST\"\nif [ -f \"$SRC/pos.f16\" ]; then ditto \"$SRC\" \"$DST\"; else echo \"warning: no Core ML encoder (run scripts/build_coreml_encoder.sh): the app encodes with ggml\"; fi\n";
+		};
+		C0DE22C0DE22C0DE22C0DE22 /* Pack model for mapping */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Pack model for mapping";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$PLATFORM_NAME\" != iphoneos ]; then exit 0; fi\nNAME=ggml-quran-ep3-q5_1.bin\nSRC=\"$SRCROOT/Quran/Resources/$NAME\"\nDST=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$NAME\"\nif [ -f \"$SRC\" ]; then python3 \"$SRCROOT/scripts/pack_whisper_mmap.py\" \"$SRC\" \"$DST\"; fi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
