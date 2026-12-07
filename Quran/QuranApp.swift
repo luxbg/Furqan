@@ -7,6 +7,10 @@ struct QuranApp: App {
 
     static let mainWindowID = "main"
 
+    #if os(iOS)
+    init() { CoreMLEncoder.warmUp() }
+    #endif
+
     var body: some Scene {
         WindowGroup(id: Self.mainWindowID) {
             Group {

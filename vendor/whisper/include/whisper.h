@@ -409,6 +409,12 @@ extern "C" {
     WHISPER_API int whisper_debug_get_embd_enc(struct whisper_context * ctx, float * out, int n_floats);
     // whisper_decode, but logits for every token from index first_logit on (rows of n_vocab in whisper_get_logits)
     // Run `reps` fixed 2048x2048x1024 matmuls on the GPU: keeps Apple GPU clocks up between chunks.
+    // For an encoder that runs outside whisper.cpp (Core ML), one that continues a whisper_encode_stream:
+    // get: the self-attention K/V of frames [0, n_frames) of `layer`, as [frame][n_audio_state].
+    // set: the decoder's cross-attention K/V of frames [f0, f0 + n_new), as [decoder layer][n_audio_state][n_new]
+    //      (K already scaled as whisper_encode_stream scales it); the decoder then attends to frames [0, f0 + n_new).
+    WHISPER_API int whisper_stream_get_self_kv(struct whisper_context * ctx, struct whisper_state * state, int layer, int n_frames, ggml_fp16_t * k, ggml_fp16_t * v);
+    WHISPER_API int whisper_stream_set_cross_kv(struct whisper_context * ctx, struct whisper_state * state, int f0, int n_new, const ggml_fp16_t * k, const ggml_fp16_t * v);
     WHISPER_API int whisper_gpu_warm(struct whisper_context * ctx, int reps);
     WHISPER_API int whisper_gpu_warm_with_state(struct whisper_state * state, int reps);
     WHISPER_API int whisper_decode_logits_from(struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads, int first_logit);

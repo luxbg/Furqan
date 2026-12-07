@@ -6,6 +6,7 @@ xcuserdata/
 scripts/.qul_cache/
 /vendor/whisper/lib
 /vendor/whisper/ios-*/lib/
+/vendor/coreml/
 *.bin
 scripts/.debug_cache/
 __pycache__/

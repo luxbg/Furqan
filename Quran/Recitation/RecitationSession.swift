@@ -191,7 +191,7 @@ nonisolated final class RecitationSession {
         asr.economy = PowerLog.needsEconomy
         let began = PowerLog.enabled ? DispatchTime.now().uptimeNanoseconds : 0
         let update = asr.push(chunk, quiet: quiet)
-        if PowerLog.enabled { powerLog.record(ns: DispatchTime.now().uptimeNanoseconds - began, quiet: quiet, stats: asr.stats, handovers: asr.handovers) }
+        if PowerLog.enabled { powerLog.record(ns: DispatchTime.now().uptimeNanoseconds - began, samples: count, quiet: quiet, stats: asr.stats, handovers: asr.handovers, coreML: asr.usesCoreML) }
         if let update {
             tracker?.asr(update)
             finalWords = (finalWords + update.final.map(\.text)).suffix(12)
@@ -242,6 +242,13 @@ nonisolated enum RecitationResources {
         return db
     }
 
+    /// A session holds the models (or is loading them: then this waits).
+    static var hasModels: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return models != nil
+    }
+
     /// The main model and tier0's shadow (a second whisper state on the same weights, decoding the next window ahead
     /// of a cut), loaded if needed; nil when the model is missing from the bundle or fails to load. Pair each non-nil
     /// result with one `releaseModels()`.
@@ -266,6 +273,7 @@ nonisolated enum RecitationResources {
         m.shadow.close()  // before the context it shares
         m.main.close()
         models = nil
+        CoreMLEncoder.unload()
         malloc_zone_pressure_relief(nil, 0)  // hand the freed whisper heap back to the OS, else it stays in our footprint
     }
 
