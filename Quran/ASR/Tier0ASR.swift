@@ -236,10 +236,11 @@ nonisolated final class Tier0ASR {
         }
         let w = window
         let fed = w.encoder.feed(samples: end - w.origin) { audio(w, $0, $1) }
-        var stepped = false
-        if fed > 0, w.encoder.blocks > 0, !economy || w.encoder.blocks % 2 == 0 {
-            step(w)
-            stepped = true
+        var eased = false  // economy skipped this block's decode
+        if fed > 0, w.encoder.blocks > 0 {
+            if economy, fed == 1, w.encoder.blocks % 2 == 1 { eased = true } else { step(w) }
+        }
+        if fed > 0, w.encoder.blocks > 0, !eased {
             if tuning.keepWarm { net.keepWarm() }
         }
         stats.inShadow = true
@@ -250,7 +251,7 @@ nonisolated final class Tier0ASR {
             buffer.removeFirst(keep - bufferStart)
             bufferStart = keep
         }
-        return stepped || cut || resumed ? update() : nil
+        return (fed > 0 && !eased) || cut || resumed ? update() : nil
     }
 
     // MARK: Decoding
@@ -480,8 +481,8 @@ nonisolated final class Tier0ASR {
     /// Speech again: a fresh window starts half a second before this chunk (room noise, so the first word is not clipped)
     /// and takes over like a forced cut, which also closes the old window's words. True when it did.
     private func resume(chunk: Int) -> Bool {
+        guard let model = free.popLast() else { return false }  // unreachable (park() returns the shadow's model); stays parked rather than index a trimmed buffer
         parked = false
-        guard let model = free.popLast() else { return false }  // no spare state: the old window feeds on, catching up on the gap
         let s = max(end - chunk - tuning.preRoll, bufferStart, window.start)
         let sh = Window(id: nextWindowID, start: s, encoder: Encoder(model: model, stats: stats), noise: leadIn(at: s))
         nextWindowID += 1
