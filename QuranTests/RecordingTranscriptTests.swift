@@ -17,7 +17,7 @@ final class RecordingTranscriptTests: XCTestCase {
         XCTAssertTrue(asr.usesCoreML)
         var final: [String] = [], tail: [String] = []
         for lo in stride(from: 0, to: samples.count, by: 4_800) {
-            if lo == 8 * 16_000 { model.dropCoreML(); shadow.dropCoreML() }
+            if lo == 27 * 4_800 { model.dropCoreML(); shadow.dropCoreML() }
             if let u = asr.push(Array(samples[lo..<min(lo + 4_800, samples.count)])) { final += u.final.map(\.text); tail = u.tentative.map(\.text) }
         }
         XCTAssertFalse(asr.usesCoreML)

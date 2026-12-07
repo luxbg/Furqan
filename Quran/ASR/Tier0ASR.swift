@@ -121,7 +121,8 @@ nonisolated final class Tier0ASR {
             model.lock.lock()
             defer { model.lock.unlock() }
             let ok = stats.time(.encode) {
-                if let coreML = model.coreML, framesDone > 0 {
+                // past 1500 frames neither encoder can go on: that is no reason to drop Core ML
+                if let coreML = model.coreML, framesDone > 0, nCtx <= 1500 {
                     if coreML.step(context: model.context, state: model.state, melData: flat, melFrames: nLen, f0: f0, f1: nCtx) {
                         ggmlBehind = true
                         return true
