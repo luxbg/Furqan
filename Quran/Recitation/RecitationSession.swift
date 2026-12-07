@@ -191,7 +191,7 @@ nonisolated final class RecitationSession {
         asr.economy = PowerLog.needsEconomy
         let began = PowerLog.enabled ? DispatchTime.now().uptimeNanoseconds : 0
         let update = asr.push(chunk, quiet: quiet)
-        if PowerLog.enabled { powerLog.record(ns: DispatchTime.now().uptimeNanoseconds - began, quiet: quiet, stats: asr.stats, handovers: asr.handovers) }
+        if PowerLog.enabled { powerLog.record(ns: DispatchTime.now().uptimeNanoseconds - began, samples: count, quiet: quiet, stats: asr.stats, handovers: asr.handovers) }
         if let update {
             tracker?.asr(update)
             finalWords = (finalWords + update.final.map(\.text)).suffix(12)

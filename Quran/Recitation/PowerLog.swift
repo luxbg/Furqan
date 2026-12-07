@@ -21,11 +21,13 @@ nonisolated struct PowerLog {
 
     private var since = DispatchTime.now().uptimeNanoseconds
     private var chunks = 0, quietChunks = 0
+    private var backlog = 0  // most audio samples one chunk had waiting: ~300 ms or less keeps up, growing means behind
     private var busy: UInt64 = 0, slowest: UInt64 = 0
     private var last = (mel: UInt64(0), encode: UInt64(0), decode: UInt64(0), shadow: UInt64(0))
 
     /// One chunk went through the ASR in `ns` nanoseconds. `quiet`: the reciter was silent during it.
-    mutating func record(ns: UInt64, quiet: Bool, stats: Tier0Stats, handovers: Int) {
+    mutating func record(ns: UInt64, samples: Int, quiet: Bool, stats: Tier0Stats, handovers: Int) {
+        backlog = max(backlog, samples)
         chunks += 1
         if quiet { quietChunks += 1 }
         busy += ns
@@ -34,7 +36,7 @@ nonisolated struct PowerLog {
         guard now - since >= Self.interval else { return }
         emit(wall: now - since, stats: stats, handovers: handovers)
         since = now
-        chunks = 0; quietChunks = 0; busy = 0; slowest = 0
+        chunks = 0; quietChunks = 0; busy = 0; slowest = 0; backlog = 0
     }
 
     private mutating func emit(wall: UInt64, stats: Tier0Stats, handovers: Int) {
@@ -43,8 +45,15 @@ nonisolated struct PowerLog {
         let line = "chunks \(chunks) quiet \(quietChunks) ms/chunk \(String(format: "%.1f", Double(busy) / 1e6 / n)) max \(String(format: "%.0f", Double(slowest) / 1e6)) "
             + "duty \(String(format: "%.1f", Double(busy) / Double(wall) * 100))% | mel \(ms(stats.mel, last.mel)) enc \(ms(stats.encode, last.encode)) "
             + "dec \(ms(stats.decode, last.decode)) shadow \(ms(stats.shadow, last.shadow)) | handovers \(handovers) "
-            + "thermal \(Self.thermalName) lowPower \(ProcessInfo.processInfo.isLowPowerModeEnabled)"
+            + "thermal \(Self.thermalName) lowPower \(ProcessInfo.processInfo.isLowPowerModeEnabled) | "
+            + "encoder \(CoreMLEncoder.name) backlog max \(backlog / 16) ms"
         Self.log.notice("\(line, privacy: .public)")
+        #if os(iOS)
+        // Also a file in Documents: `xcrun devicectl device copy from` can fetch it without Console.app.
+        let url = URL.documentsDirectory.appending(path: "power-log.txt")
+        let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        try? (old + "\(Date().formatted(.iso8601)) \(line)\n").write(to: url, atomically: true, encoding: .utf8)
+        #endif
         last = (stats.mel, stats.encode, stats.decode, stats.shadow)
     }
 

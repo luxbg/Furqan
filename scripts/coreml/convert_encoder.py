@@ -6,7 +6,9 @@ Mirrors whisper_encode_stream in scripts/whisper.cpp-streaming.patch. One step =
 (30 mel frames) against a fixed-size self-attention K/V cache the caller owns; outputs the new K/V and
 the decoder's cross-attention K/V for those frames.
 
-usage: convert_encoder.py model.bin outdir [--chunk 8] [--ctx 1500]
+usage: convert_encoder.py model.bin outdir [--int8] [--chunk 8] [--ctx 1500]
+then:  for i in 0 1 2 3; do xcrun coremlcompiler compile outdir/enc$i.mlpackage outdir --platform macos|ios --deployment-target 15|18; done
+The app reads outdir/{enc*.mlmodelc,pos.f16}: Documents/coreml/int8 on iOS (`-coreMLEncoder YES`), $QURAN_COREML in tests.
 """
 import argparse
 import os
@@ -152,6 +154,7 @@ def main():
     ap.add_argument("--chunk", type=int, default=8, help="layers per model (the ANE refuses a 1.2 GB program)")
     ap.add_argument("--layers", type=int, default=32)
     ap.add_argument("--ctx", type=int, default=1500)
+    ap.add_argument("--int8", action="store_true", help="8-bit weights: half the size, faster on the ANE")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     for n, lo in enumerate(range(0, a.layers, a.chunk)):
@@ -162,7 +165,12 @@ def main():
         m = ct.convert(build(w, r, a.ctx, 15, True, r.stop == a.layers), convert_to="mlprogram",
                        minimum_deployment_target=ct.target.iOS18, compute_precision=ct.precision.FLOAT16,
                        compute_units=ct.ComputeUnit.CPU_AND_NE, skip_model_load=True)
+        if a.int8:
+            from coremltools.optimize.coreml import OpLinearQuantizerConfig, OptimizationConfig, linear_quantize_weights
+            m = linear_quantize_weights(m, OptimizationConfig(global_config=OpLinearQuantizerConfig(mode="linear_symmetric", dtype="int8")))
         m.save(os.path.join(a.out, f"enc{n}.mlpackage"))
+    # positional embedding, [frame][state] fp16: the app slices the new frames' rows
+    load(a.model, lambda t: t == "encoder.positional_embedding")["encoder.positional_embedding"].astype("<f2").tofile(os.path.join(a.out, "pos.f16"))
 
 
 if __name__ == "__main__":

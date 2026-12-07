@@ -120,8 +120,12 @@ nonisolated final class Tier0ASR {
             model.lock.lock()
             defer { model.lock.unlock() }
             let ok = stats.time(.encode) {
+                if let coreML = model.coreML, framesDone > 0 {
+                    return coreML.step(context: model.context, state: model.state, melData: flat, melFrames: nLen, f0: f0, f1: nCtx)
+                }
                 _ = flat.withUnsafeBufferPointer { whisper_set_mel_with_state(model.context, model.state, $0.baseAddress, Int32(nLen), Int32(model.nMels)) }
                 return whisper_encode_stream_with_state(model.context, model.state, Int32(f0), Int32(nCtx), 15, 1, 4) == 0
+                    && model.coreML?.seed(context: model.context, state: model.state, frames: nCtx) != false
             }
             guard ok else {
                 print("[tier0] encode failed at frames \(f0)..<\(nCtx)")

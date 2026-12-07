@@ -18,6 +18,8 @@ nonisolated final class CausalWhisperModel {
     let eot: Int32
     let prefix: [Int32]
     let lock = NSLock()
+    /// nil (the default) = ggml encodes.
+    private(set) var coreML: CoreMLEncoder?
     private let warmLock = NSLock()
     private var warmWork: DispatchWorkItem?
     private var closed = false  // guarded by `lock`
@@ -32,6 +34,7 @@ nonisolated final class CausalWhisperModel {
             guard let st = whisper_init_state_stream(owner.context) else { print("failed to create whisper state"); return nil }
             (context, state, self.owner) = (owner.context, st, owner)
             (melFilters, nVocab, nMels, eot, prefix) = (owner.melFilters, owner.nVocab, owner.nMels, owner.eot, owner.prefix)
+            coreML = CoreMLEncoder()
             _ = Tier0ASR(model: self, shadowModel: self).push([Float](repeating: 0, count: 16_000))  // see below
             return
         }
@@ -59,6 +62,7 @@ nonisolated final class CausalWhisperModel {
         eot = whisper_token_eot(ctx)
         prefix = [whisper_token_sot(ctx), whisper_token_lang(ctx, whisper_lang_id("ar")),
                   whisper_token_transcribe(ctx), whisper_token_not(ctx)]
+        coreML = CoreMLEncoder()
         // Metal pipelines compile on first use: pay it at load, not on the first live chunk.
         _ = Tier0ASR(model: self, shadowModel: self).push([Float](repeating: 0, count: 16_000))  // no shadow before 15 s
     }
