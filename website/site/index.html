@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Furqan · From voice to word</title>
+<meta name="description" content="Recite from memory. Furqan follows you word by word on the mushaf page, on your own Mac or iPhone.">
+<link rel="icon" href="assets/brand/favicon.svg">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="site.css">
+<script defer src="data.js"></script>
+<script defer src="devices.js"></script>
+<script defer src="i18n.js"></script>
+<script defer src="scene.js"></script>
+<script defer src="sections.js"></script>
+</head>
+<body>
+<header class="nav">
+  <a href="#top" class="brand"><img src="assets/brand/furqan-lockup-horizontal-on-dark.svg" alt="Furqan"></a>
+  <nav aria-label="Sections">
+    <a href="#how" data-ar="طريقة الاستخدام">How it works</a>
+    <a href="#features" data-ar="المزايا">Features</a>
+    <a href="#privacy" data-ar="الخصوصية">Privacy</a>
+    <a href="#faq" data-ar="أسئلة شائعة">FAQ</a>
+  </nav>
+  <a id="language" class="lang" href="?lang=ar" lang="ar">العربية</a>
+  <a class="gold-btn" href="#waitlist" data-ar="انضم إلى قائمة الانتظار">Join the waitlist</a>
+</header>
+
+<main id="top">
+<section id="scene" aria-labelledby="headline">
+  <div class="stage">
+    <div class="aura" aria-hidden="true"></div>
+    <div class="aura slip" aria-hidden="true"></div>
+
+    <div class="intro">
+      <h1 id="headline"><span data-ar="من الصوت">From voice</span> <em data-ar="إلى الكلمة.">to word.</em></h1>
+      <p data-ar="سمّع من حفظك، ويتابعك فرقان كلمةً كلمة على صفحة المصحف.">Recite from memory. Furqan follows you word by word on the mushaf page.</p>
+      <span class="scroll-cue" data-ar="مرّر لتبدأ">Scroll to begin</span>
+    </div>
+
+    <ol class="captions">
+      <li data-from=".12" data-to=".20"><b data-ar="اضغط الميكروفون.">Press the mic.</b> <span data-ar="تختفي الكلمات.">The page empties.</span></li>
+      <li data-from=".20" data-to=".34"><b data-ar="سمّع.">Recite.</b> <span data-ar="تظهر كل كلمة حين تقولها.">Each word appears as you say it.</span></li>
+      <li data-from=".34" data-to=".445"><b class="red" data-ar="زلّة.">A slip.</b> <span data-ar="تبقى الكلمة مخفية وتحتها خط أحمر.">The word stays hidden, underlined in red.</span></li>
+      <li data-from=".445" data-to=".55"><b data-ar="المسها.">Tap it.</b> <span data-ar="المتوقّع، وما سُمع منك.">What was expected, and what was heard.</span></li>
+      <li data-from=".55" data-to=".66"><b data-ar="ارجع.">Go back.</b> <span data-ar="يرجع معك التمييز الذهبي.">The gold highlight goes back with you.</span></li>
+      <li data-from=".66" data-to=".745"><b data-ar="قلها صحيحة.">Say it right.</b> <span data-ar="تظهر الكلمة، وتبقى حمراء لتراجعها.">The word appears, and stays red so you can review it.</span></li>
+      <li data-from=".745" data-to=".905"><b data-ar="أكمل.">Carry on.</b> <span data-ar="كلمةً بعد كلمة.">Word after word.</span></li>
+      <li data-from=".905" data-to="1.01"><b data-ar="تم.">Done.</b> <span data-ar="استمع وراجع.">Hear it back and review.</span></li>
+    </ol>
+
+    <div class="device-slot" role="img" aria-label="Furqan following a recitation on mushaf page 549" data-ar-label="فرقان يتابع تلاوةً على صفحة المصحف ٥٤٩"></div>
+    <svg class="cursor" id="cursor" viewBox="0 0 20 28" aria-hidden="true"><path d="M2 1v21l5-5 3.5 8 4-1.7-3.4-7.8H18z" fill="#000" stroke="#fff" stroke-width="1.6"/></svg>
+    <canvas id="wave" aria-hidden="true"></canvas>
+    <i class="playhead" aria-hidden="true"></i>
+    <canvas id="threads" aria-hidden="true"></canvas>
+  </div>
+</section>
+
+<section id="how" class="band">
+  <p class="lit" data-ar="افتح صفحة. اضغط الميكروفون. سمّع من حفظك. تعود الكلمات إلى مواضعها وأنت تقولها، وما تخطئ فيه يبقى لك لتراجعه.">Open a page. Press the mic. Recite from memory. The words return to their places as you say them, and what you miss stays for you to review.</p>
+  <ol class="steps">
+    <li data-rise><span class="n" aria-hidden="true">١</span><h3 data-ar="افتح الصفحة">Open your page</h3><p data-ar="صفحات المصحف بمواضع أسطرها المألوفة.">Mushaf pages, with every line where you know it.</p></li>
+    <li data-rise><span class="n" aria-hidden="true">٢</span><h3 data-ar="سمّع">Recite</h3><p data-ar="تختفي الكلمات التالية، ثم تظهر واحدةً بعد أخرى مع صوتك.">What is ahead is hidden, then appears one word after another with your voice.</p></li>
+    <li data-rise><span class="n" aria-hidden="true">٣</span><h3 data-ar="راجع">Review</h3><p data-ar="المس الكلمة الحمراء لترى المتوقّع وما سُمع.">Tap a red word to see what was expected and what was heard.</p></li>
+  </ol>
+</section>
+
+<section id="features" class="band">
+  <h2 data-rise data-ar="كل شيء حول الصفحة.">Built around the page.</h2>
+  <div class="bento">
+    <article class="card wide" data-rise>
+      <h3 data-ar="أظهر الصفحة متى احتجت">Peek when you need to</h3>
+      <p data-ar="تعرض العين ما أمامك بلون خافت. الدرجة لا تتأثر.">The eye shows what is ahead, dimmed. Your score does not change.</p>
+      <div class="demo" id="demo-eye"></div>
+      <button class="kit" id="eye-btn" aria-pressed="false" data-ar="العين">Eye</button>
+    </article>
+    <article class="card" data-rise>
+      <h3 data-ar="تلميح بكلمة واحدة">Stuck? Take one word.</h3>
+      <p data-ar="ضغطة تُظهرها ضبابية، وأخرى واضحة. وتُحسب خطأً.">One press shows it blurred, a second shows it clearly. It counts as a mistake.</p>
+      <div class="demo solo" id="demo-hint"></div>
+      <button class="kit" id="hint-btn"><kbd>H</kbd> <span data-ar="تلميح">Hint</span></button>
+    </article>
+    <article class="card" data-rise>
+      <h3 data-ar="لون الصفحة">Your page colour</h3>
+      <p data-ar="صفحتان فاتحتان وصفحتان داكنتان.">Two light pages and two dark ones.</p>
+      <div class="demo shade" id="demo-shade"></div>
+      <div class="swatches" role="group" aria-label="Page colour">
+        <button style="--c:#f8f3e6" data-shade="ivory" aria-label="Ivory"></button>
+        <button style="--c:#ffffff" data-shade="white" aria-label="White"></button>
+        <button style="--c:#242322" data-shade="original" aria-label="Original" aria-pressed="true"></button>
+        <button style="--c:#000000" data-shade="black" aria-label="Black"></button>
+      </div>
+    </article>
+    <article class="card wide" data-rise>
+      <h3 data-ar="سجلّ تقدّمك">Your history, at a glance</h3>
+      <p data-ar="الأيام المتتالية، والأجزاء التي سمّعتها، والكلمات التي تتكرر أخطاؤك فيها.">Streaks, the juz you have recited, and the words you miss most.</p>
+      <div class="history" id="demo-history"></div>
+      <small data-ar="بيانات للعرض.">Sample data.</small>
+    </article>
+    <article class="card wide" data-rise>
+      <h3 data-ar="استمع وراجع">Hear it back and review</h3>
+      <p data-ar="احتفظ بتسجيل جلستك إن شئت. وإن كان التطبيق هو المخطئ، فقل: قلتها صحيحة.">Keep a recording if you like. And if the app got it wrong, say so: “I said it right”.</p>
+      <div class="review-card">
+        <div class="rc-line" id="demo-review"></div>
+        <div class="rc-foot">
+          <span class="tag" id="rc-tag" data-ar="كلمة خاطئة">Wrong word</span>
+          <div class="rc-words"><span id="rc-expected"></span><span class="muted" data-ar="قلتَ">You said</span><span id="rc-heard"></span></div>
+          <button class="kit good" id="rc-btn" data-ar="قلتها صحيحة">I said it right</button>
+        </div>
+      </div>
+    </article>
+    <article class="card" data-rise>
+      <h3 data-ar="بالعربية والإنجليزية">Arabic and English</h3>
+      <p data-ar="واجهة كاملة من اليمين إلى اليسار.">A full right-to-left interface.</p>
+      <div class="pair" id="demo-lang"></div>
+    </article>
+  </div>
+</section>
+
+<section id="privacy" class="band privacy">
+  <div class="vault" data-rise>
+    <canvas id="vault-wave" aria-hidden="true"></canvas>
+    <h2 data-ar="صوتك يبقى معك.">Your voice stays with you.</h2>
+    <ul>
+      <li data-ar="التعرّف على التلاوة يتم على جهازك.">Recitation is checked on your own device.</li>
+      <li data-ar="لا يُرفع صوتك أبدًا.">Your audio is never uploaded.</li>
+      <li data-ar="التسجيلات اختيارية، ويمكنك حذفها.">Recordings are optional, and you can delete them.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="devices" class="band">
+  <h2 data-rise data-ar="على ماك. وعلى آيفون.">On Mac. On iPhone.</h2>
+  <p class="sub" data-rise data-ar="صفحتان على مكتبك، وصفحة واحدة في يدك.">Two pages at your desk, one page in your hand.</p>
+  <div class="duo" dir="ltr">
+    <div class="mac-slot" role="img" aria-label="Furqan on Mac" data-ar-label="فرقان على ماك"></div>
+    <div class="phone-slot" role="img" aria-label="Furqan on iPhone" data-ar-label="فرقان على آيفون"></div>
+  </div>
+</section>
+
+<section id="faq" class="band faq">
+  <h2 data-rise data-ar="أسئلة شائعة">Questions</h2>
+  <details data-rise><summary data-ar="هل يراجع فرقان التجويد؟">Does Furqan check tajweed?</summary><p data-ar="لا. يراجع فرقان الكلمات التي تتلوها. أما أحكام التجويد فمع معلّمك.">No. It checks the words you recite. For tajweed, go to your teacher.</p></details>
+  <details data-rise><summary data-ar="هل يغني عن المعلّم؟">Does it replace a teacher?</summary><p data-ar="لا. يساعدك على التسميع بين الدروس.">No. It helps you practise between lessons.</p></details>
+  <details data-rise><summary data-ar="هل يُرفع صوتي؟">Is my audio uploaded?</summary><p data-ar="لا. التعرّف يتم على جهازك، ولا يُرفع الصوت.">No. Recognition runs on your device and your audio is never uploaded.</p></details>
+  <details data-rise><summary data-ar="وإن حسبها خطأً وأنا مصيب؟">What if it marks a word I said correctly?</summary><p data-ar="استمع إلى التسجيل إن احتفظت به، ثم علّمها: قلتها صحيحة.">Listen back if you kept the recording, then mark it “I said it right”.</p></details>
+  <details data-rise><summary data-ar="متى يمكنني تنزيله؟">When can I download it?</summary><p data-ar="ليس متاحًا للتنزيل بعد. انضم إلى قائمة الانتظار.">It is not available to download yet. Join the waitlist.</p></details>
+</section>
+
+<section id="waitlist" class="band closing">
+  <img data-rise src="assets/brand/furqan-symbol-on-dark.svg" width="96" height="96" alt="">
+  <h2 data-rise data-ar="كن أول من يسمّع به.">Be among the first to recite with it.</h2>
+  <button class="gold-btn big" id="join" data-ar="انضم إلى قائمة الانتظار">Join the waitlist</button>
+  <p id="notice" role="status"></p>
+</section>
+</main>
+
+<footer>
+  <img class="foot-logo" src="assets/brand/furqan-lockup-horizontal-on-dark.svg" alt="Furqan">
+  <a href="#privacy" data-ar="الخصوصية">Privacy</a>
+  <a href="#faq" data-ar="المساعدة">Support</a>
+  <details>
+    <summary data-ar="الاعتمادات">Credits</summary>
+    <dl dir="ltr" lang="en">
+      <dt>Speech model</dt><dd>Based on OpenAI Whisper large-v3 turbo and naazimsnh02’s Quran fine-tune, trained on Tarteel’s everyayah data</dd>
+      <dt>whisper.cpp</dt><dd>ggml authors · MIT licence</dd>
+      <dt>Uthmanic Hafs font</dt><dd>King Fahd Glorious Quran Printing Complex</dd>
+      <dt>Surah and juz information</dt><dd>Quranic Universal Library (Tarteel)</dd>
+      <dt>Quran text used for checking</dt><dd>Tanzil Project · CC BY 3.0 · <a href="https://tanzil.net">tanzil.net</a></dd>
+    </dl>
+  </details>
+</footer>
+</body>
+</html>

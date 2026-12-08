@@ -1,0 +1,89 @@
+/* Twin of the app. Colours: Quran/UIKit/Theme.swift (dark), PageShade, MushafPage. Sizes in pt. */
+:root {
+  --bg: #242322; --surface: #2c2b2a; --raised: #3b3a38; --line: #4a4845; --gold: #c9a24a; --gold-pressed: #b08a36;
+  --good: #7fc08a; --bad: #ef7b6f; --red: #e5534b; --amber: #ffc94a; --plum: #c873d4; --ahead: #8a857b; --link: #6ea8ff;
+  --text: #f2efe8; --icon: #c7c2b8; --text2: #a8a399; --text3: #7d786f;
+  --shadow: 0 10px 30px rgba(0,0,0,.45);
+  --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+.source-frame { position: fixed; left: -10000px; top: 0; width: 660px; height: 860px; border: 0; visibility: hidden; }
+.measure { position: fixed; left: -10000px; top: 0; }
+
+/* words: one layer each, reveal = opacity + blur, like the app's entrance */
+.w { position: absolute; display: block; overflow: visible; fill: #fff; opacity: 0; filter: blur(3px);
+  transition: opacity .32s cubic-bezier(.3,.6,.3,1), filter .32s cubic-bezier(.3,.6,.3,1), fill .45s ease; }
+.w.on { opacity: 1; filter: none; }
+.w:not(.on) { transition: opacity .22s ease; }  /* many leave at once: no blur animation on the way out */
+.w.fixed { transition: none; }
+.w.gold { fill: var(--amber); }
+.w.red { fill: var(--red); }
+.w.ahead { fill: var(--ahead); }
+.w.hint { fill: var(--plum); }
+.w.hint.blurred { filter: blur(1.6px); }
+.w.fixed-ok { fill: var(--good); }
+.layer { position: absolute; inset: 0; pointer-events: none; }
+.layer.rest { transition: opacity .35s ease; will-change: opacity; }
+.layer.rest.off { opacity: 0; }
+.underline { position: absolute; height: 2px; background: var(--red); transform: scaleX(0); transform-origin: 100% 50%; transition: transform .35s cubic-bezier(.2,.8,.2,1), opacity .25s; opacity: 0; }
+.underline.on { transform: none; opacity: 1; }
+
+.device { position: relative; font-family: var(--ui); color: var(--text); text-align: start; }
+.device .screen { position: absolute; inset: 0; background: var(--bg); overflow: hidden; }
+.device.mac { width: 1440px; height: 900px; }
+.device.mac .screen { border-radius: 14px; overflow: visible; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 50px 100px rgba(0,0,0,.6); }
+.device.phone { width: 390px; height: 844px; }
+.device.phone .screen { border-radius: 54px; box-shadow: 0 0 0 8px #0b0b0b, 0 0 0 10px #55524d, 0 40px 80px rgba(0,0,0,.6); }
+.island { position: absolute; top: 11px; left: 132px; width: 126px; height: 37px; border-radius: 20px; background: #000; }
+.clock { position: absolute; top: 61px; inset-inline: 0; text-align: center; font-size: 11px; font-weight: 600; color: var(--text2); }
+.home { position: absolute; bottom: 8px; left: 128px; width: 134px; height: 5px; border-radius: 3px; background: #fff; }
+
+.lights { position: absolute; top: 13px; left: 14px; display: flex; gap: 8px; z-index: 2; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.spread { position: absolute; inset: 26px 124px 14px 12px; display: flex; }
+.leaf { flex: 1; position: relative; }
+.leaf iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; color-scheme: light; }
+[lang="ar"] .spread { inset: 26px 12px 14px 124px; }
+
+.bar { position: absolute; top: 0; bottom: 0; right: 16px; width: 92px; display: grid; place-items: center; z-index: 3; pointer-events: none; }
+[lang="ar"] .bar { right: auto; left: 16px; }
+.phone .bar { right: 12px; left: auto; }
+[lang="ar"] .phone .bar { right: auto; left: 12px; }
+.bar > * { grid-area: 1 / 1; transition: opacity .25s ease-out, transform .35s cubic-bezier(.2,1.2,.4,1); }
+.bar > .off { opacity: 0; transform: scale(.9); }
+.idle, .after { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.round { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: rgba(44,43,42,.96); box-shadow: inset 0 0 0 1px var(--text3), var(--shadow); }
+.round.mic { width: 68px; height: 68px; background: var(--gold); box-shadow: var(--shadow); transition: transform .15s; }
+.round.mic.press, .round.done.press { transform: scale(.92); background: var(--gold-pressed); }
+.round svg { width: 22px; height: 22px; fill: none; stroke: var(--icon); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.round.mic svg { width: 28px; height: 28px; stroke: var(--bg); stroke-width: 2.1; }
+.pill { width: 92px; box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  border-radius: 999px; background: rgba(44,43,42,.96); box-shadow: inset 0 0 0 1px var(--raised), var(--shadow); color: var(--text); }
+.score { width: 52px; height: 52px; box-sizing: border-box; border-radius: 50%; border: 4px solid currentColor; display: grid; place-items: center; font-weight: 700; font-size: 13px; text-shadow: 0 0 0 var(--text); -webkit-text-fill-color: var(--text); color: var(--good); }
+.count { text-align: center; line-height: 1.2; font-size: 13px; color: var(--text2); }
+.count b { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 18px; color: var(--text2); }
+.count b.some { color: var(--bad); animation: flash .9s ease-out; }
+@keyframes flash { 0%, 40% { transform: scale(1.4); } 100% { transform: none; } }
+.pill .round.eye { width: 44px; height: 44px; background: none; box-shadow: none; }
+.round.done { background: var(--gold); box-shadow: none; }
+.round.done svg { stroke: var(--bg); stroke-width: 2.6; }
+.label { margin-top: -10px; font-size: 12px; font-weight: 600; color: var(--text2); }
+.after .review { color: var(--link); font-size: 13px; font-weight: 600; text-align: center; min-height: 44px; display: grid; place-items: center; }
+
+/* MistakeCard: a popover on the Mac, a sheet on the iPhone */
+.popover { position: absolute; z-index: 4; width: 230px; box-sizing: border-box; padding: 16px 18px; border-radius: 12px; background: rgb(48,47,45);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), 0 14px 40px rgba(0,0,0,.55); display: flex; flex-direction: column; align-items: center; gap: 6px;
+  opacity: 0; transform: translate(-50%, -100%) scale(.88); transform-origin: 50% 100%; transition: opacity .2s ease-out, transform .45s cubic-bezier(.2,1.35,.35,1); }
+.popover.show { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+.popover::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -11px; border: 11px solid transparent; border-top-color: rgb(48,47,45); border-bottom: 0; }
+.popover.sheet { left: 0; bottom: 0; width: 100%; height: 32%; justify-content: center; border-radius: 38px 38px 54px 54px; opacity: 1; transform: translateY(105%); transition: transform .55s cubic-bezier(.25,1,.35,1); }
+.popover.sheet.show { transform: none; }
+.popover.sheet::after { top: 8px; margin-left: -18px; width: 36px; height: 5px; border: 0; border-radius: 3px; background: var(--text3); }
+.p-title { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--bad); }
+[lang="ar"] .p-title { letter-spacing: 0; }
+.glyph { display: block; overflow: visible; fill: var(--text); flex: none; }
+.glyph.expected { margin: 4px 0; }
+.glyph.heard { fill: var(--bad); }
+.p-said { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text2); }
+
+.cursor { position: absolute; z-index: 5; width: 20px; height: 28px; left: 0; top: 0; opacity: 0; transition: opacity .2s; }
