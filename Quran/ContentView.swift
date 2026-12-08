@@ -249,6 +249,13 @@ struct ContentView: View {
                 .onDisappear { pointerOverStrip = false }
                 .padding(.bottom, PhoneLayout.isPhone ? 4 : 12)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        } else if stripAllowed {
+            // The tap that raises the strip has no VoiceOver equivalent, so this stands in for it. Takes no clicks.
+            Color.clear.frame(width: 200, height: 44).allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel(Text("Show Pages"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { togglePages() }
         }
     }
     .animation(.easeOut(duration: 0.2), value: showsStrip)
@@ -484,6 +491,16 @@ struct ContentView: View {
             let next = PageStripVisibility.tap(barVisible: recitationBar.isVisible, stripUp: stripUp, allowed: stripAllowed)
             if next.togglesBar { recitationBar.toggle() }
             stripUp = next.stripUp
+        }
+    }
+
+    /// The menu command, its shortcut and VoiceOver: the strip comes with the bar.
+    private func togglePages() {
+        guard stripAllowed else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            if showsStrip { stripUp = false; return }
+            if !recitationBar.isVisible { recitationBar.toggle() }
+            stripUp = true
         }
     }
 
@@ -1008,11 +1025,13 @@ struct ContentView: View {
         else { recitationBar.start(startReciting) }
     }
 
-    private var recitationMenu: (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?) {
+    private var recitationMenu: RecitationMenu {
         (
             isRecording: recitationBar.isRecording,
             toggle: canToggleRecitation ? { toggleRecitation() } : nil,
-            history: canShowHistory ? { if canShowHistory { showHistory() } } : nil
+            history: canShowHistory ? { if canShowHistory { showHistory() } } : nil,
+            pagesShown: showsStrip,
+            pages: stripAllowed && canUseRecitationCommands ? { togglePages() } : nil
         )
     }
 

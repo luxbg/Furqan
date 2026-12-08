@@ -64,16 +64,24 @@ private struct RecitationCommands: Commands {
             Button(String(localized: "History", bundle: bundle)) { menu?.history?() }
                 .keyboardShortcut("y", modifiers: .command)
                 .disabled(menu?.history == nil)
+
+            Button(menu?.pagesShown == true ? String(localized: "Hide Pages", bundle: bundle) : String(localized: "Show Pages", bundle: bundle)) {
+                menu?.pages?()
+            }
+            .keyboardShortcut("j", modifiers: .command)
+            .disabled(menu?.pages == nil)
         }
     }
 }
 
+typealias RecitationMenu = (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?, pagesShown: Bool, pages: (() -> Void)?)
+
 private enum RecitationMenuKey: FocusedValueKey {
-    typealias Value = (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?)
+    typealias Value = RecitationMenu
 }
 
 extension FocusedValues {
-    var recitationMenu: (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?)? {
+    var recitationMenu: RecitationMenu? {
         get { self[RecitationMenuKey.self] }
         set { self[RecitationMenuKey.self] = newValue }
     }

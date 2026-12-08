@@ -103,6 +103,40 @@
         }
       }
     },
+    "Show Pages": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Pages"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إظهار الصفحات"
+          }
+        }
+      }
+    },
+    "Hide Pages": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Pages"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إخفاء الصفحات"
+          }
+        }
+      }
+    },
     "Page number": {
       "extractionState": "manual",
       "localizations": {
