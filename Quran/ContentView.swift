@@ -248,7 +248,7 @@ struct ContentView: View {
             // A far jump glides on the page's own spring; a drag or a turn moves it through dragOffset, which is that spring already.
             .animation(reduceMotion ? nil : DragPhysics.commitSpring, value: rightPage)
             .onHover { pointerOverStrip = $0 }
-            .onChange(of: showsStrip) { pointerOverStrip = false }  // no hover exit is promised for a strip that hides under the pointer
+            .onChange(of: showsStrip) { pointerOverStrip = false; stripBrowse = 0 }  // no hover exit is promised for a strip that hides under the pointer
             .padding(.bottom, PhoneLayout.isPhone ? 4 : 12)
     }
     .overlay(alignment: .bottom) {
@@ -541,6 +541,7 @@ struct ContentView: View {
     /// Turns straight to a spread that is not a neighbour: no slide, only parsing and mounting.
     private func show(rightPage target: Int) {
         dragOffset = 0
+        stripBrowse = 0
         rightPage = target
         prefetchScenes()
         registerVisit(target)
