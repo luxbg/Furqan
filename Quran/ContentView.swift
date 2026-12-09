@@ -245,6 +245,7 @@ struct ContentView: View {
         PageStripDock(page: rightPage, shown: singlePage ? [rightPage] : [rightPage, rightPage + 1], returnPage: returnPage,
                       go: jump(to:), goBack: goBack, visible: showsStrip)
             .onHover { pointerOverStrip = $0 }
+            .onChange(of: showsStrip) { pointerOverStrip = false }  // no hover exit is promised for a strip that hides under the pointer
             .padding(.bottom, PhoneLayout.isPhone ? 4 : 12)
     }
     .overlay(alignment: .bottom) {
