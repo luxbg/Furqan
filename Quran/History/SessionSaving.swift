@@ -4,7 +4,8 @@ import Foundation
 nonisolated enum SessionRecordBuilder {
     /// nil when nothing was recited (no revealed word, no mistake): there is nothing to save.
     /// `audioPath` nil = no recording; then no word or mistake carries an audio offset (the store refuses offsets without a file).
-    static func build(snapshot: TrackerSnapshot, database: QuranDatabase, date: Date, duration: Double, audioPath: String?) -> SessionRecord? {
+    static func build(snapshot: TrackerSnapshot, database: QuranDatabase, date: Date, duration: Double, audioPath: String?,
+                      markedCorrect: Set<Int> = []) -> SessionRecord? {
         let c = snapshot.committed
         let touched = c.revealed.union(c.mistakeWords).sorted()
         guard let first = touched.first, let last = touched.last else { return nil }
@@ -24,10 +25,12 @@ nonisolated enum SessionRecordBuilder {
             return MistakeRecord(flat: flat, expected: info.expected, heard: info.heard.isEmpty ? nil : info.heard,
                                  type: info.reason == .skipped ? .skipped : .wrong, audioOffset: offset(flat))
         }
+        // Same step as `SessionStore.setMarked`: one word of the session each.
+        let marked = markedCorrect.intersection(c.mistakeWords)
         return SessionRecord(
             date: date, firstFlat: first, lastFlat: last, firstPage: pages.min()!, lastPage: pages.max()!,
-            accuracy: snapshot.accuracy, durationSeconds: max(0, duration), audioPath: audioPath,
-            words: touched.map { WordResult(flat: $0, outcome: c.mistakeWords.contains($0) ? .mistake : .correct, audioOffset: offset($0)) },
+            accuracy: min(snapshot.accuracy + Double(marked.count) / Double(touched.count), 1), durationSeconds: max(0, duration), audioPath: audioPath,
+            words: touched.map { WordResult(flat: $0, outcome: c.mistakeWords.contains($0) ? .mistake : .correct, markedCorrect: marked.contains($0), audioOffset: offset($0)) },
             mistakes: mistakes)
     }
 }
@@ -47,7 +50,7 @@ nonisolated extension SessionSaveOutcome {
         let audio = try? f.recording?.get()
         guard let snapshot = f.snapshot,
               let record = SessionRecordBuilder.build(snapshot: snapshot, database: database, date: f.date, duration: f.duration,
-                                                      audioPath: audio?.audioPath) else {
+                                                      audioPath: audio?.audioPath, markedCorrect: f.markedCorrect) else {
             if let audio { discard(audio.audioPath) }  // nothing links to this file, so it would only wait for the orphan sweep
             return .tooShort
         }
@@ -131,8 +134,9 @@ final class SessionSaving {
         case .saved(let record, let id):
             unsaved = nil
             state.reviewSession = id
-            state.markedCorrect = []
-            state.afterDone = .saved(id: id, percent: Int((record.accuracy * 100).rounded()), mistakes: record.mistakes.count,
+            let marked = Set(record.words.filter(\.markedCorrect).map(\.flat))
+            state.markedCorrect = marked  // marked while reciting
+            state.afterDone = .saved(id: id, percent: Int((record.accuracy * 100).rounded()), mistakes: record.mistakes.filter { !marked.contains($0.flat) }.count,
                                      hasRecording: record.audioPath != nil)
         case .failed(let record):
             unsaved = record

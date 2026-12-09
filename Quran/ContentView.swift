@@ -580,7 +580,10 @@ struct ContentView: View {
 
     /// "I said it right" / "Hear it" for a red word of the saved session; nil while recording or before a session.
     private func reviewActions(flat: Int) -> MistakeActions? {
-        guard !recitationBar.isRecording, let id = recitationBar.reviewSession else { return nil }
+        if recitationBar.isRecording {  // live: no recording to hear yet; the mark is kept for the save
+            return MistakeActions(marked: recitationBar.markedCorrect.contains(flat), set: { markLive(flat, $0) }, hear: nil)
+        }
+        guard let id = recitationBar.reviewSession else { return nil }
         var hear: (() -> Void)?
         if let r = try? Self.reviewStore()?.session(id: id), let path = r.audioPath, PlaybackPlan(record: r, database: Self.database).start(of: flat) != nil {
             hear = {
@@ -603,7 +606,18 @@ struct ContentView: View {
         return try? RecordingStore.existingFolder()
     }
 
+    /// While reciting: only the page, the pill and the session's save change. The tracker, the audio and the position are not touched.
+    private func markLive(_ flat: Int, _ marked: Bool) {
+        MistakePopover.close()
+        guard recitationBar.isRecording else { return }
+        if marked { recitationBar.markedCorrect.insert(flat) } else { recitationBar.markedCorrect.remove(flat) }
+        recitationSession?.setCorrected(flat, marked)
+        markToast = marked ? flat : nil
+        if marked { AccessibilityNotification.Announcement(String(localized: "Marked correct", bundle: AppLanguage.current.bundle, locale: AppLanguage.current.locale)).post() }
+    }
+
     private func markReview(_ flat: Int, _ marked: Bool) {
+        if recitationBar.isRecording { return markLive(flat, marked) }
         MistakePopover.close()
         guard !recitationBar.isRecording, let id = recitationBar.reviewSession, (try? Self.reviewStore()?.setMarked(sessionID: id, flat: flat, marked)) != nil else { return }
         if marked { recitationBar.markedCorrect.insert(flat) } else { recitationBar.markedCorrect.remove(flat) }

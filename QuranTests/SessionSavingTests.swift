@@ -76,6 +76,18 @@ struct SessionSavingTests {
         _ = try SessionStore(path: ":memory:").save(r)  // the store would throw on offsets without a file
     }
 
+    /// Marked correct while reciting (#211): saved as marked, scored like `SessionStore.setMarked`, and the store can undo it afterwards.
+    @Test func liveMarkIsSavedAsMarkedCorrect() throws {
+        let r = try #require(SessionRecordBuilder.build(snapshot: snapshot(), database: Self.database, date: Date(), duration: 1, audioPath: nil,
+                                                         markedCorrect: [12, 99]))  // 99 was never a mistake: ignored
+        #expect(r.accuracy == 1.0)
+        #expect(r.words.filter(\.markedCorrect).map(\.flat) == [12])
+        #expect(r.mistakes.map(\.flat) == [12])  // the mistake row stays
+        let store = try SessionStore(path: ":memory:")
+        let id = try store.save(r)
+        #expect(try store.setMarked(sessionID: id, flat: 12, false) == 0.8)
+    }
+
     @Test func nothingRecitedBuildsNothing() {
         #expect(SessionRecordBuilder.build(snapshot: snapshot(mistakes: [], revealed: []), database: Self.database, date: Date(), duration: 1, audioPath: nil) == nil)
     }

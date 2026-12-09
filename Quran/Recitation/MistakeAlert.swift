@@ -15,11 +15,12 @@ nonisolated enum MistakeSound: String, CaseIterable {
 nonisolated struct MistakeAlertGate {
     private var seen: Set<Int> = []
 
-    /// True when `snapshot` holds a mistake not seen before. Hint words count as mistakes in the score but make no sound.
-    mutating func fires(_ snapshot: TrackerSnapshot) -> Bool {
+    /// True when `snapshot` holds a mistake not seen before. Hint words count as mistakes in the score but make no sound, and neither
+    /// do words the reciter already marked correct (`corrected`); those count as seen, so an Undo later stays silent too.
+    mutating func fires(_ snapshot: TrackerSnapshot, corrected: Set<Int> = []) -> Bool {
         let new = snapshot.committed.mistakeWords.subtracting(seen)
         seen.formUnion(new)
-        return snapshot.phase != .finished && new.contains { snapshot.statuses[$0] != .hinted }
+        return snapshot.phase != .finished && new.contains { snapshot.statuses[$0] != .hinted && !corrected.contains($0) }
     }
 }
 

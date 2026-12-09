@@ -33,6 +33,9 @@ nonisolated final class RecitationSession {
     private var finalWords: [String] = []
     private var published: TrackerSnapshot?
     private var alertGate = MistakeAlertGate()
+    /// Words the reciter marked correct while reciting: a user override kept beside the tracker, never fed to it.
+    private let corrected = OSAllocatedUnfairLock(initialState: Set<Int>())
+    func setCorrected(_ flat: Int, _ on: Bool) { corrected.withLock { if on { $0.insert(flat) } else { $0.remove(flat) } } }
     /// Done was pressed: mistakes committed from here on make no sound.
     private var finishing = false
     /// Hint key presses (#44) waiting for the loop, which owns the tracker.
@@ -50,6 +53,8 @@ nonisolated final class RecitationSession {
         var snapshot: TrackerSnapshot?
         var date: Date
         var duration: Double
+        /// Red words marked correct during the session (#211): saved as marked-correct, the score counts them.
+        var markedCorrect: Set<Int> = []
     }
     /// Called once on the loop's thread, after `onRecording`, and runs to completion before the session counts as finished: the
     /// app saves the History row here, so quitting (which waits for it, see `shutdown`) cannot lose the session.
@@ -141,7 +146,7 @@ nonisolated final class RecitationSession {
             let outcome = recordingOutcome, forward = onRecording
             if let recording { await recording.finishAndReport { r in outcome.withLock { $0 = .some(r) }; forward?(r) } } else { forward?(nil) }
             onFinished?(Finished(recording: outcome.withLock { $0 } ?? nil, snapshot: self.tracker?.snapshot, date: startedAt,
-                                 duration: ended.timeIntervalSince(startedAt)))
+                                 duration: ended.timeIntervalSince(startedAt), markedCorrect: corrected.withLock { $0 }))
             persisted.signal()  // before the main-actor hop below, so a main-thread wait in `shutdown` cannot deadlock
             RecordingStore.sweepInBackground()
             await MainActor.run { barState.isPreparing = false }
@@ -222,7 +227,7 @@ nonisolated final class RecitationSession {
     private func publish() {
         guard let snapshot = tracker?.snapshot, snapshot != published else { return }
         published = snapshot
-        if alertGate.fires(snapshot), !finishing { Task { @MainActor in MistakeAlert.shared.fire() } }
+        if alertGate.fires(snapshot, corrected: corrected.withLock { $0 }), !finishing { Task { @MainActor in MistakeAlert.shared.fire() } }
         let barState = barState
         Task { @MainActor in barState.tracking = snapshot }
     }
