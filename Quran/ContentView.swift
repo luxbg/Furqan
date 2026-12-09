@@ -40,6 +40,11 @@ struct ContentView: View {
     @State private var sessionSaving: SessionSaving?
     /// History / Session shown over the page. The page stays mounted underneath, so closing restores it as it was.
     @State private var overlayRouter = OverlayRouter()
+    /// The page strip (#205), the page a jump left from, and the pointer being over the strip (its scrolling is its own).
+    @State private var stripUp = false
+    @State private var returnPage: Int?
+    @State private var stripBrowse: CGFloat = 0
+    @State private var pointerOverStrip = false
     /// First-run welcome sheet (#75) and the two once-only hints.
     @State private var onboarding = OnboardingState()
     @State private var hints = FirstUseHints(settings: .shared)
@@ -238,8 +243,28 @@ struct ContentView: View {
         if PhoneLayout.isPhone, !overlayRouter.isOpen { PhoneClock().padding(.top, band > 0 ? PhoneLayout.clockCentre(height: size.height, band: band) - 7 : 3).allowsHitTesting(false) }
     }
     .overlay(alignment: .bottom) {
+        PageStripDock(page: rightPage, position: PageStripSync.position(rightPage: rightPage, step: pageStep, dragOffset: dragOffset, width: containerWidth),
+                      step: pageStep, returnPage: returnPage, go: jump(to:), goBack: goBack, browse: $stripBrowse, visible: showsStrip)
+            // A far jump glides on the page's own spring; a drag or a turn moves it through dragOffset, which is that spring already.
+            .animation(reduceMotion ? nil : DragPhysics.commitSpring, value: rightPage)
+            .onHover { pointerOverStrip = $0 }
+            .onChange(of: showsStrip) { pointerOverStrip = false; stripBrowse = 0 }  // no hover exit is promised for a strip that hides under the pointer
+            .padding(.bottom, PhoneLayout.isPhone ? 4 : 12)
+    }
+    .overlay(alignment: .bottom) {
+        if !showsStrip, stripAllowed {
+            // The tap that raises the strip has no VoiceOver equivalent, so this stands in for it. Takes no clicks.
+            Color.clear.frame(width: 200, height: 44).allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel(Text("Show Pages"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { togglePages() }
+        }
+    }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsStrip)
+    .overlay(alignment: .bottom) {
         if let hint = hints.active {
-            HintPill(hint: hint).padding(.bottom, 24).transition(.opacity).allowsHitTesting(false)
+            HintPill(hint: hint).padding(.bottom, showsStrip ? Self.aboveStrip : 24).transition(.opacity).allowsHitTesting(false)
         }
     }
     .animation(.easeOut(duration: 0.15), value: hints.active)
@@ -373,14 +398,14 @@ struct ContentView: View {
     }
     .onChange(of: recitationBar.isRecording) { _, recording in
         MistakePopover.close()
-        if recording { reviewPlayer?.close(); reviewPlayer = nil; markToast = nil }  // never play while the microphone is open
+        if recording { reviewPlayer?.close(); reviewPlayer = nil; markToast = nil; stripUp = false }  // never play while the microphone is open
     }
     .onChange(of: overlayRouter.isOpen) { _, open in
         if open { reviewPlayer?.close() } else { refreshAfterDone() }
     }
     .onChange(of: MicUse.shared.testBusy) { _, busy in if busy { reviewPlayer?.close() } }
     .environment(recitationBar)
-    .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, 110) } }
+    .overlay(alignment: .bottom) { if markToast != nil { markToastView.padding(.bottom, showsStrip ? Self.aboveStrip : 110) } }
     .overlay(alignment: .bottom) {
         VStack(spacing: 8) {
             if recitationBar.unsavedCount > 0 {
@@ -394,7 +419,7 @@ struct ContentView: View {
                     .transition(.opacity)
             }
         }
-        .padding(.bottom, 110)
+        .padding(.bottom, showsStrip ? Self.aboveStrip : 110)
     }
     .onChange(of: recitationBar.unsavedCount) { old, new in
         if new > old { AccessibilityNotification.Announcement(StartFailure.saveFailed.announcement(in: .current)).post() }
@@ -465,7 +490,62 @@ struct ContentView: View {
     }
 
     private func toggleBar() {
-        withAnimation(.easeOut(duration: 0.2)) { recitationBar.toggle() }
+        withAnimation(.easeOut(duration: 0.2)) {
+            let next = PageStripVisibility.tap(barVisible: recitationBar.isVisible, stripUp: stripUp, allowed: stripAllowed)
+            if next.togglesBar { recitationBar.toggle() }
+            stripUp = next.stripUp
+        }
+    }
+
+    /// The menu command, its shortcut and VoiceOver: the strip comes with the bar.
+    private func togglePages() {
+        guard stripAllowed else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            if showsStrip { stripUp = false; return }
+            if !recitationBar.isVisible { recitationBar.toggle() }
+            stripUp = true
+        }
+    }
+
+    /// Never while reciting, over History or a session, or under the welcome sheet.
+    private var stripAllowed: Bool {
+        !recitationBar.isRecording && !recitationBar.isPreparing && !overlayRouter.isOpen && !onboarding.isOpen
+    }
+    private var showsStrip: Bool { stripUp && recitationBar.isVisible && stripAllowed }
+    /// Where toasts and hints sit so that the strip is not under them.
+    private static let aboveStrip: CGFloat = 130
+
+    /// A page picked in the strip or the index. A leap (more than a page turn) remembers where it left from.
+    private func jump(to page: Int) {
+        let target = singlePage ? page : oddPageAtOrBelow(page)
+        withAnimation(reduceMotion ? nil : DragPhysics.commitSpring) { stripBrowse = 0 }
+        guard target != rightPage else { return }
+        if abs(target - rightPage) > pageStep { returnPage = rightPage }
+        turn(to: target)
+    }
+
+    private func goBack() {
+        guard let page = returnPage else { return }
+        returnPage = nil
+        withAnimation(reduceMotion ? nil : DragPhysics.commitSpring) { stripBrowse = 0 }
+        turn(to: singlePage ? page : oddPageAtOrBelow(page))
+    }
+
+    /// A neighbour slides in like a swipe, and the strip with it; anything further cuts.
+    private func turn(to target: Int) {
+        if target == adjacentRightPage(after: rightPage) { commit(toward: .forward, width: containerWidth) }
+        else if target == adjacentRightPage(before: rightPage) { commit(toward: .backward, width: containerWidth) }
+        else { show(rightPage: target) }
+    }
+
+    /// Turns straight to a spread that is not a neighbour: no slide, only parsing and mounting.
+    private func show(rightPage target: Int) {
+        dragOffset = 0
+        stripBrowse = 0
+        rightPage = target
+        prefetchScenes()
+        registerVisit(target)
+        preload(ahead: target, direction: .forward, count: preloadLookahead)
     }
 
     private static let database = RecitationResources.database()
@@ -717,7 +797,7 @@ struct ContentView: View {
     /// Two-finger trackpad swipe. Content follows the fingers (same sign
     /// as a drag), whatever the "natural scrolling" setting.
     private func handleScroll(_ event: NSEvent) -> NSEvent? {
-        guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen else { return event }
+        guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen, !(pointerOverStrip && showsStrip) else { return event }
         if event.phase == .began {
             scrollTranslation = 0
             scrollVelocity = 0
@@ -789,6 +869,7 @@ struct ContentView: View {
         preload(ahead: rightPage, direction: direction, count: preloadLookahead)
         withAnimation(DragPhysics.commitSpring) {
             dragOffset = 0
+            stripBrowse = 0
         }
     }
 
@@ -801,10 +882,7 @@ struct ContentView: View {
         if target == adjacentRightPage(after: rightPage) {
             commit(toward: .forward, width: containerWidth)
         } else if target != rightPage {
-            rightPage = target
-            prefetchScenes()
-            registerVisit(target)
-            preload(ahead: target, direction: .forward, count: preloadLookahead)
+            show(rightPage: target)
         }
     }
 
@@ -961,11 +1039,13 @@ struct ContentView: View {
         else { recitationBar.start(startReciting) }
     }
 
-    private var recitationMenu: (isRecording: Bool, toggle: (() -> Void)?, history: (() -> Void)?) {
+    private var recitationMenu: RecitationMenu {
         (
             isRecording: recitationBar.isRecording,
             toggle: canToggleRecitation ? { toggleRecitation() } : nil,
-            history: canShowHistory ? { if canShowHistory { showHistory() } } : nil
+            history: canShowHistory ? { if canShowHistory { showHistory() } } : nil,
+            pagesShown: showsStrip,
+            pages: stripAllowed && canUseRecitationCommands ? { togglePages() } : nil
         )
     }
 
@@ -1032,6 +1112,10 @@ struct ContentView: View {
         case .passThrough: return event
         case .consumed: return nil
         case .page: break
+        }
+        if event.keyCode == OverlayRouter.escapeKeyCode, showsStrip {
+            withAnimation(.easeOut(duration: 0.2)) { stripUp = false }
+            return nil
         }
         if BarShortcut.isHint(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode, modifiers: event.modifierFlags),
            recitationBar.isRecording {
