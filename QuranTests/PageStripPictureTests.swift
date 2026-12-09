@@ -40,7 +40,7 @@ final class PageStripPictureTests: XCTestCase {
                     IdleBar(isPreparing: false, onHistory: {}, onStart: {}, onSettings: {})
                         .padding(.horizontal, 16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                    PageStripDock(page: phone ? 505 : 501, shown: phone ? [505] : [501, 502], returnPage: 151, go: { _ in }, goBack: {}, digits: .western)
+                    PageStripDock(page: phone ? 505 : 501, position: phone ? 505 : 501, step: phone ? 1 : 2, returnPage: 151, go: { _ in }, goBack: {}, digits: .western)
                         .padding(.bottom, phone ? 30 : 12)
                 }
                 try await shot("\(prefix)-reading-\(name)", page, dir: dir, size: size, language: language, dark: dark)

@@ -43,6 +43,7 @@ struct ContentView: View {
     /// The page strip (#205), the page a jump left from, and the pointer being over the strip (its scrolling is its own).
     @State private var stripUp = false
     @State private var returnPage: Int?
+    @State private var stripBrowse: CGFloat = 0
     @State private var pointerOverStrip = false
     /// First-run welcome sheet (#75) and the two once-only hints.
     @State private var onboarding = OnboardingState()
@@ -242,8 +243,10 @@ struct ContentView: View {
         if PhoneLayout.isPhone, !overlayRouter.isOpen { PhoneClock().padding(.top, band > 0 ? PhoneLayout.clockCentre(height: size.height, band: band) - 7 : 3).allowsHitTesting(false) }
     }
     .overlay(alignment: .bottom) {
-        PageStripDock(page: rightPage, shown: singlePage ? [rightPage] : [rightPage, rightPage + 1], returnPage: returnPage,
-                      go: jump(to:), goBack: goBack, visible: showsStrip)
+        PageStripDock(page: rightPage, position: PageStripSync.position(rightPage: rightPage, step: pageStep, dragOffset: dragOffset, width: containerWidth),
+                      step: pageStep, returnPage: returnPage, go: jump(to:), goBack: goBack, browse: $stripBrowse, visible: showsStrip)
+            // A far jump glides on the page's own spring; a drag or a turn moves it through dragOffset, which is that spring already.
+            .animation(reduceMotion ? nil : DragPhysics.commitSpring, value: rightPage)
             .onHover { pointerOverStrip = $0 }
             .onChange(of: showsStrip) { pointerOverStrip = false }  // no hover exit is promised for a strip that hides under the pointer
             .padding(.bottom, PhoneLayout.isPhone ? 4 : 12)
@@ -515,15 +518,24 @@ struct ContentView: View {
     /// A page picked in the strip or the index. A leap (more than a page turn) remembers where it left from.
     private func jump(to page: Int) {
         let target = singlePage ? page : oddPageAtOrBelow(page)
+        withAnimation(reduceMotion ? nil : DragPhysics.commitSpring) { stripBrowse = 0 }
         guard target != rightPage else { return }
         if abs(target - rightPage) > pageStep { returnPage = rightPage }
-        show(rightPage: target)
+        turn(to: target)
     }
 
     private func goBack() {
         guard let page = returnPage else { return }
         returnPage = nil
-        show(rightPage: singlePage ? page : oddPageAtOrBelow(page))
+        withAnimation(reduceMotion ? nil : DragPhysics.commitSpring) { stripBrowse = 0 }
+        turn(to: singlePage ? page : oddPageAtOrBelow(page))
+    }
+
+    /// A neighbour slides in like a swipe, and the strip with it; anything further cuts.
+    private func turn(to target: Int) {
+        if target == adjacentRightPage(after: rightPage) { commit(toward: .forward, width: containerWidth) }
+        else if target == adjacentRightPage(before: rightPage) { commit(toward: .backward, width: containerWidth) }
+        else { show(rightPage: target) }
     }
 
     /// Turns straight to a spread that is not a neighbour: no slide, only parsing and mounting.
@@ -856,6 +868,7 @@ struct ContentView: View {
         preload(ahead: rightPage, direction: direction, count: preloadLookahead)
         withAnimation(DragPhysics.commitSpring) {
             dragOffset = 0
+            stripBrowse = 0
         }
     }
 
