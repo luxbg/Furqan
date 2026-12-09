@@ -199,7 +199,11 @@ final class RecitationBarState {
         if let reviewStats { return reviewStats }
         #endif
         guard let tracking, !tracking.committed.revealed.isEmpty || tracking.mistakeCount > 0 else { return nil }
-        return (Int((tracking.accuracy * 100).rounded()), tracking.mistakeCount)
+        // Words marked correct while reciting count as right, like in the saved score.
+        let c = tracking.committed, fixed = markedCorrect.intersection(c.mistakeWords).count
+        let attempted = c.revealed.union(c.mistakeWords).count
+        let clean = c.revealed.subtracting(c.mistakeWords).count + fixed
+        return (attempted == 0 ? 0 : Int((Double(clean) / Double(attempted) * 100).rounded()), tracking.mistakeCount - fixed)
     }
 
     /// What the pill draws: before anything was recited the score is 100% with 0 mistakes. That default is intended.

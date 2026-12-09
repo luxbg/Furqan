@@ -21,6 +21,13 @@ final class MistakeAlertTests: XCTestCase {
         XCTAssertFalse(gate.fires(snapshot(committed: [3, 4, 5])))
     }
 
+    func testCorrectedWordNeverAlerts() {
+        var gate = MistakeAlertGate()
+        XCTAssertFalse(gate.fires(snapshot(committed: [3]), corrected: [3]), "marked correct before it committed")
+        XCTAssertFalse(gate.fires(snapshot(committed: [3])), "undo does not make it alert late")
+        XCTAssertTrue(gate.fires(snapshot(committed: [3, 4]), corrected: [3]), "another word still does")
+    }
+
     func testHintsAndTheEndAreSilent() {
         var gate = MistakeAlertGate()
         XCTAssertFalse(gate.fires(snapshot(committed: [], hinted: [7])))
