@@ -32,6 +32,8 @@ final class MistakeAlert {
     func fire(_ settings: AppSettings = .shared) {
         guard !RecordingStore.underTest else { return }
         #if os(iOS)
+        // Re-applied here: the setting can change after the session started (see `MicrophoneCapture.activateSession`).
+        try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(settings.mistakeVibrate)
         if settings.mistakeVibrate { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
         #endif
         guard settings.mistakeSoundOn, !settings.mistakeHeadphonesOnly || Self.headphones else { return }
