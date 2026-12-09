@@ -1030,6 +1030,7 @@ struct ContentView: View {
 
     private func stopReciting() {
         MistakePopover.close()
+        markToast = nil  // its Undo has nothing to act on until the save is done
         savingModel.begin(saveTicket)
         recitationSession?.stop()
         recitationSession = nil

@@ -29,7 +29,7 @@ nonisolated enum SessionRecordBuilder {
         let marked = markedCorrect.intersection(c.mistakeWords)
         return SessionRecord(
             date: date, firstFlat: first, lastFlat: last, firstPage: pages.min()!, lastPage: pages.max()!,
-            accuracy: min(snapshot.accuracy + Double(marked.count) / Double(touched.count), 1), durationSeconds: max(0, duration), audioPath: audioPath,
+            accuracy: Double(c.revealed.subtracting(c.mistakeWords).count + marked.count) / Double(touched.count), durationSeconds: max(0, duration), audioPath: audioPath,
             words: touched.map { WordResult(flat: $0, outcome: c.mistakeWords.contains($0) ? .mistake : .correct, markedCorrect: marked.contains($0), audioOffset: offset($0)) },
             mistakes: mistakes)
     }
@@ -140,7 +140,8 @@ final class SessionSaving {
                                      hasRecording: record.audioPath != nil)
         case .failed(let record):
             unsaved = record
-            state.afterDone = .failed(percent: Int((record.accuracy * 100).rounded()), mistakes: record.mistakes.count)
+            let marked = Set(record.words.filter(\.markedCorrect).map(\.flat))
+            state.afterDone = .failed(percent: Int((record.accuracy * 100).rounded()), mistakes: record.mistakes.filter { !marked.contains($0.flat) }.count)
         case .tooShort:
             showTooShort()
         }
