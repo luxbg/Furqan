@@ -22,6 +22,7 @@ struct RecitationPane: View {
                     Toggle("Start with the page hidden", isOn: Bindable(settings).startPageHidden).toggleStyle(KitSwitchStyle()).labelsHidden()
                 }
             }
+            MistakeSoundSection(settings: settings).padding(.top, 8)
             tryRow.padding(.top, 8)
         }
     }
