@@ -38,6 +38,12 @@ final class AppSettings {
     var hintAfterPause: Bool { didSet { defaults.set(hintAfterPause, forKey: "hintAfterPause") } }
     var hintDelaySeconds: Double { didSet { let c = min(10, max(1, hintDelaySeconds)); if c != hintDelaySeconds { hintDelaySeconds = c; return }; defaults.set(c, forKey: "hintDelaySeconds") } }
     var startPageHidden: Bool { didSet { defaults.set(startPageHidden, forKey: "startPageHidden") } }
+    // Mistake alert: all off until the user switches it on. Read at each mistake, so a change applies at once.
+    var mistakeSoundOn: Bool { didSet { defaults.set(mistakeSoundOn, forKey: "mistakeSoundOn") } }
+    var mistakeSound: MistakeSound { didSet { defaults.set(mistakeSound.rawValue, forKey: "mistakeSound") } }
+    var mistakeVolume: Double { didSet { let c = Self.volume(mistakeVolume); if c != mistakeVolume { mistakeVolume = c; return }; defaults.set(c, forKey: "mistakeVolume") } }
+    var mistakeVibrate: Bool { didSet { defaults.set(mistakeVibrate, forKey: "mistakeVibrate") } }
+    var mistakeHeadphonesOnly: Bool { didSet { defaults.set(mistakeHeadphonesOnly, forKey: "mistakeHeadphonesOnly") } }
     // Audio and model
     var inputDeviceUID: String? { didSet { defaults.set(inputDeviceUID, forKey: "inputDeviceUID") } }  // nil = system default
     var inputDeviceName: String? { didSet { defaults.set(inputDeviceName, forKey: "inputDeviceName") } }  // to name it while unplugged
@@ -79,6 +85,11 @@ final class AppSettings {
         hintAfterPause = b("hintAfterPause", true)
         hintDelaySeconds = min(10, max(1, n("hintDelaySeconds", 3)))
         startPageHidden = b("startPageHidden", true)
+        mistakeSoundOn = b("mistakeSoundOn", false)
+        mistakeSound = e("mistakeSound", .bamboo)
+        mistakeVolume = Self.volume(n("mistakeVolume", 0.8))
+        mistakeVibrate = b("mistakeVibrate", false)
+        mistakeHeadphonesOnly = b("mistakeHeadphonesOnly", false)
         inputDeviceUID = defaults.string(forKey: "inputDeviceUID")
         inputDeviceName = defaults.string(forKey: "inputDeviceName")
         appearance = e("appearance", .dark)
@@ -93,6 +104,9 @@ final class AppSettings {
         keepHistoryDays = days("keepHistoryDays", nil)
     }
 
+    /// Silence is what the switch is for, so the slider stops above it.
+    static let volumeRange = 0.2...1.0
+    private static func volume(_ v: Double) -> Double { min(volumeRange.upperBound, max(volumeRange.lowerBound, v)) }
     private static let maxDays = 3650
     private static func cap(_ v: Int?) -> Int? { v.flatMap { $0 > 0 ? min($0, maxDays) : nil } }
 

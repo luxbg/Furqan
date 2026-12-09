@@ -88,6 +88,8 @@ nonisolated final class MicrophoneCapture {
     static func activateSession() throws -> AVAudioSession {
         let session = configureSession()
         try session.setActive(true)
+        // Vibration is silent while recording unless asked for. This also lets system sounds through, so only when wanted.
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(UserDefaults.standard.bool(forKey: "mistakeVibrate"))
         return session
     }
 

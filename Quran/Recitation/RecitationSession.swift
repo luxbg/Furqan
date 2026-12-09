@@ -32,6 +32,9 @@ nonisolated final class RecitationSession {
     private var quiet = false
     private var finalWords: [String] = []
     private var published: TrackerSnapshot?
+    private var alertGate = MistakeAlertGate()
+    /// Done was pressed: mistakes committed from here on make no sound.
+    private var finishing = false
     /// Hint key presses (#44) waiting for the loop, which owns the tracker.
     private let hints = OSAllocatedUnfairLock<[Int]>(initialState: [])
     /// Where recordings go; nil = off. Default: the real folder when the "keep recordings" setting is on.
@@ -209,6 +212,7 @@ nonisolated final class RecitationSession {
 
     /// Stop pressed: the last audio, a second of silence to flush the decoder, then everything is committed.
     private func finish() {
+        finishing = true
         tick()
         if let update = asr?.push([Float](repeating: 0, count: 16_000)) { tracker?.asr(update) }
         tracker?.end()
@@ -218,6 +222,7 @@ nonisolated final class RecitationSession {
     private func publish() {
         guard let snapshot = tracker?.snapshot, snapshot != published else { return }
         published = snapshot
+        if alertGate.fires(snapshot), !finishing { Task { @MainActor in MistakeAlert.shared.fire() } }
         let barState = barState
         Task { @MainActor in barState.tracking = snapshot }
     }
