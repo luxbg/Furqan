@@ -66,7 +66,7 @@ final class PagePictureTests: XCTestCase {
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
     }
 
-    /// The "before" pictures in docs/review/104 (size-before-*) are main's layout (bottom bar, `BarRenderTests.legacyBottomInset`) with
+    /// The "before" pictures in review (size-before-*) are main's layout (bottom bar, `BarRenderTests.legacyBottomInset`) with
     /// main's horizontal bar; they were drawn by the picture test of commit b71f7b4, which still had both layouts (run it in a
     /// worktree at that commit with its window sizes changed): this test only draws the new layout.
     ///

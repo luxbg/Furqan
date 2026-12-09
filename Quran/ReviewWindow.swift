@@ -3,7 +3,7 @@
 import SwiftUI
 
 /// Debug-only: with env QURAN_REVIEW_SCREEN=builtin|other the window is placed on a non-main screen, so a reviewer's
-/// launch never lands on the owner's main display. See scripts/review/README.md.
+/// launch never lands on the owner's main display.
 private final class ReviewScreen {
     /// `screens[0]` is the primary display (origin 0,0); `NSScreen.main` is only the key window's screen.
     static var target: NSScreen? {
