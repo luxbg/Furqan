@@ -65,7 +65,12 @@ final class PageStripMotionTests: XCTestCase {
             try await show(model, host, "page \(page)")
         }
 
+        // Swipes and glides need a lit screen: with the display asleep or locked nothing animates.
         #if os(macOS)
+        guard CGDisplayIsAsleep(CGMainDisplayID()) == 0,
+              (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true else {
+            throw XCTSkip("first frames checked; display asleep or locked, so no swipe or glide")
+        }
         // Scrolled away, dismissed, brought back.
         let scroll = try XCTUnwrap(Self.scrollView(in: host))
         // A wheel event handed straight to the view, as a trackpad swipe over it; the pointer is not involved.
@@ -111,15 +116,15 @@ final class PageStripMotionTests: XCTestCase {
     private func layout(_ host: UIView) { host.layoutIfNeeded() }
     #endif
 
-    /// The page under the middle of the strip: 604 is leftmost, each page 32 wide and 8 apart.
+    /// The page under the middle of the strip: 604 is leftmost and in the middle at offset 0, each next one 40 on.
     private func centred(_ host: PlatformView) -> Int? {
         guard let scroll = Self.scrollView(in: host) else { return nil }
         #if os(macOS)
-        let middle = scroll.documentVisibleRect.midX
+        let leading = scroll.documentVisibleRect.minX
         #else
-        let middle = scroll.bounds.midX
+        let leading = scroll.bounds.minX
         #endif
-        return PageIndex.pageCount - Int(((middle - 16) / 40).rounded())
+        return PageIndex.pageCount - Int((leading / 40).rounded())
     }
 
     private func write(_ host: PlatformView, _ name: String) throws {

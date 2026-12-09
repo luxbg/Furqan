@@ -127,10 +127,11 @@ struct PageStrip: View {
                         }
                     }
                     .scrollTargetLayout()
+                    // Room at both ends, so that the first and last pages can reach the middle too. Padding, not content
+                    // margins: those are insets, and a Mac scroll view takes no clicks in them.
+                    .padding(.horizontal, max(0, (geometry.size.width - PageThumbnail.size.width) / 2))
                 }
                 .scrollIndicators(.hidden)
-                // Room at both ends, so that the first and last pages can reach the middle too.
-                .contentMargins(.horizontal, max(0, (geometry.size.width - PageThumbnail.size.width) / 2), for: .scrollContent)
                 .scrollPosition(id: $centred, anchor: .center)
                 .onAppear { centre(proxy) }
                 // A page turn glides; a leap, or a strip nobody sees, is simply there.
