@@ -242,14 +242,13 @@ struct ContentView: View {
         if PhoneLayout.isPhone, !overlayRouter.isOpen { PhoneClock().padding(.top, band > 0 ? PhoneLayout.clockCentre(height: size.height, band: band) - 7 : 3).allowsHitTesting(false) }
     }
     .overlay(alignment: .bottom) {
-        if showsStrip {
-            PageStripDock(page: rightPage, shown: singlePage ? [rightPage] : [rightPage, rightPage + 1], returnPage: returnPage,
-                          go: jump(to:), goBack: goBack)
-                .onHover { pointerOverStrip = $0 }
-                .onDisappear { pointerOverStrip = false }
-                .padding(.bottom, PhoneLayout.isPhone ? 4 : 12)
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-        } else if stripAllowed {
+        PageStripDock(page: rightPage, shown: singlePage ? [rightPage] : [rightPage, rightPage + 1], returnPage: returnPage,
+                      go: jump(to:), goBack: goBack, visible: showsStrip)
+            .onHover { pointerOverStrip = $0 }
+            .padding(.bottom, PhoneLayout.isPhone ? 4 : 12)
+    }
+    .overlay(alignment: .bottom) {
+        if !showsStrip, stripAllowed {
             // The tap that raises the strip has no VoiceOver equivalent, so this stands in for it. Takes no clicks.
             Color.clear.frame(width: 200, height: 44).allowsHitTesting(false)
                 .accessibilityElement()
@@ -258,7 +257,7 @@ struct ContentView: View {
                 .accessibilityAction { togglePages() }
         }
     }
-    .animation(.easeOut(duration: 0.2), value: showsStrip)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsStrip)
     .overlay(alignment: .bottom) {
         if let hint = hints.active {
             HintPill(hint: hint).padding(.bottom, showsStrip ? Self.aboveStrip : 24).transition(.opacity).allowsHitTesting(false)
@@ -784,7 +783,7 @@ struct ContentView: View {
     /// Two-finger trackpad swipe. Content follows the fingers (same sign
     /// as a drag), whatever the "natural scrolling" setting.
     private func handleScroll(_ event: NSEvent) -> NSEvent? {
-        guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen, !pointerOverStrip else { return event }
+        guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen, !(pointerOverStrip && showsStrip) else { return event }
         if event.phase == .began {
             scrollTranslation = 0
             scrollVelocity = 0

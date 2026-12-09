@@ -20,11 +20,14 @@ struct PageStripDock: View {
     let returnPage: Int?
     let go: (Int) -> Void
     let goBack: () -> Void
+    /// Hidden, never removed: a strip built as it appears shows page 604 for its first frames.
+    var visible = true
 
     var index: PageIndex = .shared
     var digits: DigitStyle = AppSettings.shared.digitStyle
 
     @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The page under the middle of the strip, which the label names.
     @State private var centred: Int?
     @State private var showsIndex = false
@@ -49,7 +52,7 @@ struct PageStripDock: View {
                         }
                         .appLanguage()
                     }
-                PageStrip(page: page, shown: shown, centred: $centred, text: text, index: index, go: go)
+                PageStrip(page: page, shown: shown, visible: visible, centred: $centred, text: text, index: index, go: go)
                 if let returnPage {
                     RoundIconButton(label: "Back", help: "Back to the page you came from", glyph: {
                         VStack(spacing: 1) {
@@ -64,6 +67,14 @@ struct PageStripDock: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: Self.maxWidth)
+        // The bar's own fade, as one layer.
+        .compositingGroup()
+        .opacity(visible ? 1 : 0)
+        .disabled(!visible)
+        .allowsHitTesting(visible)
+        .accessibilityHidden(!visible)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: visible)
+        .onChange(of: visible) { if !visible { showsIndex = false } }
     }
 
     private func caption(_ text: PageStripText) -> some View {
@@ -86,6 +97,7 @@ struct PageStripDock: View {
 struct PageStrip: View {
     let page: Int
     let shown: [Int]
+    let visible: Bool
     @Binding var centred: Int?
     let text: PageStripText
     let index: PageIndex
@@ -120,11 +132,16 @@ struct PageStrip: View {
                 // Room at both ends, so that the first and last pages can reach the middle too.
                 .contentMargins(.horizontal, max(0, (geometry.size.width - PageThumbnail.size.width) / 2), for: .scrollContent)
                 .scrollPosition(id: $centred, anchor: .center)
-                .onAppear { proxy.scrollTo(page, anchor: .center) }
-                .onChange(of: page) {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { proxy.scrollTo(page, anchor: .center) }
+                .onAppear { centre(proxy) }
+                // A page turn glides; a leap, or a strip nobody sees, is simply there.
+                .onChange(of: page) { old, new in centre(proxy, gliding: visible && !reduceMotion && abs(new - old) <= 8) }
+                .onChange(of: geometry.size.width) { centre(proxy) }
+                // Scrolled away and dismissed: back on the current page once it has faded, and again as it returns.
+                .onChange(of: visible) { if visible { centre(proxy) } }
+                .task(id: visible) {
+                    guard !visible, (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+                    centre(proxy)
                 }
-                .onChange(of: geometry.size.width) { proxy.scrollTo(page, anchor: .center) }
             }
         }
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14),
@@ -138,6 +155,12 @@ struct PageStrip: View {
         .overlay(Capsule().strokeBorder(Theme.raised, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Pages"))
+    }
+
+    private func centre(_ proxy: ScrollViewProxy, gliding: Bool = false) {
+        var transaction = Transaction(animation: gliding ? .easeInOut(duration: 0.3) : nil)
+        transaction.disablesAnimations = !gliding
+        withTransaction(transaction) { proxy.scrollTo(page, anchor: .center) }
     }
 }
 
