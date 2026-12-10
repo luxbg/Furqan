@@ -5,6 +5,8 @@ import XCTest
 /// Tier0 parity fixtures with seeded lead-in noise and prints the process footprint. Every update (text, times, confidence)
 /// must equal Fixtures/tier0/seeded-stream.txt byte for byte: a memory change must not touch recognition. QURAN_MEM also
 /// writes the stream to that file. The golden file comes from main on an M3 Pro (Metal); another GPU may round differently.
+/// With QURAN_COREML=<folder> (the iPhone's encoder) or QURAN_MEM_AUDIO=<file> (one long recording, so both windows run
+/// at once) there is no golden file: diff two QURAN_MEM outputs. QURAN_MODEL=<file> loads another model file (mapped layout).
 final class MemoryFootprintTests: XCTestCase {
     func testFootprintAndOutput() throws {
         let env = ProcessInfo.processInfo.environment
@@ -19,9 +21,11 @@ final class MemoryFootprintTests: XCTestCase {
         let loaded = Self.footprintMB()
         var peak = loaded
         var out = ""
-        for path in ["Fixtures/audio/Al sajadah ayah 2-4 correct.m4a", "Fixtures/audio/Al Sajdah ayah 2-4 with backtracking correct.m4a",
-                     "Fixtures/audio/mistakes/repeat-phrase.wav"] {
-            let samples = try WAVLoader.load(url: tests.appendingPathComponent(path)) + [Float](repeating: 0, count: 16_000)
+        let long = env["QURAN_MEM_AUDIO"]
+        let paths = long.map { [$0] } ?? ["Fixtures/audio/Al sajadah ayah 2-4 correct.m4a", "Fixtures/audio/Al Sajdah ayah 2-4 with backtracking correct.m4a",
+                                          "Fixtures/audio/mistakes/repeat-phrase.wav"]
+        for path in paths {
+            let samples = try WAVLoader.load(url: URL(fileURLWithPath: path, relativeTo: tests)) + [Float](repeating: 0, count: 16_000)
             let asr = Tier0ASR(model: model, shadowModel: shadow)
             asr.noiseSource = SplitMix64(state: 42)
             out += "# \(path)\n"
@@ -33,8 +37,14 @@ final class MemoryFootprintTests: XCTestCase {
             }
         }
         if let outPath = env["QURAN_MEM"] { try out.write(toFile: outPath, atomically: true, encoding: .utf8) }
-        let golden = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/seeded-stream.txt"), encoding: .utf8)
-        XCTAssertTrue(out == golden, "ASR output differs from the golden seeded stream (diff with QURAN_MEM=<file>)")
+        if long == nil, env["QURAN_COREML"] == nil {
+            let golden = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/seeded-stream.txt"), encoding: .utf8)
+            XCTAssertTrue(out == golden, "ASR output differs from the golden seeded stream (diff with QURAN_MEM=<file>)")
+        }
+        if let hold = env["QURAN_MEM_HOLD"].flatMap(Double.init) {  // time to run `footprint` on this process
+            print("[mem] holding pid \(getpid())"); fflush(stdout)
+            Thread.sleep(forTimeInterval: hold)
+        }
         RecitationResources.releaseModels()
         print(String(format: "[mem] base %.0f MB, database %.0f MB, models loaded %.0f MB (%.1f s), peak while decoding %.0f MB, released %.0f MB",
                      base, withDatabase, loaded, loadSeconds, peak, Self.footprintMB()))

@@ -1,5 +1,5 @@
 diff --git a/include/whisper.h b/include/whisper.h
-index 545084ef..de2a5ca0 100644
+index 545084e..1823438 100644
 --- a/include/whisper.h
 +++ b/include/whisper.h
 @@ -239,6 +239,9 @@ extern "C" {
@@ -12,7 +12,7 @@ index 545084ef..de2a5ca0 100644
  
      // Given a context, enable use of OpenVINO for encode inference.
      // model_path: Optional path to OpenVINO encoder IR model. If set to nullptr,
-@@ -392,6 +395,33 @@ extern "C" {
+@@ -392,6 +395,36 @@ extern "C" {
      WHISPER_API int whisper_n_len_from_state(struct whisper_state * state); // mel length
      WHISPER_API int whisper_n_vocab         (struct whisper_context * ctx);
      WHISPER_API int whisper_n_text_ctx      (struct whisper_context * ctx);
@@ -34,6 +34,9 @@ index 545084ef..de2a5ca0 100644
 +    // get: the self-attention K/V of frames [0, n_frames) of `layer`, as [frame][n_audio_state].
 +    // set: the decoder's cross-attention K/V of frames [f0, f0 + n_new), as [decoder layer][n_audio_state][n_new]
 +    //      (K already scaled as whisper_encode_stream scales it); the decoder then attends to frames [0, f0 + n_new).
++    // Before the state's first streaming encode, when another encoder takes over after it: the self-attention cache
++    // holds 256 frames instead of 1500 (~210 MB less on turbo) and grows, keeping its contents, if ggml needs more.
++    WHISPER_API void whisper_stream_set_lean(struct whisper_state * state);
 +    WHISPER_API int whisper_stream_get_self_kv(struct whisper_context * ctx, struct whisper_state * state, int layer, int n_frames, ggml_fp16_t * k, ggml_fp16_t * v);
 +    WHISPER_API int whisper_stream_set_cross_kv(struct whisper_context * ctx, struct whisper_state * state, int f0, int n_new, const ggml_fp16_t * k, const ggml_fp16_t * v);
 +    WHISPER_API int whisper_gpu_warm(struct whisper_context * ctx, int reps);
@@ -47,10 +50,27 @@ index 545084ef..de2a5ca0 100644
      WHISPER_API int whisper_is_multilingual (struct whisper_context * ctx);
  
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 1675f33a..6890c4d1 100644
+index 1675f33..b58c620 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -618,6 +618,9 @@ struct whisper_layer_encoder {
+@@ -39,6 +39,16 @@
+ #include <string>
+ #include <thread>
+ #include <vector>
++#if !defined(_WIN32)
++#include <fcntl.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#endif
++
++// the mapped model layout: ggml's format under another magic, each tensor's data aligned, encoder q|k|v as one tensor
++#define WHISPER_MAPPED_MAGIC 0x676d6d70u  // "pmmg"
++#define WHISPER_MAPPED_ALIGN 32
+ 
+ #ifdef _MSC_VER
+ #include <codecvt>
+@@ -618,6 +628,9 @@ struct whisper_layer_encoder {
      struct ggml_tensor * attn_ln_1_w;
      struct ggml_tensor * attn_ln_1_b;
  
@@ -60,7 +80,7 @@ index 1675f33a..6890c4d1 100644
      // encoder.blocks.*.attn.query
      struct ggml_tensor * attn_q_w;
      struct ggml_tensor * attn_q_b;
-@@ -932,6 +935,33 @@ struct whisper_state {
+@@ -932,6 +945,35 @@ struct whisper_state {
      // [EXPERIMENTAL] speed-up techniques
      int32_t exp_n_audio_ctx = 0; // 0 - use default
  
@@ -72,6 +92,8 @@ index 1675f33a..6890c4d1 100644
 +
 +    // streaming encoder cache: per-layer K/V and encoder output for frames already final (whisper_encode_stream)
 +    whisper_kv_cache enc_stream_kv;
++    int32_t enc_stream_frames = 0;    // frames per layer it holds
++    bool enc_stream_lean = false;     // see whisper_stream_set_lean
 +    int32_t cross_stride = 0;
 +    bool logits_compact = false;  // decode keeps only the requested rows, packed from row 0  // > 0: kv_cross layers are this many frames apart (streaming); 0: packed to n_audio_ctx
 +    whisper_kv_cache enc_stream_conv;  // conv output copied out of the conv scheduler's buffer
@@ -94,7 +116,23 @@ index 1675f33a..6890c4d1 100644
      whisper_vad_context * vad_context = nullptr;
  
      struct vad_segment_info {
-@@ -1024,6 +1054,25 @@ static bool whisper_kv_cache_init(
+@@ -946,7 +988,15 @@ struct whisper_state {
+     std::vector<vad_time_mapping> vad_mapping_table;
+ };
+ 
++// a model file in the mapped layout (scripts/pack_whisper_mmap.py), read through the loader interface
++struct whisper_mapped {
++    char * base = nullptr;
++    size_t size = 0;
++    size_t pos  = 0;
++};
++
+ struct whisper_context {
++    whisper_mapped mapped;  // base != nullptr: the weight tensors point into this read-only file mapping
+     int64_t t_load_us  = 0;
+     int64_t t_start_us = 0;
+ 
+@@ -1024,6 +1074,25 @@ static bool whisper_kv_cache_init(
      return true;
  }
  
@@ -120,7 +158,16 @@ index 1675f33a..6890c4d1 100644
  static void whisper_kv_cache_free(struct whisper_kv_cache & cache) {
      ggml_backend_buffer_free(cache.buffer);
  }
-@@ -1694,7 +1743,7 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+@@ -1508,7 +1577,7 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+     {
+         uint32_t magic;
+         read_safe(loader, magic);
+-        if (magic != GGML_FILE_MAGIC) {
++        if (magic != (wctx.mapped.base ? WHISPER_MAPPED_MAGIC : GGML_FILE_MAGIC)) {
+             WHISPER_LOG_ERROR("%s: invalid model data (bad magic)\n", __func__);
+             return false;
+         }
+@@ -1694,7 +1763,7 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
      const int n_audio_layer = hparams.n_audio_layer;
      const int n_text_layer  = hparams.n_text_layer;
  
@@ -129,7 +176,16 @@ index 1675f33a..6890c4d1 100644
  
      std::map<ggml_backend_buffer_type_t, ggml_context *> ctx_map;
      auto get_ctx = [&](ggml_backend_buffer_type_t buft) -> ggml_context * {
-@@ -1793,12 +1842,26 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+@@ -1739,6 +1808,8 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+     };
+ 
+ 
++    std::map<std::string, ggml_tensor *> fused;  // mapped layout: q|k|v stored as one tensor
++
+     // prepare tensors for the weights
+     {
+         ggml_init_params params = {
+@@ -1793,12 +1864,27 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
              layer.attn_ln_0_w = create_tensor(ASR_TENSOR_ATTN_LN_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
              layer.attn_ln_0_b = create_tensor(ASR_TENSOR_ATTN_LN_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
  
@@ -144,6 +200,7 @@ index 1675f33a..6890c4d1 100644
 +                }
 +                ggml_context * wctx0 = get_ctx(buft);
 +                layer.attn_qkv_w = ggml_dup_tensor(wctx0, meta);
++                fused["encoder.blocks." + std::to_string(i) + ".attn.qkv.weight"] = layer.attn_qkv_w;
 +                const asr_tensor types[3] = { ASR_TENSOR_ATTN_QUERY_WEIGHT, ASR_TENSOR_ATTN_KEY_WEIGHT, ASR_TENSOR_ATTN_VALUE_WEIGHT };
 +                ggml_tensor ** dst[3] = { &layer.attn_q_w, &layer.attn_k_w, &layer.attn_v_w };
 +                for (int j = 0; j < 3; ++j) {
@@ -160,7 +217,82 @@ index 1675f33a..6890c4d1 100644
              layer.attn_v_b = create_tensor(ASR_TENSOR_ATTN_VALUE_BIAS, ASR_SYSTEM_ENCODER, ggml_new_tensor_1d(ctx, GGML_TYPE_F32, n_audio_state), i);
  
              layer.attn_ln_1_w = create_tensor(ASR_TENSOR_ATTN_OUT_WEIGHT, ASR_SYSTEM_ENCODER, ggml_new_tensor_2d(ctx, wtype, n_audio_state, n_audio_state), i);
-@@ -2106,6 +2169,17 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -1858,10 +1944,26 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+     }
+ 
+     // allocate tensors in the backend buffers
++    std::map<ggml_context *, ggml_backend_buffer_t> mapped_bufs;
+     for (auto & p : ctx_map) {
+         ggml_backend_buffer_type_t buft = p.first;
+         ggml_context * ctx = p.second;
+-        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
++        ggml_backend_buffer_t buf = nullptr;
++        if (wctx.mapped.base) {
++            // the whole file as one buffer; each tensor gets its address in the load loop below
++            size_t max_size = 0;
++            for (ggml_tensor * t = ggml_get_first_tensor(ctx); t; t = ggml_get_next_tensor(ctx, t)) {
++                max_size = std::max(max_size, ggml_nbytes(t));
++            }
++            buf = ggml_backend_dev_buffer_from_host_ptr(ggml_backend_buft_get_device(buft), wctx.mapped.base, wctx.mapped.size, max_size);
++            if (!buf) {
++                WHISPER_LOG_ERROR("%s: failed to map the model into a backend buffer\n", __func__);
++                return false;
++            }
++            mapped_bufs[ctx] = buf;
++        } else {
++            buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft);
++        }
+         if (buf) {
+             model.buffers.emplace_back(buf);
+ 
+@@ -1913,12 +2015,14 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+             loader->read(loader->context, &tmp[0], tmp.size()); // read to buffer
+             name.assign(&tmp[0], tmp.size());
+ 
+-            if (model.tensors.find(name) == model.tensors.end()) {
++            const bool is_fused = wctx.mapped.base && fused.count(name) > 0;
++
++            if (!is_fused && model.tensors.find(name) == model.tensors.end()) {
+                 WHISPER_LOG_ERROR("%s: unknown tensor '%s' in model file\n", __func__, name.data());
+                 return false;
+             }
+ 
+-            auto tensor = model.tensors[name.data()];
++            auto tensor = is_fused ? fused[name] : model.tensors[name.data()];
+ 
+             if (ggml_nelements(tensor) != nelements) {
+                 WHISPER_LOG_ERROR("%s: tensor '%s' has wrong size in model file\n", __func__, name.data());
+@@ -1941,7 +2045,28 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
+                 return false;
+             }
+ 
+-            if (ggml_backend_buffer_is_host(tensor->buffer)) {
++            if (wctx.mapped.base) {
++                const size_t at = (wctx.mapped.pos + WHISPER_MAPPED_ALIGN - 1) / WHISPER_MAPPED_ALIGN * WHISPER_MAPPED_ALIGN;
++                ggml_context * owner = nullptr;
++                for (auto & p : mapped_bufs) {
++                    for (ggml_tensor * t = ggml_get_first_tensor(p.first); t; t = ggml_get_next_tensor(p.first, t)) {
++                        if (t == tensor) { owner = p.first; }
++                    }
++                }
++                if (!owner || tensor->data || ttype != tensor->type || at + ggml_nbytes(tensor) > wctx.mapped.size ||
++                    ggml_backend_tensor_alloc(mapped_bufs[owner], tensor, wctx.mapped.base + at) != GGML_STATUS_SUCCESS) {
++                    WHISPER_LOG_ERROR("%s: cannot map tensor '%s'\n", __func__, name.data());
++                    return false;
++                }
++                wctx.mapped.pos = at + ggml_nbytes(tensor);
++                if (is_fused) {
++                    // the three views get their addresses now that the fused tensor has one
++                    for (ggml_tensor * t = ggml_get_first_tensor(owner); t; t = ggml_get_next_tensor(owner, t)) {
++                        if (t->view_src == tensor) { ggml_backend_view_init(t); }
++                    }
++                    model.n_loaded += 2;
++                }
++            } else if (ggml_backend_buffer_is_host(tensor->buffer)) {
+                 // for the CPU and Metal backend, we can read directly into the tensor
+                 loader->read(loader->context, tensor->data, ggml_nbytes(tensor));
+                 BYTESWAP_TENSOR(tensor);
+@@ -2106,6 +2231,17 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
  
      ggml_cgraph * gf = ggml_new_graph_custom(ctx0, WHISPER_MAX_NODES, false);
  
@@ -178,7 +310,7 @@ index 1675f33a..6890c4d1 100644
      struct ggml_tensor * cur = ggml_view_tensor(ctx0, wstate.embd_conv);
  
      const float KQscale = 1.0f/sqrtf(float(n_state_head));
-@@ -2198,7 +2272,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2198,7 +2334,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
                              ggml_element_size(kv_pad.v)*n_state_head,
                              0);
  
@@ -187,7 +319,7 @@ index 1675f33a..6890c4d1 100644
  
                  cur = ggml_reshape_2d(ctx0, cur, n_state, n_ctx);
              } else {
-@@ -2212,7 +2286,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
+@@ -2212,7 +2348,7 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
                  // K * Q
                  struct ggml_tensor * KQ = ggml_mul_mat(ctx0, K, Q);
  
@@ -196,7 +328,7 @@ index 1675f33a..6890c4d1 100644
  
                  struct ggml_tensor * V =
                      ggml_cast(ctx0,
-@@ -2406,6 +2480,7 @@ static bool whisper_encode_internal(
+@@ -2406,6 +2542,7 @@ static bool whisper_encode_internal(
                const int   n_threads,
      ggml_abort_callback   abort_callback,
                     void * abort_callback_data) {
@@ -204,7 +336,7 @@ index 1675f33a..6890c4d1 100644
      const int64_t t_start_us = ggml_time_us();
  
      // conv
-@@ -2491,6 +2566,24 @@ static bool whisper_encode_internal(
+@@ -2491,6 +2628,24 @@ static bool whisper_encode_internal(
              return false;
          }
  
@@ -229,7 +361,7 @@ index 1675f33a..6890c4d1 100644
          if (!ggml_graph_compute_helper(sched, gf, n_threads)) {
              return false;
          }
-@@ -2759,19 +2852,20 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
+@@ -2759,19 +2914,20 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
  
                  cur = ggml_reshape_2d(ctx0, cur, n_state, n_tokens);
              } else {
@@ -254,7 +386,7 @@ index 1675f33a..6890c4d1 100644
  
                  // ------
  
-@@ -3009,12 +3103,20 @@ static bool whisper_decode_internal(
+@@ -3009,12 +3165,20 @@ static bool whisper_decode_internal(
          }
      }
  
@@ -278,7 +410,7 @@ index 1675f33a..6890c4d1 100644
      }
  
      if (batch.n_tokens > 1) {
-@@ -3451,7 +3553,24 @@ static std::string whisper_openvino_get_path_cache(std::string path_bin) {
+@@ -3451,7 +3615,24 @@ static std::string whisper_openvino_get_path_cache(std::string path_bin) {
  }
  #endif
  
@@ -303,7 +435,7 @@ index 1675f33a..6890c4d1 100644
      whisper_state * state = new whisper_state;
  
      state->backends = whisper_backend_init(ctx->params);
-@@ -3492,7 +3611,7 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+@@ -3492,7 +3673,7 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
          WHISPER_LOG_INFO("%s: kv cross size = %7.2f MB\n", __func__, memory_size / 1e6);
      }
  
@@ -312,7 +444,7 @@ index 1675f33a..6890c4d1 100644
                  ctx->model.hparams.n_audio_state,
                  1,
                  GGML_PAD(ctx->model.hparams.n_audio_ctx, 256))) {
-@@ -3501,7 +3620,7 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+@@ -3501,7 +3682,7 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
          return nullptr;
      }
  
@@ -321,7 +453,7 @@ index 1675f33a..6890c4d1 100644
          const size_t memory_size = ggml_nbytes(state->kv_pad.k) + ggml_nbytes(state->kv_pad.v);
          WHISPER_LOG_INFO("%s: kv pad  size  = %7.2f MB\n", __func__, memory_size / 1e6);
      }
-@@ -3576,6 +3695,13 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+@@ -3576,6 +3757,13 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
  
      state->decoders[0].rng = std::mt19937(0);
  
@@ -335,7 +467,92 @@ index 1675f33a..6890c4d1 100644
      // conv allocator
      {
          bool ok = whisper_sched_graph_init(state->sched_conv, state->backends,
-@@ -3929,6 +4055,13 @@ void whisper_free_state(struct whisper_state * state) {
+@@ -3728,7 +3916,64 @@ struct whisper_context_params whisper_context_default_params() {
+     return result;
+ }
+ 
++static size_t whisper_mapped_read(void * ctx, void * output, size_t read_size) {
++    whisper_mapped * m = (whisper_mapped *) ctx;
++    const size_t n = std::min(read_size, m->size - std::min(m->pos, m->size));
++    memcpy(output, m->base + m->pos, n);
++    m->pos += read_size;  // past the end = eof
++    return n;
++}
++
++static bool whisper_mapped_eof(void * ctx) {
++    return ((whisper_mapped *) ctx)->pos > ((whisper_mapped *) ctx)->size;
++}
++
++static void whisper_mapped_close(void * ctx) {
++    GGML_UNUSED(ctx);
++}
++
++// nullptr base unless `path` is in the mapped layout and can be mapped
++static whisper_mapped whisper_map_file(const char * path) {
++    whisper_mapped m;
++#if !defined(_WIN32)
++    const int fd = open(path, O_RDONLY);
++    if (fd < 0) {
++        return m;
++    }
++    uint32_t magic = 0;
++    struct stat st;
++    if (read(fd, &magic, sizeof(magic)) == sizeof(magic) && magic == WHISPER_MAPPED_MAGIC && fstat(fd, &st) == 0) {
++        void * base = mmap(nullptr, st.st_size, PROT_READ, MAP_SHARED, fd, 0);
++        if (base != MAP_FAILED) {
++            m.base = (char *) base;
++            m.size = st.st_size;
++        }
++    }
++    close(fd);
++#endif
++    return m;
++}
++
++static void whisper_unmap(whisper_mapped & m) {
++#if !defined(_WIN32)
++    if (m.base) {
++        munmap(m.base, m.size);
++        m.base = nullptr;
++    }
++#endif
++}
++
+ struct whisper_context * whisper_init_from_file_with_params_no_state(const char * path_model, struct whisper_context_params params) {
++    whisper_mapped mapped = whisper_map_file(path_model);
++    if (mapped.base) {
++        WHISPER_LOG_INFO("%s: mapping model from '%s'\n", __func__, path_model);
++        whisper_model_loader loader = { &mapped, whisper_mapped_read, whisper_mapped_eof, whisper_mapped_close };
++        whisper_context * ctx = whisper_init_with_params_no_state(&loader, params);
++        if (ctx) {
++            ctx->path_model = path_model;
++        }
++        return ctx;
++    }
+     WHISPER_LOG_INFO("%s: loading model from '%s'\n", __func__, path_model);
+ #ifdef _MSC_VER
+     // Convert UTF-8 path to wide string (UTF-16) for Windows, resolving character encoding issues.
+@@ -3828,6 +4073,11 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
+ 
+     whisper_context * ctx = new whisper_context;
+     ctx->params = params;
++    whisper_mapped * mapped = loader->read == whisper_mapped_read ? (whisper_mapped *) loader->context : nullptr;
++    if (mapped) {
++        ctx->mapped = *mapped;
++        loader->context = &ctx->mapped;  // one position, shared with whisper_model_load
++    }
+ 
+     // A C++ exception escaping this extern "C" function aborts non-C++ callers
+     // (Rust via whisper-rs, Go via cgo, ...). whisper_model_load can throw
+@@ -3846,6 +4096,7 @@ struct whisper_context * whisper_init_with_params_no_state(struct whisper_model_
+     if (!model_loaded) {
+         loader->close(loader->context);
+         WHISPER_LOG_ERROR("%s: failed to load model\n", __func__);
++        whisper_unmap(ctx->mapped);
+         delete ctx;
+         return nullptr;
+     }
+@@ -3929,6 +4180,13 @@ void whisper_free_state(struct whisper_state * state) {
          whisper_kv_cache_free(state->kv_self);
          whisper_kv_cache_free(state->kv_cross);
          whisper_kv_cache_free(state->kv_pad);
@@ -349,7 +566,16 @@ index 1675f33a..6890c4d1 100644
  
  #ifdef WHISPER_USE_COREML
          if (state->ctx_coreml != nullptr) {
-@@ -4058,6 +4191,246 @@ int whisper_encode_with_state(struct whisper_context * ctx, struct whisper_state
+@@ -3991,6 +4249,8 @@ void whisper_free(struct whisper_context * ctx) {
+ 
+         whisper_free_state(ctx->state);
+ 
++        whisper_unmap(ctx->mapped);
++
+         delete ctx;
+     }
+ }
+@@ -4058,6 +4318,274 @@ int whisper_encode_with_state(struct whisper_context * ctx, struct whisper_state
      return 0;
  }
  
@@ -378,6 +604,30 @@ index 1675f33a..6890c4d1 100644
 +        ggml_backend_tensor_set(wstate.qkv_b[il], bias.data(), 0, 3*n*sizeof(float));
 +        std::fill(bias.begin(), bias.end(), 0.0f);
 +    }
++    return true;
++}
++
++// a lean cache turns into a full one, keeping what it holds (ggml takes over from an encoder that ran elsewhere)
++static bool whisper_enc_stream_grow(whisper_context & wctx, whisper_state & wstate) {
++    const auto & hp = wctx.model.hparams;
++    const int full = GGML_PAD(hp.n_audio_ctx, 256);
++    whisper_kv_cache bigger;
++    if (!whisper_kv_cache_init(bigger, wstate.backends[0], wctx.itype, hp.n_audio_state, hp.n_audio_layer, full)) {
++        return false;
++    }
++    ggml_backend_sched_synchronize(wstate.sched_encode.sched);
++    const size_t layer_old = ggml_row_size(wstate.enc_stream_kv.k->type, (int64_t) hp.n_audio_state*wstate.enc_stream_frames);
++    const size_t layer_new = ggml_row_size(bigger.k->type, (int64_t) hp.n_audio_state*full);
++    std::vector<uint8_t> tmp(layer_old);
++    for (int il = 0; il < hp.n_audio_layer; ++il) {
++        ggml_backend_tensor_get(wstate.enc_stream_kv.k, tmp.data(), il*layer_old, layer_old);
++        ggml_backend_tensor_set(bigger.k,               tmp.data(), il*layer_new, layer_old);
++        ggml_backend_tensor_get(wstate.enc_stream_kv.v, tmp.data(), il*layer_old, layer_old);
++        ggml_backend_tensor_set(bigger.v,               tmp.data(), il*layer_new, layer_old);
++    }
++    whisper_kv_cache_free(wstate.enc_stream_kv);
++    wstate.enc_stream_kv = std::move(bigger);
++    wstate.enc_stream_frames = full;
 +    return true;
 +}
 +
@@ -430,7 +680,7 @@ index 1675f33a..6890c4d1 100644
 +        struct ggml_tensor * Kcur = ggml_view_2d(ctx0, qkv, n_state, n_new, qkv->nb[1],   n_state*fs);
 +        struct ggml_tensor * Vcur = ggml_view_2d(ctx0, qkv, n_state, n_new, qkv->nb[1], 2*n_state*fs);
 +
-+        const size_t off = (size_t) il*GGML_PAD(n_max, 256)*n_state*es;
++        const size_t off = (size_t) il*wstate.enc_stream_frames*n_state*es;
 +        ggml_build_forward_expand(gf, ggml_cpy(ctx0, Kcur,
 +                ggml_view_2d(ctx0, kv.k, n_state, n_new, n_state*es, off + (size_t) f0*n_state*es)));
 +        ggml_build_forward_expand(gf, ggml_cpy(ctx0, Vcur,
@@ -491,8 +741,9 @@ index 1675f33a..6890c4d1 100644
 +        return 1;
 +    }
 +    if (!wstate.enc_stream_kv.buffer) {
++        wstate.enc_stream_frames = GGML_PAD(wstate.enc_stream_lean ? f1 : hparams.n_audio_ctx, 256);
 +        if (!whisper_kv_cache_init(wstate.enc_stream_kv, wstate.backends[0], wctx.itype,
-+                    hparams.n_audio_state, hparams.n_audio_layer, GGML_PAD(hparams.n_audio_ctx, 256)) ||
++                    hparams.n_audio_state, hparams.n_audio_layer, wstate.enc_stream_frames) ||
 +            !whisper_conv_cache_init(wstate.enc_stream_conv, wstate.backends[0], hparams.n_audio_state, hparams.n_audio_ctx + 1) ||
 +            !whisper_init_qkv(wctx, wstate)) {
 +            // all or nothing: a half-built cache would pass the check above next call
@@ -506,6 +757,9 @@ index 1675f33a..6890c4d1 100644
 +            wstate.qkv_b.clear();
 +            return 1;
 +        }
++    }
++    if (GGML_PAD(f1, 256) > wstate.enc_stream_frames && !whisper_enc_stream_grow(wctx, wstate)) {
++        return 1;
 +    }
 +
 +    const int64_t t_start_us = ggml_time_us();
@@ -596,7 +850,7 @@ index 1675f33a..6890c4d1 100644
  int whisper_encode(struct whisper_context * ctx, int offset, int n_threads) {
      if (!whisper_encode_internal(*ctx, *ctx->state, offset, n_threads, nullptr, nullptr)) {
          WHISPER_LOG_ERROR("%s: failed to eval\n", __func__);
-@@ -4080,6 +4453,131 @@ int whisper_decode_with_state(struct whisper_context * ctx, struct whisper_state
+@@ -4080,6 +4608,135 @@ int whisper_decode_with_state(struct whisper_context * ctx, struct whisper_state
      return 0;
  }
  
@@ -628,13 +882,17 @@ index 1675f33a..6890c4d1 100644
 +
 +int whisper_stream_get_self_kv(struct whisper_context * ctx, struct whisper_state * state, int layer, int n_frames, ggml_fp16_t * k, ggml_fp16_t * v) {
 +    const auto & hp = ctx->model.hparams;
-+    if (!state->enc_stream_kv.buffer || layer < 0 || layer >= hp.n_audio_layer || n_frames <= 0 || n_frames > hp.n_audio_ctx) {
++    if (!state->enc_stream_kv.buffer || layer < 0 || layer >= hp.n_audio_layer || n_frames <= 0 || n_frames > std::min(hp.n_audio_ctx, state->enc_stream_frames)) {
 +        return 1;
 +    }
 +    ggml_backend_sched_synchronize(state->sched_encode.sched);
-+    const size_t first = (size_t) layer*GGML_PAD(hp.n_audio_ctx, 256)*hp.n_audio_state;
++    const size_t first = (size_t) layer*state->enc_stream_frames*hp.n_audio_state;
 +    const size_t n     = (size_t) n_frames*hp.n_audio_state;
 +    return whisper_kv_read_fp16(state->enc_stream_kv.k, first, n, k) && whisper_kv_read_fp16(state->enc_stream_kv.v, first, n, v) ? 0 : 1;
++}
++
++void whisper_stream_set_lean(struct whisper_state * state) {
++    state->enc_stream_lean = true;
 +}
 +
 +int whisper_stream_set_cross_kv(struct whisper_context * ctx, struct whisper_state * state, int f0, int n_new, const ggml_fp16_t * k, const ggml_fp16_t * v) {
@@ -728,7 +986,7 @@ index 1675f33a..6890c4d1 100644
  int whisper_decode(struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads) {
      if (ctx->state == nullptr) {
          WHISPER_LOG_ERROR("%s: ERROR state was not loaded.\n", __func__);
-@@ -4332,6 +4830,15 @@ int whisper_n_text_ctx(struct whisper_context * ctx) {
+@@ -4332,6 +4989,15 @@ int whisper_n_text_ctx(struct whisper_context * ctx) {
      return ctx->model.hparams.n_text_ctx;
  }
  
