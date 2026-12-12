@@ -25,6 +25,14 @@ nonisolated struct MistakeRecord: Equatable {
     var audioOffset: Double?
 }
 
+/// One word the recognizer committed, in order: what it heard and the reference word it settled (`flat`). Empty `heard` on a record = no transcript saved.
+nonisolated struct HeardWord: Equatable {
+    var flat: Int
+    var text: String
+    /// Seconds from the recording's start; nil = no recording.
+    var audioOffset: Double?
+}
+
 nonisolated struct SessionRecord: Equatable {
     var id: Int64 = 0
     var date: Date
@@ -41,6 +49,8 @@ nonisolated struct SessionRecord: Equatable {
     var audioPath: String?
     var words: [WordResult] = []
     var mistakes: [MistakeRecord] = []
+    /// The full ASR transcript (schema 3); empty for sessions saved before it.
+    var heard: [HeardWord] = []
 
     /// Accuracy from the words, with every marked-correct red word counted as right (#66): the tracker's clean / attempted, minus the overrides.
     /// nil when the record has no words (nothing to recompute from).
@@ -81,7 +91,7 @@ nonisolated struct SessionStoreError: Error { let message: String }
 /// SQLite persistence for finished sessions. One file (`history.sqlite`), schema versioned with `PRAGMA user_version`.
 /// Not thread-safe: use from one actor/queue.
 nonisolated final class SessionStore {
-    static let schemaVersion = 2
+    static let schemaVersion = 3
     private var db: OpaquePointer?
     /// SQLite's absolute filename, or nil for an in-memory or temporary database.
     var filePath: String? {
@@ -147,13 +157,14 @@ nonisolated final class SessionStore {
         guard 0 <= s.firstFlat, s.firstFlat <= s.lastFlat, 0 <= s.firstPage, s.firstPage <= s.lastPage else {
             throw SessionStoreError(message: "bad range: words \(s.firstFlat)...\(s.lastFlat), pages \(s.firstPage)...\(s.lastPage)")
         }
-        let offsets = s.words.compactMap(\.audioOffset) + s.mistakes.compactMap(\.audioOffset)
+        let offsets = s.words.compactMap(\.audioOffset) + s.mistakes.compactMap(\.audioOffset) + s.heard.compactMap(\.audioOffset)
         guard offsets.allSatisfy({ $0.isFinite && $0 >= 0 }) else { throw SessionStoreError(message: "audio offset must be finite and >= 0") }
         guard offsets.isEmpty || s.audioPath != nil else { throw SessionStoreError(message: "audio offsets without a recording") }
         var s = s
         // Offsets are approximate (quantised ASR times): one past the end of the recording is clamped to it, not refused, so the session still saves.
         for i in s.words.indices { s.words[i].audioOffset = s.words[i].audioOffset.map { min($0, s.durationSeconds) } }
         for i in s.mistakes.indices { s.mistakes[i].audioOffset = s.mistakes[i].audioOffset.map { min($0, s.durationSeconds) } }
+        for i in s.heard.indices { s.heard[i].audioOffset = s.heard[i].audioOffset.map { min($0, s.durationSeconds) } }
         let range = s.firstFlat...s.lastFlat
         if let bad = s.words.map(\.flat).first(where: { !range.contains($0) }) ?? s.mistakes.map(\.flat).first(where: { !range.contains($0) }) {
             throw SessionStoreError(message: "word \(bad) outside session range \(range)")
@@ -172,6 +183,10 @@ nonisolated final class SessionStore {
                 try run("INSERT INTO mistakes (session_id, flat, expected, heard, type, audio_offset) VALUES (?,?,?,?,?,?)",
                         [.i64(id), .i(m.flat), .t(m.expected), .t(m.heard), .t(m.type.rawValue), .d(m.audioOffset)])
             }
+            for (n, h) in s.heard.enumerated() {
+                try run("INSERT INTO heard_words (session_id, seq, flat, text, audio_offset) VALUES (?,?,?,?,?)",
+                        [.i64(id), .i(n), .i(h.flat), .t(h.text), .d(h.audioOffset)])
+            }
             try exec("COMMIT")
             return id
         } catch {
@@ -180,7 +195,7 @@ nonisolated final class SessionStore {
         }
     }
 
-    /// Newest first. `words` and `mistakes` are empty here (list view); use `session(id:)` for the detail.
+    /// Newest first. `words`, `mistakes` and `heard` are empty here (list view); use `session(id:)` for the detail.
     func sessions(limit: Int = -1) throws -> [SessionRecord] {
         try query("SELECT id, date, first_flat, last_flat, first_page, last_page, accuracy, duration, audio_path FROM sessions ORDER BY date DESC, id DESC LIMIT ?",
                   [.i(limit)], row)
@@ -205,6 +220,9 @@ nonisolated final class SessionStore {
         }
         s.mistakes = try query("SELECT flat, expected, heard, type, audio_offset FROM mistakes WHERE session_id = ? ORDER BY flat, id", [.i64(id)]) {
             MistakeRecord(flat: Int(sqlite3_column_int($0, 0)), expected: text($0, 1) ?? "", heard: text($0, 2), type: try enumValue(MistakeType(rawValue: text($0, 3) ?? ""), "mistake type"), audioOffset: double($0, 4))
+        }
+        s.heard = try query("SELECT flat, text, audio_offset FROM heard_words WHERE session_id = ? ORDER BY seq", [.i64(id)]) {
+            HeardWord(flat: Int(sqlite3_column_int($0, 0)), text: text($0, 1) ?? "", audioOffset: double($0, 2))
         }
         return s
     }
@@ -325,6 +343,12 @@ nonisolated final class SessionStore {
             if v < 2 { try exec("""
             ALTER TABLE word_results ADD COLUMN audio_offset REAL;
             ALTER TABLE mistakes ADD COLUMN audio_offset REAL;
+            """) }
+            if v < 3 { try exec("""
+            CREATE TABLE heard_words (
+                session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL, flat INTEGER NOT NULL, text TEXT NOT NULL, audio_offset REAL,
+                PRIMARY KEY (session_id, seq));
             """) }
             try exec("PRAGMA user_version = \(Self.schemaVersion)")
             try exec("COMMIT")

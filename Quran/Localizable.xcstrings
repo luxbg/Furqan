@@ -2733,6 +2733,57 @@
         }
       }
     },
+    "Transcript": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcript"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "النص المسموع"
+          }
+        }
+      }
+    },
+    "No transcript saved for this session": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No transcript saved for this session"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يوجد نص محفوظ لهذه الجلسة"
+          }
+        }
+      }
+    },
+    "What the model heard, in order": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What the model heard, in order"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما سمعه النموذج بالترتيب"
+          }
+        }
+      }
+    },
     "Mistakes by verse": {
       "extractionState": "manual",
       "localizations": {

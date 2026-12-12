@@ -8,7 +8,8 @@ final class SessionStoreTests: XCTestCase {
                       accuracy: 0.8, durationSeconds: 42.5, audioPath: "a.m4a",
                       words: (10...14).map { WordResult(flat: $0, outcome: $0 == 12 ? .mistake : .correct) },
                       mistakes: [MistakeRecord(flat: 12, expected: "الْحَمْدُ", heard: "الحمد", type: .wrong),
-                                 MistakeRecord(flat: 13, expected: "لِلَّهِ", heard: nil, type: .skipped)])
+                                 MistakeRecord(flat: 13, expected: "لِلَّهِ", heard: nil, type: .skipped)],
+                      heard: [HeardWord(flat: 10, text: "بسم", audioOffset: 0.5), HeardWord(flat: 12, text: "الحمد", audioOffset: 1.5)])
     }
 
     func testRoundTrip() throws {
@@ -151,6 +152,7 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(old.words.map(\.outcome), [.correct, .mistake])
         XCTAssertEqual(old.words.map(\.audioOffset), [nil, nil])
         XCTAssertEqual(old.mistakes.map(\.audioOffset), [nil])
+        XCTAssertTrue(old.heard.isEmpty)  // saved before the transcript existed
         var r = sample(); r.words[0].audioOffset = 3
         XCTAssertEqual(try store.session(id: store.save(r))?.words[0].audioOffset, 3)
     }

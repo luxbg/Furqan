@@ -24,7 +24,18 @@ nonisolated struct SessionDetail: Equatable {
         var id: Int { surah * 1000 + ayah }
     }
 
+    /// One word of the ASR transcript, tinted by how the word it settled ended.
+    struct Heard: Equatable, Identifiable {
+        enum Tone: Equatable { case matched, wrong, skipped }
+        var id: Int
+        var text: String
+        var tone: Tone
+        var audioOffset: Double?
+    }
+
     var percent: Int
+    /// Empty = no transcript saved (session older than schema 3).
+    var transcript: [Heard] = []
     /// Red words not marked correct, and those that were.
     var open: Int
     var markedCorrect: Int
@@ -54,6 +65,11 @@ nonisolated struct SessionDetail: Equatable {
             }
             items.append(Mistake(flat: m.flat, reason: reason, markedCorrect: marked.contains(m.flat), heardFlat: heardFlat,
                                  heardSomething: reason != .skipped && reason != .hinted))
+        }
+        let types = Dictionary(record.mistakes.map { ($0.flat, $0.type) }, uniquingKeysWith: { a, _ in a })
+        transcript = record.heard.enumerated().map { n, h in
+            let tone: Heard.Tone = marked.contains(h.flat) ? .matched : types[h.flat].map { $0 == .wrong ? .wrong : .skipped } ?? .matched
+            return Heard(id: n, text: h.text, tone: tone, audioOffset: h.audioOffset)
         }
         var groups: [Group] = []
         for item in items {
