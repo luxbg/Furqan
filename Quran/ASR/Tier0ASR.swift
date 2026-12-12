@@ -548,6 +548,70 @@ nonisolated final class Tier0ASR {
                        confidence: w.probs[range].min() ?? 0)
     }
 
+    // MARK: Re-check
+
+    /// What the reciter should be saying around now (reference spelling, in order); nil or empty = no re-check.
+    var expected: (() -> [String])?
+    /// Nats an expected reading may score below what was heard and still replace it. On 14 of the owner's sessions (1,357
+    /// re-checks) ASR slips scored 0-3.3 below, real reciter slips 9.5 and more, nothing in between.
+    static var recheckMargin: Float = 5
+    private static let recheckFollow = 4      // tokens after the word that both readings must also explain
+
+    /// A final word whose letters match no expected word gets a second look: each expected word, and each pair of them
+    /// (two words merged into one, «جَارِيحٌ» for «جَاءَتْهَا رِيحٌ»), is scored in its place, teacher-forced on the same audio
+    /// with the tokens that follow. The best one replaces the word if it fits about as well; else the word stands.
+    private func recheck(_ range: Range<Int>, in w: Window) -> [ASRWord] {
+        let heard = word(range, in: w)
+        guard let refs = expected?(), !refs.isEmpty,
+              !refs.contains(where: { ArabicMatch.sameLetters(heard.text, $0) }) else { return [heard] }
+        // a single word is only re-read for its letters (ن heard as ل): a different haraka or shadda stays a mistake
+        // a merge starts like the first word and ends like the second, else a pair would slip in a skipped word
+        let pairs = zip(refs, refs.dropFirst()).filter { Self.bridges(heard.text, $0, $1) }.map { [$0, $1] }
+        let candidates = refs.filter { Self.sameMarks(heard.text, $0) }.map { [$0] } + pairs
+        let follow = Array(w.tokens[range.upperBound..<min(range.upperBound + Self.recheckFollow, w.tokens.count)])
+        guard !candidates.isEmpty, let base = score(Array(w.tokens[range]) + follow, at: range.lowerBound, in: w) else { return [heard] }
+        var best: (score: Float, texts: [String], count: Int)?
+        for texts in candidates {
+            let tokens = tokenize(" " + texts.joined(separator: " "))
+            guard !tokens.isEmpty, let s = score(tokens + follow, at: range.lowerBound, in: w) else { continue }
+            if best == nil || s > best!.score { best = (s, texts, tokens.count) }
+        }
+        print("[tier0] recheck «\(heard.text)» \(base) best \(best.map { "«\($0.texts.joined(separator: " "))» \($0.score)" } ?? "-")")
+        guard let best, best.score >= base - Self.recheckMargin else { return [heard] }
+        // the heard span is split evenly; confidence = the reading's mean token probability
+        let p = exp(best.score / Float(best.count + follow.count))
+        let step = (heard.end - heard.start) / best.texts.count
+        return best.texts.enumerated().map { i, text in
+            ASRWord(text: text, start: heard.start + i * step, end: i == best.texts.count - 1 ? heard.end : heard.start + (i + 1) * step,
+                    confidence: max(heard.confidence, min(1, p)))
+        }
+    }
+
+    /// Same harakat and shadda letter by letter, whatever the letters (dagger alefs aside: the model leaves them out).
+    static func sameMarks(_ a: String, _ b: String) -> Bool {
+        let x = ArabicMatch.parse(a).filter { !$0.isDagger }, y = ArabicMatch.parse(b).filter { !$0.isDagger }
+        return x.count == y.count && zip(x, y).allSatisfy { $0.vowel == $1.vowel && $0.shadda == $1.shadda }
+    }
+
+    static func bridges(_ heard: String, _ a: String, _ b: String) -> Bool {
+        let h = ArabicMatch.parse(heard), x = ArabicMatch.parse(a), y = ArabicMatch.parse(b)
+        return h.first?.letter == x.first?.letter && h.last?.letter == y.last?.letter
+    }
+
+    /// Sum of log p of `tokens` placed at window token `at`, teacher-forced; the window's KV cache past `at` is re-fed by the next step.
+    private func score(_ tokens: [Int32], at: Int, in w: Window) -> Float? {
+        let pre = prefix(w) + w.tokens[..<at]
+        guard let rows = w.encoder.decode([pre[pre.count - 1]] + tokens, nPast: pre.count - 1) else { return nil }
+        w.cacheCount = min(w.cacheCount, pre.count - 1)
+        return tokens.indices.reduce(Float(0)) { $0 + log(max(w.encoder.probability(rows, $1, of: tokens[$1]), 1e-12)) }
+    }
+
+    private func tokenize(_ text: String) -> [Int32] {
+        var out = [Int32](repeating: 0, count: 64)
+        let n = whisper_tokenize(net.context, text, &out, Int32(out.count))
+        return n > 0 ? Array(out[..<Int(n)]) : []
+    }
+
     /// A token is final once it has gone unchanged for `settleBlocks` blocks and is not one of the last `tailTokens`,
     /// cut back to a word start.
     private func update() -> ASRUpdate {
@@ -562,7 +626,7 @@ nonisolated final class Tier0ASR {
         closed = []
         for range in words {
             if range.upperBound <= n {
-                final.append(word(range, in: w))
+                final += recheck(range, in: w)
                 emitted += 1
             } else {
                 tentative.append(word(range, in: w))

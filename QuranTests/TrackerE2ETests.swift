@@ -18,6 +18,9 @@ final class TrackerE2ETests: XCTestCase {
         let asr = Tier0ASR(model: model, shadowModel: shadow, tuning: .tests)
         var detector = SilenceDetector(config: config)
         var tracker = RecitationTracker(reference: Self.reference, config: config)
+        if ProcessInfo.processInfo.environment["QURAN_RECHECK"] != "0" {
+            asr.expected = { RecitationSession.expected(around: tracker.snapshot.cursor, in: Self.reference) }
+        }
         var redFlashes = Set<Int>()
         var quiet = false
         for lo in stride(from: 0, to: samples.count, by: 1_600) {
