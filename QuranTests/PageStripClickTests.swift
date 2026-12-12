@@ -88,6 +88,32 @@ final class PageStripClickTests: XCTestCase {
         XCTAssertTrue(seen.contains { $0 > 505 && $0 < 525 }, "passed between the two: \(seen)")
     }
 
+    /// Opening the index leaves the page where it is (the real reading screen, a click on the list button).
+    func testOpeningIndexKeepsPage() async throws {
+        let key = "lastReadPage", saved = UserDefaults.standard.object(forKey: key)
+        defer { if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) } }
+        UserDefaults.standard.set(413, forKey: key)
+        let size = CGSize(width: 1200, height: 760)
+        let (window, _) = try await open(ContentView(), size: size, language: .english)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(1500))
+        func find(_ label: String, _ e: Any?, _ depth: Int = 0) -> NSObject? {
+            guard depth < 40, let e = e as? NSObject else { return nil }
+            if e.value(forKey: "accessibilityLabel") as? String == label { return e }
+            for c in (e.value(forKey: "accessibilityChildren") as? [Any]) ?? [] { if let f = find(label, c, depth + 1) { return f } }
+            return nil
+        }
+        _ = try XCTUnwrap(find("Show Pages", window.contentView)).perform(Selector(("accessibilityPerformPress")))  // brings the strip
+        try await Task.sleep(for: .milliseconds(800))
+        let list = try XCTUnwrap(find("Go to", window.contentView))
+        let frame = try XCTUnwrap(list.value(forKey: "accessibilityFrame") as? NSRect)
+        try await click(window, NSPoint(x: frame.midX - window.frame.minX, y: frame.midY - window.frame.minY))
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(window.popovers, 1, "index open")
+        XCTAssertEqual(UserDefaults.standard.integer(forKey: key), 413)
+        window.childWindows?.forEach { $0.close() }
+    }
+
     func testGoTo() async throws {
         for language in AppLanguage.allCases {
             let log = Log()

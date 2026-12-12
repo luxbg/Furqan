@@ -166,9 +166,12 @@ struct PageStrip: View, Animatable {
             let middle = PageStripSync.nearest(centre: centre)
             ZStack {
                 ForEach(max(1, middle - reach)...min(PageIndex.pageCount, middle + reach), id: \.self) { page in
+                    let x = (mid - CGFloat(page)) * Self.pitch
                     thumbnail(page, lit: lit.contains(page))
                         // The mushaf runs right to left: higher pages lie to the left.
-                        .offset(x: (mid - CGFloat(page)) * Self.pitch)
+                        .offset(x: x)
+                        // A clip does not clip clicks: a thumbnail out of view would take the buttons' clicks beside the strip.
+                        .allowsHitTesting(abs(x) <= geometry.size.width / 2 - Self.pitch / 2)
                 }
                 highlight(lit)
             }
