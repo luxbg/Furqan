@@ -40,7 +40,7 @@ final class PageStripClickTests: XCTestCase {
         let middle = NSPoint(x: size.width / 2, y: 30)
         for offset in [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 0] {
             log.pages = []
-            try await click(window, NSPoint(x: middle.x + CGFloat(offset) * 40, y: middle.y))
+            try await click(window, NSPoint(x: middle.x + (CGFloat(offset) + CGFloat(step - 1) / 2) * 40, y: middle.y))
             XCTAssertEqual(log.pages, [505 - offset], "\(language.rawValue): \(offset) thumbnails from the middle")
         }
 

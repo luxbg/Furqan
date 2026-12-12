@@ -822,7 +822,7 @@ struct ContentView: View {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            stripBrowse = PageStripSync.clamped(browse: stripBrowse - sign * event.scrollingDeltaX / PageStrip.pitch, position: stripPosition)
+            stripBrowse = PageStripSync.clamped(browse: stripBrowse + sign * event.scrollingDeltaX / PageStrip.pitch, position: stripPosition)
         }
         return nil
     }
@@ -830,7 +830,8 @@ struct ContentView: View {
     /// Two-finger trackpad swipe. Content follows the fingers (same sign
     /// as a drag), whatever the "natural scrolling" setting.
     private func handleScroll(_ event: NSEvent) -> NSEvent? {
-        if event.hasPreciseScrollingDeltas, pointerOverStrip, showsStrip, !overlayRouter.isOpen { return scrollStrip(event) }
+        // Not the index popover's own window: its list scrolls without moving the strip.
+        if event.hasPreciseScrollingDeltas, pointerOverStrip, showsStrip, !overlayRouter.isOpen, event.window == hostWindow { return scrollStrip(event) }
         guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen else { return event }
         if event.phase == .began {
             scrollTranslation = 0
