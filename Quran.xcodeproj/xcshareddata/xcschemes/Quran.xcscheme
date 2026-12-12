@@ -15,7 +15,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "93BF9874448D1DD7A3030F1D"
-               BuildableName = "Quran.app"
+               BuildableName = "Furqan.app"
                BlueprintName = "Quran"
                ReferencedContainer = "container:Quran.xcodeproj">
             </BuildableReference>
@@ -63,7 +63,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "93BF9874448D1DD7A3030F1D"
-            BuildableName = "Quran.app"
+            BuildableName = "Furqan.app"
             BlueprintName = "Quran"
             ReferencedContainer = "container:Quran.xcodeproj">
          </BuildableReference>
@@ -84,7 +84,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "93BF9874448D1DD7A3030F1D"
-            BuildableName = "Quran.app"
+            BuildableName = "Furqan.app"
             BlueprintName = "Quran"
             ReferencedContainer = "container:Quran.xcodeproj">
          </BuildableReference>
