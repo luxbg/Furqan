@@ -237,7 +237,19 @@ nonisolated final class Tier0ASR {
 
     /// Feeds new mic samples. Returns an update when the words may have changed, nil when no block completed.
     /// `quiet`: the silence detector says the reciter is silent now; `Tuning.parkAfter` seconds of it stop all work.
+    /// A busy machine hands over seconds of audio at once. Fed whole, they got one decode step (8 tokens) for many blocks, the
+    /// words fell behind the audio and the next handover lost the gap. 100 ms pieces give each block its own step, as live polling does.
     func push(_ samples: [Float], quiet: Bool = false) -> ASRUpdate? {
+        var merged: ASRUpdate?
+        for lo in stride(from: 0, to: samples.count, by: 1_600) {
+            guard var u = pushPiece(Array(samples[lo..<min(lo + 1_600, samples.count)]), quiet: quiet) else { continue }
+            u.final = (merged?.final ?? []) + u.final
+            merged = u
+        }
+        return merged
+    }
+
+    private func pushPiece(_ samples: [Float], quiet: Bool) -> ASRUpdate? {
         buffer += samples
         quietRun = quiet ? quietRun + samples.count : 0
         var resumed = false

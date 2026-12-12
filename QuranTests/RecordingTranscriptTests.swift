@@ -37,8 +37,12 @@ final class RecordingTranscriptTests: XCTestCase {
             let asr = Tier0ASR(model: model, shadowModel: shadow, tuning: .tests)
             asr.noiseSource = SplitMix64(state: 42)
             var final: [String] = [], tail: [String] = []
-            for lo in stride(from: 0, to: samples.count, by: 4_800) {
-                if let u = asr.push(Array(samples[lo..<min(lo + 4_800, samples.count)])) { final += u.final.map(\.text); tail = u.tentative.map(\.text) }
+            // QURAN_CHUNK=<samples> fixed chunks (a busy Mac pushes seconds at once); QURAN_JITTER=1: uneven chunks like the live loop (50 ms polls, up to 1.5 s when a push ran long)
+            var rng = SplitMix64(state: 7), lo = 0
+            while lo < samples.count {
+                let n = env["QURAN_JITTER"] == "1" ? [800, 1_600, 4_800, 4_800, 6_400, 9_600, 24_000].randomElement(using: &rng)! : Int(env["QURAN_CHUNK"] ?? "") ?? 4_800
+                if let u = asr.push(Array(samples[lo..<min(lo + n, samples.count)])) { final += u.final.map(\.text); tail = u.tentative.map(\.text) }
+                lo += n
             }
             try (final + tail).joined(separator: "\n").write(toFile: "\(out)/\(file.deletingPathExtension().lastPathComponent).txt", atomically: true, encoding: .utf8)
             print("[transcript] \(file.lastPathComponent): \(samples.count / 16_000) s, \(final.count + tail.count) words, \(asr.handovers) handovers")

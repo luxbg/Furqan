@@ -50,6 +50,25 @@ final class Tier0ParityTests: XCTestCase {
         }
     }
 
+    /// A busy machine pushes seconds at once: the words must match small pushes, none dropped at a join (decoding once per
+    /// push lost 2/3 of a recording this way).
+    func testBigPushesDropNoWords() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
+        let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let model = CausalWhisperModel()!, shadow = CausalWhisperModel(sharing: model)!
+        let samples = try WAVLoader.load(url: tests.appendingPathComponent(Self.fixtures[0].1)) + [Float](repeating: 0, count: 16_000)
+        let expected = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/correct.txt"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).map(String.init)
+        let asr = Tier0ASR(model: model, shadowModel: shadow, tuning: .tests)
+        var final: [String] = [], tail: [String] = []
+        for lo in stride(from: 0, to: samples.count, by: 48_000) {
+            if let u = asr.push(Array(samples[lo..<min(lo + 48_000, samples.count)])) { final += u.final.map(\.text); tail = u.tentative.map(\.text) }
+        }
+        XCTAssertGreaterThan(asr.handovers, 0, "fixture too short to test a join")
+        let d = Self.diff(final + tail, expected)
+        XCTAssertTrue(d.deleted.isEmpty && d.inserted.isEmpty, "\(d)")
+    }
+
     /// Levenshtein alignment: indices in `a` substituted/inserted, indices in `b` deleted.
     static func diff(_ a: [String], _ b: [String]) -> (substituted: [Int], inserted: [Int], deleted: [Int]) {
         var d = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
