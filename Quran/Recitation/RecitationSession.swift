@@ -198,9 +198,9 @@ nonisolated final class RecitationSession {
         if !quiet { Task { @MainActor [barState] in barState.speechHeard() } }  // dismisses the stall nudge; touches no score
         asr.economy = PowerLog.needsEconomy
         let began = PowerLog.enabled ? DispatchTime.now().uptimeNanoseconds : 0
-        let update = asr.push(chunk, quiet: quiet)
+        let updates = asr.updates(chunk, quiet: quiet)
         if PowerLog.enabled { powerLog.record(ns: DispatchTime.now().uptimeNanoseconds - began, samples: count, quiet: quiet, stats: asr.stats, handovers: asr.handovers, coreML: asr.usesCoreML) }
-        if let update {
+        for update in updates {
             tracker?.asr(update)
             finalWords = (finalWords + update.final.map(\.text)).suffix(12)
             let shown = finalWords.joined(separator: " ")
@@ -219,7 +219,7 @@ nonisolated final class RecitationSession {
     private func finish() {
         finishing = true
         tick()
-        if let update = asr?.push([Float](repeating: 0, count: 16_000)) { tracker?.asr(update) }
+        for update in asr?.updates([Float](repeating: 0, count: 16_000)) ?? [] { tracker?.asr(update) }
         tracker?.end()
         publish()
     }
