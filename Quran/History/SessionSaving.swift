@@ -31,7 +31,8 @@ nonisolated enum SessionRecordBuilder {
             date: date, firstFlat: first, lastFlat: last, firstPage: pages.min()!, lastPage: pages.max()!,
             accuracy: Double(c.revealed.subtracting(c.mistakeWords).count + marked.count) / Double(touched.count), durationSeconds: max(0, duration), audioPath: audioPath,
             words: touched.map { WordResult(flat: $0, outcome: c.mistakeWords.contains($0) ? .mistake : .correct, markedCorrect: marked.contains($0), audioOffset: offset($0)) },
-            mistakes: mistakes)
+            mistakes: mistakes,
+            heard: snapshot.heard.map { HeardWord(flat: $0.flat, text: $0.heard, audioOffset: audioPath == nil ? nil : Double($0.start) / SessionRecorder.sampleRate) })
     }
 }
 

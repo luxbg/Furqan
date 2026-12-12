@@ -182,6 +182,7 @@ struct SessionDetailScreen: View {
                         sectionLabel("Mistakes by verse")
                         ForEach(detail.groups) { group in groupCard(group, detail: detail) }
                     }
+                    transcriptSection(detail)
                 }
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
@@ -294,6 +295,27 @@ struct SessionDetailScreen: View {
     private func sectionLabel(_ key: LocalizedStringKey) -> some View {
         Text(key).font(.system(size: 11, weight: .semibold)).tracking(language == .arabic ? 0 : 1).textCase(language == .arabic ? nil : .uppercase)
             .foregroundStyle(Theme.textSecondary).padding(.top, 4).accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: Transcript
+
+    @ViewBuilder private func transcriptSection(_ d: SessionDetail) -> some View {
+        sectionLabel("Transcript")
+        if d.transcript.isEmpty {
+            Text("No transcript saved for this session").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+        } else {
+            Text("What the model heard, in order").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            FlowLayout(spacing: 8) {
+                ForEach(d.transcript) { w in
+                    let color = w.tone == .matched ? Theme.text : w.tone == .wrong ? Theme.bad : Theme.textSecondary
+                    let word = Text(w.text).font(.custom(MistakePopover.uthmaniFontName, size: 22)).foregroundStyle(color)
+                    if let t = w.audioOffset, let player {
+                        Button { player.seek(to: t); if !player.isPlaying { player.toggle() } } label: { word }.buttonStyle(.plain)
+                    } else { word }
+                }
+            }
+            .environment(\.layoutDirection, .rightToLeft)
+        }
     }
 
     // MARK: Verse groups
@@ -432,5 +454,29 @@ struct ScoreRing: View {
         .environment(\.layoutDirection, .leftToRight)  // a ring fills clockwise in every language, like a clock
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Score \(percent) percent"))
+    }
+}
+
+/// Wraps its children into rows from the leading edge (right in RTL).
+private struct FlowLayout: Layout {
+    var spacing: CGFloat
+    private func place(_ subviews: Subviews, width: CGFloat) -> (points: [CGPoint], height: CGFloat) {
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, pts: [CGPoint] = []
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { x = 0; y += row + spacing; row = 0 }
+            pts.append(CGPoint(x: x, y: y)); x += s.width + spacing; row = max(row, s.height)
+        }
+        return (pts, y + row)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: place(subviews, width: proposal.width ?? .infinity).height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rtl = subviews.layoutDirection == .rightToLeft
+        for (v, p) in zip(subviews, place(subviews, width: bounds.width).points) {
+            let w = v.sizeThatFits(.unspecified).width
+            v.place(at: CGPoint(x: rtl ? bounds.maxX - p.x - w : bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
+        }
     }
 }

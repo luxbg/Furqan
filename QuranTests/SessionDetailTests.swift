@@ -25,6 +25,16 @@ final class SessionDetailTests: XCTestCase {
         MistakeRecord(flat: f, expected: db.flatWords[f].rawWord, heard: heard, type: type)
     }
 
+    func testTranscriptTones() {
+        let a = flat(32, 1, 1), b = flat(32, 1, 2), c = flat(32, 1, 3)
+        var r = record([mistake(b, heard: "x"), mistake(c, heard: nil, .skipped)])
+        XCTAssertTrue(SessionDetail(record: r, database: db).transcript.isEmpty)
+        r.heard = [HeardWord(flat: a, text: "ا", audioOffset: 1), HeardWord(flat: b, text: "x", audioOffset: nil), HeardWord(flat: c, text: "y", audioOffset: nil)]
+        XCTAssertEqual(SessionDetail(record: r, database: db).transcript.map(\.tone), [.matched, .wrong, .skipped])
+        r.words[0].markedCorrect = true
+        XCTAssertEqual(SessionDetail(record: r, database: db).transcript.map(\.tone), [.matched, .matched, .skipped])
+    }
+
     // MARK: Grouping and reasons
 
     func testGroupsByVerseInReadingOrder() {
