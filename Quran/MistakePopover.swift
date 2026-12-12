@@ -76,7 +76,7 @@ struct MistakeCard: View {
     var actions: MistakeActions?
     var close: () -> Void = {}
 
-    var heardText: LocalizedStringKey? { info.heard.isEmpty ? "Not recited" : nil }
+    var heardText: LocalizedStringKey? { info.reason == .correct ? nil : info.heard.isEmpty ? "Not recited" : nil }
 
     var body: some View {
         VStack(spacing: 4) {
@@ -85,26 +85,26 @@ struct MistakeCard: View {
                     .textCase(.uppercase)
                     .font(.caption.weight(.semibold))
                     .tracking(0.6)
-                    .foregroundStyle(actions?.marked == true ? Theme.good : Theme.bad)
-                Text(info.expected)
-                    .font(.custom(MistakePopover.uthmaniFontName, size: 40))
-                    .foregroundStyle(Theme.text)
-                    .environment(\.layoutDirection, .rightToLeft)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(actions?.marked == true ? Theme.good : info.reason == .correct ? Theme.textSecondary : Theme.bad)
+                // The word as the mushaf draws it, not a text font.
+                GlyphText(refs: GlyphPicker.word(flat: info.flat, tone: info.reason == .correct ? .normal : .red, database: RecitationResources.database()),
+                          px: 40, wraps: false, accessibilityText: info.expected)
+                    .frame(maxWidth: .infinity)
             }
-            HStack(spacing: 6) {
-                if let heardText {
-                    Text(heardText).foregroundStyle(Theme.textSecondary)
-                } else {
+            if !info.recent.isEmpty {
+                HStack(spacing: 6) {
                     Text("You said").foregroundStyle(Theme.textSecondary)
-                    Text(info.heard)
-                        .font(.custom(MistakePopover.uthmaniFontName, size: 22))
-                        .foregroundStyle(Theme.bad)
+                    Text(info.recent.joined(separator: " "))
+                        .font(.custom(MistakePopover.uthmaniFontName, size: 20))
+                        .foregroundStyle(info.reason == .correct ? Theme.text : Theme.bad)
                         .environment(\.layoutDirection, .rightToLeft)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 }
+                .font(.callout)
+            } else if let heardText {
+                Text(heardText).foregroundStyle(Theme.textSecondary).font(.callout)
             }
-            .font(.callout)
             if let actions {
                 HStack(spacing: 6) {
                     if let hear = actions.hear { pill("Hear it", Theme.text, systemImage: "play.fill", hear) }

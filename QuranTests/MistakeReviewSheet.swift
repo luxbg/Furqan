@@ -19,7 +19,7 @@ struct MistakeReviewSheet {
         switch reason {
         case .wrongWord: s.committed.attempts = [Attempt(flat: flat, heard: "الكتاب", start: 0, end: 1)]
         case .vowelMarks: s.committed.attempts = [Attempt(flat: flat, heard: "الحِمد", start: 0, end: 1)]
-        case .skipped, .hinted: break
+        case .skipped, .hinted, .correct: break
         }
         return try #require(MistakeInfo(flat: flat, snapshot: s, database: db))
     }
@@ -46,3 +46,23 @@ struct MistakeReviewSheet {
     }
 }
 #endif
+
+@Suite struct HeardWindowTests {
+    private func snapshot(_ flats: [Int]) -> TrackerSnapshot {
+        var s = TrackerSnapshot()
+        s.heard = flats.enumerated().map { Attempt(flat: $1, heard: "w\($1)", start: $0, end: $0 + 1) }
+        return s
+    }
+
+    @Test func lastFourUpToTheWord() {
+        #expect(MistakeInfo.recent(5, snapshot([1, 2, 3, 4, 5, 6])) == ["w2", "w3", "w4", "w5"])
+    }
+
+    @Test func skippedWordTakesTheWordThatSkippedIt() {
+        #expect(MistakeInfo.recent(3, snapshot([1, 2, 4, 5])) == ["w1", "w2", "w4"])
+    }
+
+    @Test func notHeardYetShowsTheLastFew() {
+        #expect(MistakeInfo.recent(9, snapshot([1, 2, 3, 4, 5])) == ["w2", "w3", "w4", "w5"])
+    }
+}

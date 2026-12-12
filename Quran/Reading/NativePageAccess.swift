@@ -12,12 +12,15 @@ nonisolated struct MistakeSpot: Equatable {
     var rect: CGRect { box.applying(toView) }
 
     /// A word marked correct (7) is still a spot: VoiceOver and Tab reach it, and its popover offers Undo.
+    /// Any word read so far can be tapped (to see what was heard); only mistakes are VoiceOver and Tab stops.
+    static func isTappable(_ state: Int) -> Bool { isMistake(state) || state == WordRenderState.visible.rawValue || state == WordRenderState.current.rawValue }
+
     static func isMistake(_ state: Int) -> Bool { state == 2 || state == 3 || state == 8 || state == WordRenderState.fixed.rawValue }
 
     static func spots(scene s: SVGScene, geo: PageGeometry, states: [String: Int]?) -> [MistakeSpot] {
         guard let crop = geo.content else { return [] }
         return (states ?? [:]).compactMap { id, state -> MistakeSpot? in
-            guard isMistake(state), let g = s.groups[id], !g.ops.isEmpty, let box = s.bbox(of: id) else { return nil }
+            guard isTappable(state), let g = s.groups[id], !g.ops.isEmpty, let box = s.bbox(of: id) else { return nil }
             return MistakeSpot(id: id, box: box, toView: geo.transform(of: g.ops.lowerBound, in: s).concatenating(crop.transform))
         }
     }
@@ -44,7 +47,7 @@ final class NativePageModel {
     private let memo = GeometryMemo()
 
     func spots(size: CGSize, scale: CGFloat) -> [MistakeSpot] {
-        guard let scene, size.width > 0, states?.values.contains(where: MistakeSpot.isMistake) == true else { return [] }  // no geometry work on a page with no mistakes
+        guard let scene, size.width > 0, states?.values.contains(where: MistakeSpot.isTappable) == true else { return [] }  // no geometry work on a page nothing was read on
         let geo = memo.geometry(scene: scene, page: page, opener: opener, align: align, size: size, scale: scale, phone: phone, band: band)
         return MistakeSpot.spots(scene: scene, geo: geo, states: states)
     }

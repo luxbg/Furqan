@@ -4,6 +4,8 @@ import Foundation
 nonisolated struct MistakeInfo: Equatable {
     enum Reason: Equatable {
         case wrongWord, skipped, vowelMarks
+        /// A word read right: only from a tap on it, to see what the recognizer heard around it.
+        case correct
         /// Shown by the hint key (#44). Only from a saved session: the live popover is for red words.
         case hinted
         /// String-catalog key of the title.
@@ -13,6 +15,7 @@ nonisolated struct MistakeInfo: Equatable {
             case .skipped: "Skipped"
             case .vowelMarks: "Vowel marks"
             case .hinted: "Hint"
+            case .correct: "Correct"
             }
         }
         /// For VoiceOver, which reads plain strings: in the app's language, not the system's.
@@ -25,6 +28,16 @@ nonisolated struct MistakeInfo: Equatable {
     /// Empty when nothing was heard for the word (skipped).
     var heard: String
     var reason: Reason
+    /// The last few words the recognizer heard up to this one, in order (what was said, as opposed to what was written).
+    var recent: [String] = []
+
+    static let recentCount = 4
+    /// The words heard up to the first one settled on `flat` or later (a skipped word is settled by the word that skipped it).
+    static func recent(_ flat: Int, _ snapshot: TrackerSnapshot) -> [String] {
+        let all = snapshot.heard
+        guard let at = all.firstIndex(where: { $0.flat >= flat }) else { return all.suffix(recentCount).map(\.heard) }
+        return all[max(0, at - recentCount + 1)...at].map(\.heard)
+    }
 
     /// nil unless `flat` is a word drawn red or underlined: a mistake, committed or still live. Only reads the snapshot:
     /// the score and the tracker stay as they are.
@@ -45,6 +58,17 @@ nonisolated struct MistakeInfo: Equatable {
         if heard.isEmpty { reason = .skipped }
         else if reads(word) == true { reason = .vowelMarks }
         else { reason = .wrongWord }
+        recent = Self.recent(flat, snapshot)
+    }
+
+    /// A word read right (a tap on it).
+    init?(recited flat: Int, snapshot: TrackerSnapshot, database: QuranDatabase) {
+        guard snapshot.status(of: flat) == .correct, database.flatWords.indices.contains(flat) else { return nil }
+        self.flat = flat
+        expected = database.flatWords[flat].rawWord
+        heard = ""
+        reason = .correct
+        recent = Self.recent(flat, snapshot)
     }
 
     static func isRed(_ flat: Int, _ snapshot: TrackerSnapshot) -> Bool {
@@ -55,9 +79,11 @@ nonisolated struct MistakeInfo: Equatable {
     }
 
     /// The red word drawn with this glyph id on `page` (a joined waw shares its glyph with the next word: the red one wins).
-    init?(svgID: String, page: Int, snapshot: TrackerSnapshot, database: QuranDatabase) {
+    /// `anyWord`: a word read right counts too (a tap), not only a red one (VoiceOver and Tab stops).
+    init?(svgID: String, page: Int, snapshot: TrackerSnapshot, database: QuranDatabase, anyWord: Bool = false) {
         let flats = (database.flatIndicesByPage[page] ?? []).filter { database.slot(atFlatIndex: $0).svgElementIds.contains(svgID) }
-        guard let flat = flats.first(where: { Self.isRed($0, snapshot) }) else { return nil }
-        self.init(flat: flat, snapshot: snapshot, database: database)
+        if let flat = flats.first(where: { Self.isRed($0, snapshot) }) { self.init(flat: flat, snapshot: snapshot, database: database) }
+        else if anyWord, let flat = flats.first { self.init(recited: flat, snapshot: snapshot, database: database) }
+        else { return nil }
     }
 }

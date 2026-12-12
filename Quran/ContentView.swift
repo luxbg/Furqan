@@ -243,7 +243,7 @@ struct ContentView: View {
         if PhoneLayout.isPhone, !overlayRouter.isOpen { PhoneClock().padding(.top, band > 0 ? PhoneLayout.clockCentre(height: size.height, band: band) - 7 : 3).allowsHitTesting(false) }
     }
     .overlay(alignment: .bottom) {
-        PageStripDock(page: rightPage, position: PageStripSync.position(rightPage: rightPage, step: pageStep, dragOffset: dragOffset, width: containerWidth),
+        PageStripDock(page: rightPage, position: stripPosition,
                       step: pageStep, returnPage: returnPage, go: jump(to:), goBack: goBack, browse: $stripBrowse, visible: showsStrip)
             // A far jump glides on the page's own spring; a drag or a turn moves it through dragOffset, which is that spring already.
             .animation(reduceMotion ? nil : DragPhysics.commitSpring, value: rightPage)
@@ -554,15 +554,15 @@ struct ContentView: View {
     private func showMistake(id: String, page: Int, rect: CGRect, in view: PlatformView) -> Bool {
         #if os(macOS)
         guard let snapshot = recitationBar.tracking,
-              let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
-        MistakePopover.show(info, relativeTo: rect, of: view, actions: reviewActions(flat: info.flat))
-        if hints.active == .redWord { actedOnHint(.redWord) }
+              let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database, anyWord: true) else { return false }
+        MistakePopover.show(info, relativeTo: rect, of: view, actions: info.reason == .correct ? nil : reviewActions(flat: info.flat))
+        if hints.active == .redWord && info.reason != .correct { actedOnHint(.redWord) }
         return true
         #else
         guard PhoneLayout.isPhone, let snapshot = recitationBar.tracking,
-              let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database) else { return false }
-        phoneMistake = PhoneMistake(info: info, actions: reviewActions(flat: info.flat))
-        if hints.active == .redWord { actedOnHint(.redWord) }
+              let info = MistakeInfo(svgID: id, page: page, snapshot: snapshot, database: Self.database, anyWord: true) else { return false }
+        phoneMistake = PhoneMistake(info: info, actions: info.reason == .correct ? nil : reviewActions(flat: info.flat))
+        if hints.active == .redWord && info.reason != .correct { actedOnHint(.redWord) }
         return true
         #endif
     }
@@ -807,11 +807,31 @@ struct ContentView: View {
         }
     }
 
+    private var stripPosition: CGFloat { PageStripSync.position(rightPage: rightPage, step: pageStep, dragOffset: dragOffset, width: containerWidth) }
+
     #if os(macOS)
+    /// Two-finger swipe over the strip: the pages follow the fingers, and the page under the middle opens when they lift.
+    private func scrollStrip(_ event: NSEvent) -> NSEvent? {
+        guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) || event.phase == .ended || event.phase == .cancelled else { return event }
+        if event.momentumPhase != [] { return nil }
+        if event.phase == .ended || event.phase == .cancelled {
+            jump(to: PageStripSync.nearest(centre: stripPosition + stripBrowse))
+            return nil
+        }
+        let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1  // as a drag: the strip follows the fingers
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            stripBrowse = PageStripSync.clamped(browse: stripBrowse - sign * event.scrollingDeltaX / PageStrip.pitch, position: stripPosition)
+        }
+        return nil
+    }
+
     /// Two-finger trackpad swipe. Content follows the fingers (same sign
     /// as a drag), whatever the "natural scrolling" setting.
     private func handleScroll(_ event: NSEvent) -> NSEvent? {
-        guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen, !(pointerOverStrip && showsStrip) else { return event }
+        if event.hasPreciseScrollingDeltas, pointerOverStrip, showsStrip, !overlayRouter.isOpen { return scrollStrip(event) }
+        guard event.hasPreciseScrollingDeltas, containerWidth > 0, !overlayRouter.isOpen else { return event }
         if event.phase == .began {
             scrollTranslation = 0
             scrollVelocity = 0
