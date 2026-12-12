@@ -6309,6 +6309,23 @@
           }
         }
       }
+    },
+    "Correct": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correct"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صحيحة"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

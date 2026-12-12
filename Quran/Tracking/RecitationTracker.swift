@@ -121,6 +121,8 @@ nonisolated struct TrackerSnapshot: Equatable {
     var statuses: [Int: WordStatus] = [:]
     /// What was heard for each red word, committed or not yet (a live mistake has no committed attempt).
     var liveAttempts: [Attempt] = []
+    /// Every committed word the recognizer heard, with the last word of the reference it settled (right or wrong), in order.
+    var heard: [Attempt] = []
 
     /// Locating: `hidden`. Tracking: `shown` before the bound and for head words, `hidden` for untouched words.
     /// Finished: never `hidden` or a mistake status: untouched words are `shown`, red words are `correctAfterMistake`.
@@ -180,6 +182,7 @@ nonisolated struct RecitationTracker {
     private var live = State()
     private var endSample: Sample = 0
     private var offsets: [Int: Sample] = [:]
+    private var heardLog: [Attempt] = []
     private var lastCommitted: ASRWord?
     private var lastCommittedWindow = 0
     private var tail: [Item] = []
@@ -292,6 +295,7 @@ nonisolated struct RecitationTracker {
         for flat in hinted { statuses[flat] = .hinted }
         out.statuses = statuses
         out.liveAttempts = live.attempts
+        out.heard = heardLog
         if phase == .tracking {
             let repeating = live.repeatPtr.flatMap { $0 < cursor ? $0 - 1 : nil }
             let current = repeating ?? cursor - 1
@@ -368,6 +372,8 @@ nonisolated struct RecitationTracker {
             step(&s, words, 0, isLast: false)
             TrackLog.log("[track] commit «\(item.word.text)» \(TrackLog.seconds(item.word.start)): \(describe(committed, s))")
             stamp(s, over: committed, at: item.word.start)
+            let settled = s.revealed.union(s.mistakeWords).subtracting(committed.revealed).subtracting(committed.mistakeWords)
+            if let flat = settled.max() { heardLog.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end)) }
             committed = s
             stuck.formUnion(s.revealed)
         } else if isKept {

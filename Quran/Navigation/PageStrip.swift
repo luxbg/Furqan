@@ -159,7 +159,7 @@ struct PageStrip: View, Animatable {
 
     var body: some View {
         let centre = position + browse
-        let lit = PageStripSync.lit(position: position, step: step)
+        let lit = PageStripSync.lit(position: centre, step: step)  // the highlight stays in the middle; the pages under it change
         GeometryReader { geometry in
             let reach = Int((geometry.size.width / 2 / Self.pitch).rounded(.up)) + 3  // a few past the ends, so none arrives in view
             let middle = PageStripSync.nearest(centre: centre)
@@ -214,9 +214,8 @@ struct PageStrip: View, Animatable {
             .onEnded { value in
                 let from = dragFrom ?? browse
                 dragFrom = nil
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.5)) {
-                    setBrowse(PageStripSync.clamped(browse: from - value.predictedEndTranslation.width / Self.pitch, position: position))
-                }
+                // The page under the middle opens where the strip would come to rest.
+                go(PageStripSync.nearest(centre: position + PageStripSync.clamped(browse: from - value.predictedEndTranslation.width / Self.pitch, position: position)))
                 Task { @MainActor in dragged = false }  // after the button has seen the release
             }
     }
