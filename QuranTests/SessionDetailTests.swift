@@ -25,6 +25,14 @@ final class SessionDetailTests: XCTestCase {
         MistakeRecord(flat: f, expected: db.flatWords[f].rawWord, heard: heard, type: type)
     }
 
+    func testTranscriptFlowsRightToLeft() {
+        let z = CGSize(width: 40, height: 20)
+        let (p, h) = FlowLayout.origins(Array(repeating: z, count: 5), width: 100, spacing: 8)  // two per row
+        XCTAssertEqual(p.map(\.x), [60, 12, 60, 12, 60])  // word 1 at the right edge, next to its left
+        XCTAssertEqual(p.map(\.y), [0, 0, 28, 28, 56])
+        XCTAssertEqual(h, 76)
+    }
+
     func testTranscriptTones() {
         let a = flat(32, 1, 1), b = flat(32, 1, 2), c = flat(32, 1, 3)
         var r = record([mistake(b, heard: "x"), mistake(c, heard: nil, .skipped)])

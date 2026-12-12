@@ -314,7 +314,6 @@ struct SessionDetailScreen: View {
                     } else { word }
                 }
             }
-            .environment(\.layoutDirection, .rightToLeft)
         }
     }
 
@@ -457,26 +456,25 @@ struct ScoreRing: View {
     }
 }
 
-/// Wraps its children into rows from the leading edge (right in RTL).
-private struct FlowLayout: Layout {
+/// Wraps its children into rows starting at the right edge (Arabic reading order). The direction is fixed here, not read from the
+/// environment, so the app language cannot flip it.
+struct FlowLayout: Layout {
     var spacing: CGFloat
-    private func place(_ subviews: Subviews, width: CGFloat) -> (points: [CGPoint], height: CGFloat) {
+    /// Top-left origin of each size, first item rightmost, rows flowing down.
+    static func origins(_ sizes: [CGSize], width: CGFloat, spacing: CGFloat) -> (points: [CGPoint], height: CGFloat) {
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, pts: [CGPoint] = []
-        for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
+        for s in sizes {
             if x > 0, x + s.width > width { x = 0; y += row + spacing; row = 0 }
-            pts.append(CGPoint(x: x, y: y)); x += s.width + spacing; row = max(row, s.height)
+            pts.append(CGPoint(x: width - x - s.width, y: y)); x += s.width + spacing; row = max(row, s.height)
         }
         return (pts, y + row)
     }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.width ?? 0, height: place(subviews, width: proposal.width ?? .infinity).height)
+        let w = proposal.width ?? 0
+        return CGSize(width: w, height: Self.origins(subviews.map { $0.sizeThatFits(.unspecified) }, width: w, spacing: spacing).height)
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let rtl = subviews.layoutDirection == .rightToLeft
-        for (v, p) in zip(subviews, place(subviews, width: bounds.width).points) {
-            let w = v.sizeThatFits(.unspecified).width
-            v.place(at: CGPoint(x: rtl ? bounds.maxX - p.x - w : bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
-        }
+        let p = Self.origins(subviews.map { $0.sizeThatFits(.unspecified) }, width: bounds.width, spacing: spacing).points
+        for (v, o) in zip(subviews, p) { v.place(at: CGPoint(x: bounds.minX + o.x, y: bounds.minY + o.y), proposal: .unspecified) }
     }
 }
