@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import Quran
 
@@ -16,6 +17,25 @@ struct PageStripTests {
             art += svg.matches(of: line).map { [page, Int($0.1)!] }
         }
         #expect(art == index.surahs.map { [$0.headerPage, $0.headerLine] })
+    }
+
+    /// Each Go to row lands on the page of the verse it names, read straight from the text database.
+    @Test func rowsLandWhereTheyStart() throws {
+        let store = QuranPageStore()
+        _ = store
+        var db: OpaquePointer?
+        let url = try #require(Bundle.main.url(forResource: "quran", withExtension: "sqlite"))
+        #expect(sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        func page(_ sql: String) -> Int {
+            var st: OpaquePointer?
+            sqlite3_prepare_v2(db, sql, -1, &st, nil)
+            defer { sqlite3_finalize(st) }
+            return sqlite3_step(st) == SQLITE_ROW ? Int(sqlite3_column_int(st, 0)) : -1
+        }
+        for s in index.surahs { #expect(s.page == page("SELECT MIN(start_page) FROM ayahs WHERE surah = \(s.number)"), "surah \(s.number)") }
+        for j in 1...30 { #expect(index.firstRub(juz: j).page == page("SELECT MIN(start_page) FROM ayahs WHERE juz_number = \(j)"), "juz \(j)") }
+        for r in index.rubs { #expect(r.page == page("SELECT MIN(start_page) FROM ayahs WHERE rub_el_hizb_number = \(r.number)"), "rub \(r.number)") }
     }
 
     @Test func rubsAndPlaces() {

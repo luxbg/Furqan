@@ -159,16 +159,21 @@ struct PageStrip: View, Animatable {
 
     var body: some View {
         let centre = position + browse
+        let mid = centre + CGFloat(step - 1) / 2  // a spread's middle lies between its two pages
         let lit = PageStripSync.lit(position: centre, step: step)  // the highlight stays in the middle; the pages under it change
         GeometryReader { geometry in
             let reach = Int((geometry.size.width / 2 / Self.pitch).rounded(.up)) + 3  // a few past the ends, so none arrives in view
             let middle = PageStripSync.nearest(centre: centre)
             ZStack {
                 ForEach(max(1, middle - reach)...min(PageIndex.pageCount, middle + reach), id: \.self) { page in
+                    let x = (mid - CGFloat(page)) * Self.pitch
                     thumbnail(page, lit: lit.contains(page))
                         // The mushaf runs right to left: higher pages lie to the left.
-                        .offset(x: (centre - CGFloat(page)) * Self.pitch)
+                        .offset(x: x)
+                        // A clip does not clip clicks: a thumbnail out of view would take the buttons' clicks beside the strip.
+                        .allowsHitTesting(abs(x) <= geometry.size.width / 2 - Self.pitch / 2)
                 }
+                highlight(lit)
             }
             .frame(width: geometry.size.width, height: Self.height)
         }
@@ -191,13 +196,33 @@ struct PageStrip: View, Animatable {
             guard !dragged else { return }  // a drag that ends over a thumbnail is not a tap on it
             go(page)
         } label: {
-            PageThumbnail(marks: index.marks(page: page), number: lit ? text.pageDigits(page) : nil)
+            PageThumbnail(marks: index.marks(page: page), number: nil)
                 .frame(width: PageThumbnail.size.width, height: Self.height)
                 .contentShape(Rectangle().inset(by: -(Self.pitch - PageThumbnail.size.width) / 2))
         }
         .buttonStyle(ThumbnailButtonStyle())
         .accessibilityLabel(Text(verbatim: text.thumbnailLabel(page: page, index: index)))
         .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+
+    /// The lit page or spread, fixed in the middle while the thumbnails slide under it.
+    private func highlight(_ lit: [Int]) -> some View {
+        let width = CGFloat(step - 1) * Self.pitch + PageThumbnail.size.width
+        return ZStack {
+            RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.goldInk, lineWidth: 2)
+                .frame(width: width + 4, height: PageThumbnail.size.height + 4)
+            ForEach(lit, id: \.self) { page in
+                Text(verbatim: text.pageDigits(page))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.onGold)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: PageThumbnail.size.width, height: PageThumbnail.tabHeight)
+                    .background(UnevenRoundedRectangle(bottomLeadingRadius: 6, bottomTrailingRadius: 6).fill(Theme.gold))
+                    .offset(x: (CGFloat(lit[0]) + CGFloat(step - 1) / 2 - CGFloat(page)) * Self.pitch,
+                            y: (PageThumbnail.size.height - PageThumbnail.tabHeight) / 2)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     /// Dragging the strip browses it: the page stays until a page is tapped.
@@ -209,13 +234,13 @@ struct PageStrip: View, Animatable {
                 dragFrom = from
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
-                withTransaction(transaction) { setBrowse(PageStripSync.clamped(browse: from - value.translation.width / Self.pitch, position: position)) }
+                withTransaction(transaction) { setBrowse(PageStripSync.clamped(browse: from + value.translation.width / Self.pitch, position: position)) }
             }
             .onEnded { value in
                 let from = dragFrom ?? browse
                 dragFrom = nil
                 // The page under the middle opens where the strip would come to rest.
-                go(PageStripSync.nearest(centre: position + PageStripSync.clamped(browse: from - value.predictedEndTranslation.width / Self.pitch, position: position)))
+                go(PageStripSync.nearest(centre: position + PageStripSync.clamped(browse: from + value.predictedEndTranslation.width / Self.pitch, position: position)))
                 Task { @MainActor in dragged = false }  // after the button has seen the release
             }
     }
