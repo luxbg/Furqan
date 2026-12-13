@@ -134,6 +134,8 @@ nonisolated final class RecitationSession {
 
             self.tracker = tracker
             self.asr = makeASR()
+            let reference = RecitationResources.reference()
+            asr?.expected = { [weak self] in Self.expected(around: self?.published?.cursor, in: reference) }
             while !Task.isCancelled {
                 didFeed = false
                 tick()
@@ -174,6 +176,13 @@ nonisolated final class RecitationSession {
             _ = session.persisted.wait(timeout: .now() + 3)
         }
         RecitationResources.shutdown()
+    }
+
+    /// Words the ASR may re-check a doubtful word against: a few before the cursor (repeats) and the next ones. The
+    /// published cursor lags the ASR by up to one update, hence the reach ahead.
+    static func expected(around cursor: Int?, in reference: TrackerReference) -> [String] {
+        guard let cursor else { return [] }
+        return reference.words[max(0, cursor - 3)..<min(reference.words.count, cursor + 6)].map(\.plain)
     }
 
     private func tick() {

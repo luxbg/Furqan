@@ -14,10 +14,15 @@ final class ReplayTests: XCTestCase {
         let reference = TrackerReference(database: database)
         let model = CausalWhisperModel()!
         let asr = Tier0ASR(model: model, shadowModel: CausalWhisperModel(sharing: model)!)
+        asr.noiseSource = SplitMix64(state: 42)  // two runs differ only by what changed between them
         var detector = SilenceDetector(config: .live)
         var config = TrackerConfig.live
         config.strictness = ProcessInfo.processInfo.environment["QURAN_STRICTNESS"].flatMap(StrictnessLevel.init(rawValue:)) ?? .strict
         var tracker = RecitationTracker(reference: reference, config: config)
+        // like the session: re-check doubtful words against the words around the cursor (QURAN_RECHECK=0 = off, for A/B)
+        let env = ProcessInfo.processInfo.environment
+        if let m = env["QURAN_RECHECK_MARGIN"].flatMap(Float.init) { Tier0ASR.recheckMargin = m }
+        if env["QURAN_RECHECK"] != "0" { asr.expected = { RecitationSession.expected(around: tracker.snapshot.cursor, in: reference) } }
         var events: [RecordedEvent] = []
         for lo in stride(from: 0, to: samples.count, by: 1_600) {
             let chunk = Array(samples[lo..<min(lo + 1_600, samples.count)])
