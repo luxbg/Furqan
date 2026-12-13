@@ -589,7 +589,9 @@ nonisolated final class Tier0ASR {
 
     /// Same harakat and shadda letter by letter, whatever the letters (dagger alefs aside: the model leaves them out).
     static func sameMarks(_ a: String, _ b: String) -> Bool {
-        let x = ArabicMatch.parse(a).filter { !$0.isDagger }, y = ArabicMatch.parse(b).filter { !$0.isDagger }
+        // a long vowel's letter (ا و ي ى with no mark) carries no haraka: the model drops it (عَامِلُونَ heard as عَمِلُونَ)
+        let marks = { (w: String) in ArabicMatch.parse(w).filter { !$0.isDagger && !($0.vowel == nil && !$0.shadda && "اويى".unicodeScalars.contains($0.letter)) } }
+        let x = marks(a), y = marks(b)
         return x.count == y.count && zip(x, y).allSatisfy { $0.vowel == $1.vowel && $0.shadda == $1.shadda }
     }
 

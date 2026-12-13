@@ -6,13 +6,14 @@ final class RecheckTests: XCTestCase {
     func testLetterSwapKeepsMarks() {
         XCTAssertTrue(Tier0ASR.sameMarks("مَمْلُونٍ", "مَمْنُونٍ"))  // ل for ن: may be re-read
         XCTAssertTrue(Tier0ASR.sameMarks("كَأَلْ", "كَأَنْ"))
+        XCTAssertTrue(Tier0ASR.sameMarks("عَمِلُونَ", "عَامِلُونَ"))  // long alif dropped: the audio decides
     }
 
     func testWrongHarakaIsNotReRead() {
         XCTAssertFalse(Tier0ASR.sameMarks("نَصْبٌ", "نَصَبٌ"))     // sukun for fatha
         XCTAssertFalse(Tier0ASR.sameMarks("مَمْلُونُ", "مَمْنُونٍ"))  // damma for kasratan, with the swap
         XCTAssertFalse(Tier0ASR.sameMarks("أَعَدَ", "أَشَدَّ"))     // shadda missing
-        XCTAssertFalse(Tier0ASR.sameMarks("مِنْهُمْ", "مِنْكُمْ" + "ا"))  // a letter more
+        XCTAssertFalse(Tier0ASR.sameMarks("مِنْهُمْ", "مِنْكُمْ" + "ب"))  // a letter more
     }
 
     func testMergeMustBridgeBothWords() {
