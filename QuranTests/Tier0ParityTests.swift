@@ -50,6 +50,33 @@ final class Tier0ParityTests: XCTestCase {
         }
     }
 
+    /// A busy machine pushes seconds at once: the words must match small pushes, none dropped at a join (decoding once per
+    /// push lost 2/3 of a recording this way).
+    func testBigPushesDropNoWords() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["QURAN_E2E"] == "1", "set QURAN_E2E=1")
+        let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let model = CausalWhisperModel()!, shadow = CausalWhisperModel(sharing: model)!
+        let samples = try WAVLoader.load(url: tests.appendingPathComponent(Self.fixtures[0].1)) + [Float](repeating: 0, count: 16_000)
+        let expected = try String(contentsOf: tests.appendingPathComponent("Fixtures/tier0/correct.txt"), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace).map(String.init)
+        let asr = Tier0ASR(model: model, shadowModel: shadow, tuning: .tests)
+        var final: [String] = [], tail: [String] = [], joins: [Int] = [], window = 0
+        for lo in stride(from: 0, to: samples.count, by: 48_000) {
+            let all = asr.updates(Array(samples[lo..<min(lo + 48_000, samples.count)]))
+            XCTAssertEqual(Set(all.map(\.windowID)).count, all.count, "one update per window, so the tracker sees every handover")
+            for u in all {
+                if u.windowID != window { joins.append(final.count); window = u.windowID }
+                final += u.final.map(\.text)
+                tail = u.tentative.map(\.text)
+            }
+        }
+        XCTAssertGreaterThan(asr.handovers, 0, "fixture too short to test a join")
+        let words = final + tail
+        let d = Self.diff(words, expected)
+        XCTAssertTrue(d.deleted.isEmpty && d.inserted.isEmpty, "\(d)")
+        for i in d.substituted { XCTAssertTrue(joins.contains { abs($0 - i) <= 8 }, "word \(i) differs away from a join: \(words[i])") }
+    }
+
     /// Levenshtein alignment: indices in `a` substituted/inserted, indices in `b` deleted.
     static func diff(_ a: [String], _ b: [String]) -> (substituted: [Int], inserted: [Int], deleted: [Int]) {
         var d = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
