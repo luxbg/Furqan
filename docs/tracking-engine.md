@@ -27,7 +27,7 @@
 
 **Waqf**
 - Silence detection on raw audio by energy: adaptive floor (rolling low percentile) + margin, hysteresis, minimum duration ~100 ms, so qalqalah and stop-consonant closures don't count.
-- At a stop word: ignore the final harakah, accept tanween fath → alef, tanween damm/kasr → sukun, ta marbuta → ha. Otherwise check the final harakah strictly.
+- At a stop word: ignore a missing final harakah (a different explicit vowel is still wrong), accept tanween fath → alef, tanween damm/kasr → sukun, ta marbuta → ha. Otherwise check the final harakah strictly.
 - Store the stop label by word index so it survives revisions.
 - While the last tail word has no silence after it yet, judge provisionally and re-judge.
 
@@ -99,7 +99,7 @@ Tracker: phase (.locating | .tracking | .finished), committed: State, tail: [ASR
 - Wrong letters → mistake. Wrong marks on a non-final letter → mistake.
 - Final letter:
   - `.connected`: exact.
-  - `.stop`: ignore the final marks; accept tanween fath → ا (including هُدًى → هُدَى/هُدَا), tanween damm/kasr → sukun or none, ة → ه.
+  - `.stop`: ignore a missing final mark (another explicit vowel is a mistake); accept tanween fath → ا (including هُدًى → هُدَى/هُدَا), tanween damm/kasr → sukun or none, ة → ه.
   - `.provisionalEnd`: passes connected → correct; passes only as stop → `pending`; otherwise mistake.
 
 **Fragments — `isFragment(w, ref)`**: `w` is a shorter letter-prefix of `ref`, all its marks match, and its last letter has `ref`'s mark, no mark, or sukun (a cut-off word often ends that way).

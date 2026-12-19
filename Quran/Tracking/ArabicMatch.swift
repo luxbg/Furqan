@@ -96,7 +96,8 @@ nonisolated enum ArabicMatch {
         case .connected:
             return exact(heard, ref, whitelist) ? .correct : .mistake
         case .stop:
-            return stopForm(heard, ref, whitelist) ? .correct : .mistake
+            // A stop drops the final vowel, but another vowel clearly said (وَسَبْعَ for وَسَبْعِ) is still wrong.
+            return stopForm(heard, ref, whitelist) && !finalVowelDiffers(heard, ref) ? .correct : .mistake
         case .provisionalEnd:
             if exact(heard, ref, whitelist) { return .correct }
             return stopForm(heard, ref, whitelist) ? .pending : .mistake
@@ -114,6 +115,20 @@ nonisolated enum ArabicMatch {
             }
         }
         return true
+    }
+
+    /// The heard word ends in an explicit vowel that is not the reference's (tanween counts as its vowel).
+    static func finalVowelDiffers(_ heard: [LetterCluster], _ ref: [LetterCluster]) -> Bool {
+        func base(_ v: LetterCluster.Vowel?) -> LetterCluster.Vowel? {
+            switch v {
+            case .fathatan: return .fatha
+            case .dammatan: return .damma
+            case .kasratan: return .kasra
+            default: return v
+            }
+        }
+        guard let h = base(heard.last?.vowel), h != .sukun, let r = base(ref.last?.vowel) else { return false }
+        return h != r
     }
 
     /// At a stop: final marks ignored, tanween fath read as alif, ta marbuta as ha.

@@ -582,6 +582,11 @@ nonisolated struct RecitationTracker {
 
         // 3. Sticky positive: a revision of a revealed word is never a mistake. It may now be the next word instead.
         if let flat = s.sticky[item.ordinal] {
+            // Revealed live on a stop (a dip in the voice, e.g. ع before its vowel): a final vowel the finished word clearly has still counts.
+            if flat == s.cursor, stopLabel[flat] == true, sameLetters(w, flat), refs(flat).allSatisfy({ ArabicMatch.finalVowelDiffers(w, $0) }) {
+                s.mistakeWords.insert(flat)
+                s.attempts.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end))
+            }
             // The revision may now cover this word and the next (merged): reveal both, never red the sticky word.
             if flat == s.cursor, s.cursor + 1 < ref.count {
                 var m = s

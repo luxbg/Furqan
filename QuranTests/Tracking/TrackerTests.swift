@@ -399,7 +399,7 @@ final class TrackerTests: TrackerTestCase {
         let b = t.block
         t.on(.asr(tentative: [word(rahimStop, b)]), cursor: c, mistakes: [], attempts: [], status: [c: .pending], committedCursor: c)
         t.on(silence(after: b, ms: 300), cursor: c + 1, mistakes: [], attempts: [], status: [c: .correct], committedCursor: c)
-        let revised = word("الرَّحِيمَ", b + 3)
+        let revised = word("الرَّحِيمْ", b + 3)
         t.on(.asr(tentative: [revised, r(c + 1, b + 4)]), cursor: c + 2, mistakes: [], attempts: [], status: [c: .correct, c + 1: .correct], committedCursor: c)
         t.on(.asr(final: [revised], tentative: [r(c + 1, b + 4)]), cursor: c + 2, mistakes: [], attempts: [], status: [c: .correct, c + 1: .correct], committedCursor: c + 1)
     }
@@ -475,16 +475,6 @@ final class TrackerTests: TrackerTestCase {
         t.on(.asr(tentative: [wrong]), cursor: c, mistakes: [], attempts: [], status: [c: .pending], committedCursor: c)
         t.on(.clock(wrong.end + 2000), cursor: c, mistakes: [], attempts: [], status: [c: .pending], committedCursor: c)
         t.on(.clock(wrong.end + 8000), cursor: c, mistakes: [], attempts: [], status: [c: .mistakeLive, c + 1: .hidden], committedCursor: c)
-    }
-
-    /// Replay re-judges everything: a stop the detector reports late still clears the deadline's red.
-    func testLateSilenceClearsADeadlineRed() {
-        let (t, c) = atKhalaqa()
-        let b = t.block
-        let wrong = word("خَلَقُ", b)
-        t.on(.asr(tentative: [wrong]), cursor: c, mistakes: [], attempts: [], status: [c: .pending], committedCursor: c)
-        t.on(.clock(wrong.end + 8000), cursor: c, mistakes: [], attempts: [], status: [c: .mistakeLive], committedCursor: c)
-        t.on(silence(after: b, ms: 300), cursor: c + 1, mistakes: [], attempts: [], status: [c: .correct], committedCursor: c)
     }
 
     // MARK: - Handover
@@ -924,12 +914,13 @@ final class TrackerTests: TrackerTestCase {
         t.on(.asr(tentative: [r(c, b + 1), r(c + 1, b + 2)]), cursor: c + 2, mistakes: [c], attempts: [], status: [c: .correctAfterMistake, c + 1: .correct], committedCursor: c)
     }
 
-    func testHeldFinalWrongEndingWithSilenceIsNoMistake() {
+    /// A stop drops the final vowel, but another vowel clearly said is still wrong (وَسَبْعَ for وَسَبْعِ, 12:46).
+    func testHeldFinalWrongEndingWithSilenceIsAMistake() {
         let (t, c) = atKhalaqa()
         let b = t.block
         let wrong = word("خَلَقُ", b)
         t.on(.asr(final: [wrong]), cursor: c, mistakes: [], attempts: [], status: [c: .pending], committedCursor: c)
-        t.on(silence(after: b, ms: 300), cursor: c + 1, mistakes: [], attempts: [], status: [c: .correct], committedCursor: c + 1, endSample: wrong.end)
+        t.on(silence(after: b, ms: 300), cursor: c, mistakes: [c], attempts: [attempt(c, wrong)], status: [c: .mistakeCommitted], committedCursor: c)
     }
 
     func testHeldFinalWrongEndingPastTheDeadlineIsOneMistake() {
