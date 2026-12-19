@@ -554,7 +554,7 @@ nonisolated final class Tier0ASR {
     var expected: (() -> [String])?
     /// Nats an expected reading may score below what was heard and still replace it. On 14 of the owner's sessions (1,357
     /// re-checks) ASR slips scored 0-3.3 below, real reciter slips 9.5 and more, nothing in between.
-    static var recheckMargin: Float = 5
+    static var recheckMargin: Float = 5  // vowel re-checks on 57 sessions: slips scored 0.4-3.3 below, confident readings 9+, nothing in between
     private static let recheckFollow = 4      // tokens after the word that both readings must also explain
 
     /// A final word whose letters match no expected word gets a second look: each expected word, and each pair of them
@@ -579,7 +579,7 @@ nonisolated final class Tier0ASR {
             guard !tokens.isEmpty, let s = score(tokens + follow, at: range.lowerBound, in: w) else { continue }
             if best == nil || s > best!.score { best = (s, texts, tokens.count) }
         }
-        print("[tier0] recheck «\(heard.text)» \(base) best \(best.map { "«\($0.texts.joined(separator: " "))» \($0.score)" } ?? "-")")
+        print("[tier0] recheck \(same.isEmpty ? "letters" : "vowel") «\(heard.text)» \(base) best \(best.map { "«\($0.texts.joined(separator: " "))» \($0.score)" } ?? "-")")
         guard let best, best.score >= base - Self.recheckMargin else { return [heard] }
         // the heard span is split evenly; confidence = the reading's mean token probability
         let p = exp(best.score / Float(best.count + follow.count))

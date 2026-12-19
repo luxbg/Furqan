@@ -127,7 +127,8 @@ nonisolated enum ArabicMatch {
             default: return v
             }
         }
-        guard let h = base(heard.last?.vowel), h != .sukun, let r = base(ref.last?.vowel) else { return false }
+        // a reference that ends in sukun (مِنْ, لَهُمْ) is read with any vowel before a following alif-lam: nothing to differ from
+        guard let h = base(heard.last?.vowel), h != .sukun, let r = base(ref.last?.vowel), r != .sukun else { return false }
         return h != r
     }
 

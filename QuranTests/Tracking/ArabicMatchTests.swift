@@ -144,6 +144,7 @@ final class ArabicMatchTests: XCTestCase {
         check("خَلَقُ", "خَلَقَ", .stop, .mistake)  // another vowel clearly said is wrong even at a stop
         check("وَسَبْعَ", "وَسَبْعِ", .stop, .mistake)
         check("بَقَرَاتِ", "بَقَرَاتٍ", .stop, .correct)  // tanween is its vowel
+        check("مِنَ", "مِنْ", .stop, .correct)  // a sukun reference has no vowel to contradict
         check("عَلِيمًا", "عَلِيمًا", .stop, .correct)
     }
 
