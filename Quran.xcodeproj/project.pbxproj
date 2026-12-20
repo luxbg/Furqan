@@ -395,6 +395,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/vendor/whisper/lib";
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/vendor/whisper/ios-iphoneos/lib";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/vendor/whisper/ios-iphonesimulator/lib";
+				"ARCHS[sdk=macosx*]" = arm64;
 				SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 				SDKROOT = auto;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
