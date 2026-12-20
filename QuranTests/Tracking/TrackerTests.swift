@@ -109,7 +109,8 @@ final class TrackerTests: TrackerTestCase {
 
     func testRestart_GluedWithWrongFragmentIsRed() {
         let (t, c) = atKhalaqa()
-        t.on(.asr(tentative: [word("خَلِخَلَقَ", t.block)]), cursor: c, mistakes: [], attempts: [], status: [c: .mistakeLive, c + 1: .hidden], committedCursor: c)
+        // Wrong start, corrected at once: red, but the word counts as said and the cursor goes on.
+        t.on(.asr(tentative: [word("خَلِخَلَقَ", t.block)]), cursor: c + 1, mistakes: [], attempts: [], status: [c: .correct, c + 1: .hidden], committedCursor: c)
     }
 
     func testRestart_GluedWithWrongEndingFollowedByNextWordIsRed() {
@@ -142,11 +143,12 @@ final class TrackerTests: TrackerTestCase {
         }
     }
 
-    /// The same prefixes before a word that was never wrong stay a mistake: strictness is unchanged.
-    func testRecovery_StrayPrefixOnAFreshWordIsStillRed() {
+    /// The same prefixes before a word that was never wrong: a wrong start corrected at once. The word is red, the cursor goes on.
+    func testRecovery_StrayPrefixOnAFreshWordIsRedAndContinues() {
         for stray in ["عَ", "عَنْأَمْ", "وَعَتَوْاعَنْ"] {
             let (t, c) = atKhalaqa()
-            t.on(.asr(tentative: [word(stray + Q.text(c), t.block)]), cursor: c, mistakes: [], attempts: [], status: [c: .mistakeLive], committedCursor: c)
+            let glued = word(stray + Q.text(c), t.block)
+            t.on(.asr(tentative: [glued]), cursor: c + 1, mistakes: [], attempts: [], status: [c: .correct], committedCursor: c)
         }
     }
 

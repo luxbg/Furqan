@@ -64,6 +64,42 @@ nonisolated enum ArabicMatch {
         if !word.isEmpty { word[word.count - 1].vowel = vowel }
     }
 
+    /// The two-word spelling of a word written with a doubled letter that stands for a nun (or meem) merged into the next word:
+    /// أَلَّا → أَنْلَا, مِمَّا → مِنْمَا, عَمَّا → عَنْمَا, أَمَّن → أَمْمَن, فَإِلَّمْ → فَإِنْلَمْ. Nil for any other word.
+    static func unmerged(_ word: [LetterCluster]) -> [LetterCluster]? {
+        func scalar(_ v: UInt32) -> Unicode.Scalar { Unicode.Scalar(v)! }
+        let hamzaAlef = scalar(0x0623), lam = scalar(0x0644), meem = scalar(0x0645), ain = scalar(0x0639), fa = scalar(0x0641), nun = scalar(0x0646)
+        let hamzaBelow = scalar(0x0625)
+        var w = word
+        func split(at i: Int, adding letter: Unicode.Scalar) -> [LetterCluster]? {
+            guard w.indices.contains(i), w[i].shadda else { return nil }
+            w[i].shadda = false
+            w.insert(LetterCluster(letter: letter, vowel: .sukun), at: i)
+            return w
+        }
+        guard w.count >= 2 else { return nil }
+        if w.count >= 3, w[0].letter == fa, w[1].letter == hamzaBelow, w[2].letter == lam { return split(at: 2, adding: nun) }
+        switch (w[0].letter, w[1].letter) {
+        case (hamzaAlef, lam) where w.count >= 3: return split(at: 1, adding: nun)
+        case (hamzaAlef, meem): return split(at: 1, adding: meem)
+        case (ain, meem), (meem, meem):
+            w[0].shadda = false
+            return split(at: 1, adding: nun)
+        default: return nil
+        }
+    }
+
+    /// Two words said as one, the nun (or meem) of the first assimilated into the lam or meem that starts the second:
+    /// أَنْ + لَا → أَلَّا, مِنْ + مَا → مِمَّا, أَمْ + مَنْ → أَمَّنْ. Nil when the pair does not merge.
+    static func merged(_ first: [LetterCluster], _ second: [LetterCluster]) -> [LetterCluster]? {
+        guard let last = first.last, last.vowel == .sukun, !last.shadda, let head = second.first, !head.shadda,
+              (last.letter == "\u{0646}" && (head.letter == "\u{0644}" || head.letter == "\u{0645}"))
+                || (last.letter == "\u{0645}" && head.letter == "\u{0645}") else { return nil }
+        var rest = second
+        rest[0].shadda = true
+        return first.dropLast() + rest
+    }
+
     /// `word` as written, plus without its dagger alefs if it has any.
     static func forms(_ word: String) -> [[LetterCluster]] {
         let parsed = parse(word)

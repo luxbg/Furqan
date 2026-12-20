@@ -136,7 +136,7 @@ The committed cursor also advances past sticky-revealed words once their ordinal
 What a token does in `standard`, in step order (all other steps are shared with strict):
 ```
 2.  matches the cursor word → correct, as in strict
-6.  glued restart: only while strict (it needs the cursor word red)
+6.  glued restart: a wrong start glued to the cursor word reds it and counts it said (cursor moves on)
 7b. retry of lastRed (the word just passed over): the token, or the token after a stray prefix, judges correct against
     ref[lastRed] → that word is revealed (correctAfterMistake), the cursor does not move. Runs before the repeat
     steps, or the retry would read as the start of a repeat. A prefix that is itself one of the next 3 words is not stray.
