@@ -50,7 +50,8 @@ for fn in (glass, crystal, echo, bamboo, pebble, stepDown, heartbeat):
     y = fn()
     y = y[:np.nonzero(np.abs(y) > np.abs(y).max()*.004)[0][-1]+1]  # trim below -48 dB
     fade = int(.015*SR); y[-fade:] *= np.linspace(1,0,fade)
-    y *= 10**((-24 - loud(y))/20)
-    assert np.abs(y).max() < 10**(-3/20) and abs(loud(y)+24) < .1, fn.__name__
+    y *= 10**((-12 - loud(y))/20)  # loud on purpose: it has to cut through the reciter's own voice
+    y = np.tanh(y); y *= 10**(-1/20) / np.abs(y).max()  # soft limit, peak -1 dBFS
+    assert np.abs(y).max() <= 10**(-1/20) + 1e-6, fn.__name__
     with wave.open(f"{out}/mistake-{fn.__name__}.wav","wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(np.round(y*32767).astype('<i2').tobytes())
