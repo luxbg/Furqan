@@ -36,6 +36,8 @@ nonisolated struct TrackerConfig: Equatable {
     var minWordConfidence: Float = 0
     /// Red waits for the last word to be decidable (see `stopDecidable`) instead of showing on a guess.
     var holdLastRed = false
+    /// A live red shows only after it has stayed red this long: a word still being spoken can clear in the next decode.
+    var liveRedHold: Sample = 0
     var whitelist: [LetterConfusion] = []
 
     /// Tuned on the E2E fixtures (TrackerE2ETests). Bounds pinned in `testLiveConfidenceCutBounds`: the cut must sit below the
@@ -46,6 +48,7 @@ nonisolated struct TrackerConfig: Equatable {
         config.minWordConfidence = 0.30
         config.stopTolMs = 450
         config.holdLastRed = true
+        config.liveRedHold = 4_800
         return config
     }()
 }
@@ -62,12 +65,22 @@ nonisolated struct RefWord: Equatable {
 nonisolated final class TrackerReference {
     let words: [RefWord]
     fileprivate let forms: [[[LetterCluster]]]
+    /// Word i and i+1 said as one merged word (أَنْ لَا → أَلَّا), for the pairs where the nun is assimilated; empty for the rest.
+    fileprivate let merged: [[[LetterCluster]]]
     fileprivate let keys: [Int32]
     fileprivate let keyIDs: [String: Int32]
 
     init(words: [RefWord]) {
         self.words = words
-        forms = words.map { $0.plain == $0.alt ? ArabicMatch.forms($0.plain) : ArabicMatch.forms($0.plain) + ArabicMatch.forms($0.alt) }
+        // A word written with its nun merged into the next letter (أَلَّا, مِمَّا, فَإِلَّمْ) is also said, and transcribed, as two words.
+        forms = words.map {
+            let base = $0.plain == $0.alt ? ArabicMatch.forms($0.plain) : ArabicMatch.forms($0.plain) + ArabicMatch.forms($0.alt)
+            return base + base.compactMap(ArabicMatch.unmerged)
+        }
+        merged = words.indices.map { i in
+            guard i + 1 < words.count, words[i].surah == words[i + 1].surah, words[i].ayahIndex == words[i + 1].ayahIndex else { return [] }
+            return ArabicMatch.merged(ArabicMatch.parse(words[i].plain), ArabicMatch.parse(words[i + 1].plain)).map { [$0] } ?? []
+        }
         var ids: [String: Int32] = [:]
         keys = forms.map { form in
             let key = ArabicMatch.letterKey(form[0])
@@ -166,6 +179,8 @@ nonisolated struct RecitationTracker {
         /// Standard: wrong tokens already absorbed as further tries at `lastRed` (one is allowed).
         var extraTries = 0
         var sticky: [Int: Int] = [:]    // ASR word ordinal -> flat index it revealed
+        /// The last heard token ended in a letter that is really the first of the cursor word: the next token may start without it.
+        var glued: LetterCluster?
         var preamble: ArraySlice<[LetterCluster]>?  // rest of the isti'adha/basmala being recited
     }
 
@@ -195,6 +210,8 @@ nonisolated struct RecitationTracker {
     private var stuck: Set<Int> = []
     /// Words shown by the hint key. Scored as mistakes in the snapshot only: matching never reads them.
     private var hinted: Set<Int> = []
+    /// When each live-only red word first turned red. A red still being spoken can clear in the next decode, so it shows after a block.
+    private var redSince: [Int: Sample] = [:]
     private var lastWindowID = 0
     private var lastWindowSet = false
     private var now: Sample = 0
@@ -284,7 +301,8 @@ nonisolated struct RecitationTracker {
 
         var statuses: [Int: WordStatus] = [:]
         for head in bound..<firstRecited { statuses[head] = .shown }
-        let red = committed.mistakeWords.union(live.mistakeWords)
+        let confirmed = live.mistakeWords.filter { redSince[$0].map { now - $0 >= config.liveRedHold } ?? true }
+        let red = committed.mistakeWords.union(confirmed)
         let revealed = committed.revealed.union(stuck).union(live.revealed)
         if let pending = live.pending, phase == .tracking { statuses[pending] = .pending }
         for flat in red { statuses[flat] = committed.mistakeWords.contains(flat) ? .mistakeCommitted : .mistakeLive }
@@ -431,6 +449,9 @@ nonisolated struct RecitationTracker {
         if TrackLog.enabled, s.cursor != live.cursor || s.pending != live.pending || s.mistakeWords != live.mistakeWords {
             TrackLog.log("[track] live now \(TrackLog.seconds(now)): \(describe(committed, s)) pending \(s.pending.map { reference.words[$0].plain } ?? "-") tail[\(words.map(\.word.text).joined(separator: " "))]")
         }
+        let liveRed = s.mistakeWords.subtracting(committed.mistakeWords)
+        redSince = redSince.filter { liveRed.contains($0.key) }
+        for flat in liveRed where redSince[flat] == nil { redSince[flat] = now }
         live = s
         committed.sticky = s.sticky
         stuck.formUnion(s.revealed)
@@ -489,7 +510,9 @@ nonisolated struct RecitationTracker {
 
     /// Standard: the token retries the word just passed over (that word is revealed, the cursor stays). True when handled.
     private func standardRetry(_ s: inout State, _ w: [LetterCluster], _ item: Item, stop: Bool, isLast: Bool) -> Bool {
-        if let r = s.lastRed, r == s.cursor - 1 {
+        // The word just passed over, then up to two red words before it: a garbled attempt can leave extra red words after it.
+        let reds = ([s.lastRed].compactMap { $0 } + (1...3).map { s.cursor - $0 }.filter { $0 >= 0 && s.mistakeWords.contains($0) && !s.revealed.contains($0) })
+        for r in reds where r < s.cursor {
             let ahead = (0..<3).map { s.cursor + $0 }.filter { $0 < reference.words.count }
             for k in 0..<w.count {
                 if k > 0, ahead.contains(where: { sameLetters(Array(w[..<k]), $0) }) { continue }  // the prefix is a later word: a skip
@@ -498,7 +521,7 @@ nonisolated struct RecitationTracker {
                 case .correct:
                     s.revealed.insert(r)
                     s.sticky[item.ordinal] = r
-                    s.lastRed = nil
+                    if r == s.lastRed { s.lastRed = nil }
                     return true
                 case .pending:
                     s.pending = s.cursor
@@ -565,7 +588,15 @@ nonisolated struct RecitationTracker {
 
         // 2. The expected word.
         guard s.cursor < ref.count else { return }
-        stop = stop || stopLabel[s.cursor] == true
+        // 1b. The first letter of this word was heard on the end of the word before it (الذين جا for الذي نجا): the rest is enough.
+        if let letter = s.glued {
+            s.glued = nil
+            let rests = refs(s.cursor).filter { ArabicMatch.sameLetters([letter], [$0[0]], whitelist: config.whitelist) }.map { Array($0.dropFirst()) }
+            if !rests.isEmpty, ArabicMatch.compare(w, refs: rests, mode: .stop, whitelist: config.whitelist) == .correct {
+                reveal(&s, ordinal: item.ordinal)
+                return
+            }
+        }
         let hadStopEvidence = stop
         switch judge(w, s.cursor, stop: stop, isLast: isLast) {
         case .correct:
@@ -582,6 +613,11 @@ nonisolated struct RecitationTracker {
 
         // 3. Sticky positive: a revision of a revealed word is never a mistake. It may now be the next word instead.
         if let flat = s.sticky[item.ordinal] {
+            // Revealed live on a stop (a dip in the voice, e.g. ع before its vowel): a final vowel the finished word clearly has still counts.
+            if flat == s.cursor, stopLabel[flat] == true, sameLetters(w, flat), refs(flat).allSatisfy({ ArabicMatch.finalVowelDiffers(w, $0) }) {
+                s.mistakeWords.insert(flat)
+                s.attempts.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end))
+            }
             // The revision may now cover this word and the next (merged): reveal both, never red the sticky word.
             if flat == s.cursor, s.cursor + 1 < ref.count {
                 var m = s
@@ -598,6 +634,12 @@ nonisolated struct RecitationTracker {
                 }
                 s.cursor = flat + 1
                 s.repeatPtr = nil
+                // A revision of the word already revealed live by 3a (الذين for الذي): the glued letter is still owed to the next token.
+                if let last = w.last, w.count > 2, s.cursor < ref.count,
+                   refs(s.cursor).contains(where: { ArabicMatch.sameLetters([last], [$0[0]], whitelist: config.whitelist) }),
+                   judge(Array(w.dropLast()), flat, stop: true, isLast: false) == .correct {
+                    s.glued = last
+                }
             }
             guard s.cursor < ref.count else { return }
             let label = isStop(words, i) || stopLabel[s.cursor] == true
@@ -612,6 +654,18 @@ nonisolated struct RecitationTracker {
             }
             return
         }
+
+        // 3a. A word with the next word's first letter glued on its end: take the letter off, the next token must then start with it.
+        if w.count > 2, s.cursor + 1 < ref.count,
+           refs(s.cursor + 1).contains(where: { ArabicMatch.sameLetters([w[w.count - 1]], [$0[0]], whitelist: config.whitelist) }),
+           judge(Array(w.dropLast()), s.cursor, stop: true, isLast: false) == .correct {
+            reveal(&s, ordinal: item.ordinal)
+            s.glued = w.last
+            return
+        }
+
+        // 3b. Two reference words said as one with the nun assimilated (أَنْ لَا heard as أَلَّا).
+        if mergedAsOne(&s, w, item, stop: stop, isLast: isLast) { return }
 
         // 4. Merge: two reference words heard as one.
         if s.cursor + 1 < ref.count, merge(&s, w, item, stop: stop, isLast: isLast) { return }
@@ -633,13 +687,20 @@ nonisolated struct RecitationTracker {
         if w.count > 1 {
             let retry = s.mistakeWords.contains(s.cursor)
             let ahead = (1...3).map { s.cursor + $0 }.filter { $0 < ref.count }
-            for k in 1..<w.count where (retry && !ahead.contains(where: { sameLetters(Array(w[..<k]), $0) }))
-                || refs(s.cursor).contains(where: { ArabicMatch.isFragment(Array(w[..<k]), of: $0) && $0.count == w.count - k }) {
+            for k in 1..<w.count {
+                let head = Array(w[..<k])
+                let clean = refs(s.cursor).contains { ArabicMatch.isFragment(head, of: $0) && $0.count == w.count - k }
+                // A wrong start corrected at once (no red yet): the word is red, then counted as said, so the cursor goes on.
+                guard clean || !ahead.contains(where: { sameLetters(head, $0) }) else { continue }
                 let rest = Array(w[k...])
                 guard sameLetters(rest, s.cursor) else { continue }
                 switch judge(rest, s.cursor, stop: stop, isLast: isLast) {
                 case .correct:
                     if hadStopEvidence { stopLabel[s.cursor] = true }
+                    if !retry && !clean {
+                        s.mistakeWords.insert(s.cursor)
+                        s.attempts.append(Attempt(flat: s.cursor, heard: item.word.text, start: item.word.start, end: item.word.end))
+                    }
                     reveal(&s, ordinal: item.ordinal)
                     return
                 case .pending:
@@ -686,6 +747,22 @@ nonisolated struct RecitationTracker {
     /// With `holdLastRed`, a provisional last word waits as pending; red only once it is decidable (a later word, a stop, or silence).
     private func flag(_ s: inout State, _ item: Item, isLast: Bool) {
         if isLast, config.holdLastRed { s.pending = s.cursor } else { red(&s, item) }
+    }
+
+    private func mergedAsOne(_ s: inout State, _ w: [LetterCluster], _ item: Item, stop: Bool, isLast: Bool) -> Bool {
+        let forms = reference.merged[s.cursor]
+        guard !forms.isEmpty else { return false }
+        switch ArabicMatch.compare(w, refs: forms, mode: stop ? .stop : (isLast ? .provisionalEnd : .connected), whitelist: config.whitelist) {
+        case .correct:
+            reveal(&s, ordinal: item.ordinal)
+            reveal(&s, ordinal: item.ordinal)
+            return true
+        case .pending:
+            s.pending = s.cursor
+            return true
+        case .mistake:
+            return false
+        }
     }
 
     /// `w` is the next two reference words with no space. True when it was judged.

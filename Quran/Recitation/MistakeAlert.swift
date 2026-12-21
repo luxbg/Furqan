@@ -11,14 +11,18 @@ nonisolated enum MistakeSound: String, CaseIterable {
     var url: URL? { Bundle.main.url(forResource: "mistake-\(rawValue)", withExtension: "wav") }
 }
 
-/// When to alert: a word the tracker has committed as wrong, once each. The live (provisional) red can still clear, so it is not enough.
+/// When to alert: a word the tracker has committed as wrong, or one that stayed red (live) across two updates, once each.
+/// A live red seen once can still clear; seen twice it is a mistake, and waiting for the commit made the sound late.
 nonisolated struct MistakeAlertGate {
     private var seen: Set<Int> = []
+    private var live: Set<Int> = []
 
     /// True when `snapshot` holds a mistake not seen before. Hint words count as mistakes in the score but make no sound, and neither
     /// do words the reciter already marked correct (`corrected`); those count as seen, so an Undo later stays silent too.
     mutating func fires(_ snapshot: TrackerSnapshot, corrected: Set<Int> = []) -> Bool {
-        let new = snapshot.committed.mistakeWords.subtracting(seen)
+        let now = Set(snapshot.statuses.filter { $0.value == .mistakeLive }.keys)
+        let new = snapshot.committed.mistakeWords.union(now.intersection(live)).subtracting(seen)
+        live = now
         seen.formUnion(new)
         return snapshot.phase != .finished && new.contains { snapshot.statuses[$0] != .hinted && !corrected.contains($0) }
     }

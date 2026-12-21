@@ -14,7 +14,12 @@ final class MistakeAlertTests: XCTestCase {
 
     func testOnlyANewCommittedMistakeFires() {
         var gate = MistakeAlertGate()
-        XCTAssertFalse(gate.fires(snapshot(committed: [], live: [3])), "a provisional red can still clear")
+        XCTAssertFalse(gate.fires(snapshot(committed: [], live: [3])), "a provisional red seen once can still clear")
+        XCTAssertFalse(gate.fires(snapshot(committed: [], live: [])), "it cleared")
+        XCTAssertFalse(gate.fires(snapshot(committed: [], live: [3])))
+        XCTAssertTrue(gate.fires(snapshot(committed: [], live: [3])), "still red on the next update: sound now, no waiting for the commit")
+        XCTAssertFalse(gate.fires(snapshot(committed: [3])), "and not again when it commits")
+        gate = MistakeAlertGate()
         XCTAssertTrue(gate.fires(snapshot(committed: [3])))
         XCTAssertFalse(gate.fires(snapshot(committed: [3])), "once per word")
         XCTAssertTrue(gate.fires(snapshot(committed: [3, 4, 5])), "several skipped words are one alert")

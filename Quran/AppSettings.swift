@@ -87,7 +87,7 @@ final class AppSettings {
         startPageHidden = b("startPageHidden", true)
         mistakeSoundOn = b("mistakeSoundOn", false)
         mistakeSound = e("mistakeSound", .bamboo)
-        mistakeVolume = Self.volume(n("mistakeVolume", 0.8))
+        mistakeVolume = Self.volume(n("mistakeVolume", 1.0))
         mistakeVibrate = b("mistakeVibrate", false)
         mistakeHeadphonesOnly = b("mistakeHeadphonesOnly", false)
         inputDeviceUID = defaults.string(forKey: "inputDeviceUID")

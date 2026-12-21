@@ -554,7 +554,7 @@ nonisolated final class Tier0ASR {
     var expected: (() -> [String])?
     /// Nats an expected reading may score below what was heard and still replace it. On 14 of the owner's sessions (1,357
     /// re-checks) ASR slips scored 0-3.3 below, real reciter slips 9.5 and more, nothing in between.
-    static var recheckMargin: Float = 5
+    static var recheckMargin: Float = 5  // vowel re-checks on 57 sessions: slips scored 0.4-3.3 below, confident readings 9+, nothing in between
     private static let recheckFollow = 4      // tokens after the word that both readings must also explain
 
     /// A final word whose letters match no expected word gets a second look: each expected word, and each pair of them
@@ -562,12 +562,15 @@ nonisolated final class Tier0ASR {
     /// with the tokens that follow. The best one replaces the word if it fits about as well; else the word stands.
     private func recheck(_ range: Range<Int>, in w: Window) -> [ASRWord] {
         let heard = word(range, in: w)
-        guard let refs = expected?(), !refs.isEmpty,
-              !refs.contains(where: { ArabicMatch.sameLetters(heard.text, $0) }) else { return [heard] }
-        // a single word is only re-read for its letters (ن heard as ل): a different haraka or shadda stays a mistake
+        guard let refs = expected?(), !refs.isEmpty else { return [heard] }
+        let same = refs.filter { ArabicMatch.sameLetters(heard.text, $0) }
+        // right letters but another final vowel (وَسَبْعَ for وَسَبْعِ): the model invents vowels, so the audio decides which was said
+        let vowelSlips = same.filter { ArabicMatch.finalVowelDiffers(ArabicMatch.parse(heard.text), ArabicMatch.parse($0)) }
+        guard same.isEmpty || (!vowelSlips.isEmpty && vowelSlips.count == same.count) else { return [heard] }
+        // a single word is otherwise only re-read for its letters (ن heard as ل): a different haraka or shadda stays a mistake
         // a merge starts like the first word and ends like the second, else a pair would slip in a skipped word
-        let pairs = zip(refs, refs.dropFirst()).filter { Self.bridges(heard.text, $0, $1) }.map { [$0, $1] }
-        let candidates = refs.filter { Self.sameMarks(heard.text, $0) }.map { [$0] } + pairs
+        let pairs = same.isEmpty ? zip(refs, refs.dropFirst()).filter { Self.bridges(heard.text, $0, $1) }.map { [$0, $1] } : []
+        let candidates = (same.isEmpty ? refs.filter { Self.sameMarks(heard.text, $0) } : vowelSlips).map { [$0] } + pairs
         let follow = Array(w.tokens[range.upperBound..<min(range.upperBound + Self.recheckFollow, w.tokens.count)])
         guard !candidates.isEmpty, let base = score(Array(w.tokens[range]) + follow, at: range.lowerBound, in: w) else { return [heard] }
         var best: (score: Float, texts: [String], count: Int)?
@@ -576,7 +579,7 @@ nonisolated final class Tier0ASR {
             guard !tokens.isEmpty, let s = score(tokens + follow, at: range.lowerBound, in: w) else { continue }
             if best == nil || s > best!.score { best = (s, texts, tokens.count) }
         }
-        print("[tier0] recheck «\(heard.text)» \(base) best \(best.map { "«\($0.texts.joined(separator: " "))» \($0.score)" } ?? "-")")
+        print("[tier0] recheck \(same.isEmpty ? "letters" : "vowel") «\(heard.text)» \(base) best \(best.map { "«\($0.texts.joined(separator: " "))» \($0.score)" } ?? "-")")
         guard let best, best.score >= base - Self.recheckMargin else { return [heard] }
         // the heard span is split evenly; confidence = the reading's mean token probability
         let p = exp(best.score / Float(best.count + follow.count))
