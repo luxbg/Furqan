@@ -22,6 +22,8 @@ Furqan shows the mushaf with its words hidden. As you recite, it listens through
 
 **The speech model is not included in this repository.** Without it the app opens, but you can't start a recitation session. Supply your own model in whisper.cpp's ggml format as `Quran/Resources/ggml-quran-ep3-q5_1.bin`.
 
+An earlier version of the streaming model (LoRA adapters) is public on [Hugging Face](https://huggingface.co/Luxbg/quran-turbo-streaming-lora).
+
 Build the native library (a patched [whisper.cpp](https://github.com/ggml-org/whisper.cpp)):
 
 ```bash
