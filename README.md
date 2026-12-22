@@ -5,9 +5,9 @@ A macOS and iOS app for practising Quran recitation against the Madinah mushaf.
 Furqan shows the mushaf with its words hidden. As you recite, it listens through the microphone, reveals each word you read correctly and marks mistakes in place. Speech recognition runs on your device.
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/luxbg/Furqan@main/docs/media/furqan.mp4"><img src="docs/media/furqan.gif" width="320" alt="Furqan film: Quran words fly through space, form the opening of Surah Az-Zumar as it is recited, then land on the app's mushaf page"></a>
+  <a href="https://cdn.jsdelivr.net/gh/luxbg/Furqan@main/docs/media/furqan.mp4"><img src="docs/media/furqan.gif" width="320" alt="Furqan film: Quran words float in space, turn to gold dust and form Al-Hajj 22:73 as it is recited, shake when the reciter stumbles, then land on the app's mushaf page"></a>
   <br>
-  <a href="https://cdn.jsdelivr.net/gh/luxbg/Furqan@main/docs/media/furqan.mp4">Watch with sound</a> (30 s)
+  <a href="https://cdn.jsdelivr.net/gh/luxbg/Furqan@main/docs/media/furqan.mp4">Watch with sound</a> (54 s)
 </p>
 
 **Speech model:** [Luxbg/quran-turbo-streaming-lora](https://huggingface.co/Luxbg/quran-turbo-streaming-lora) on Hugging Face, a streaming Whisper large-v3-turbo for Quran recitation.
@@ -81,7 +81,7 @@ scripts/        Library builds, database and page-art generators, ASR research t
 - Surah and juz data: [Quranic Universal Library](https://qul.tarteel.ai) by Tarteel
 - Font: Uthmanic Hafs, King Fahd Glorious Quran Printing Complex
 - Recognition runtime: [whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT
-- Film recitation: Abdurrahman As-Sudais, from [EveryAyah](https://everyayah.com)
+- Film recitation: Al-Hajj 22:73-74, [Masjid al-Haram Taraweeh 1446](https://www.youtube.com/watch?v=PWtqVSvKcG4); opening voices from [EveryAyah](https://everyayah.com)
 - Film sounds, cut and mixed, [CC BY](https://creativecommons.org/licenses/by/3.0/): [whooshes](https://www.youtube.com/watch?v=wGtVregUEQQ) by Your Photography Playlist, [wind](https://www.youtube.com/watch?v=iwdK6MtwXGk) and [thud](https://www.youtube.com/watch?v=FIcf2GJakRs) by Free Sounds Library, [gust](https://www.youtube.com/watch?v=OUc91WSh-_w) by Stock Media
 
 ## License
