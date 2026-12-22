@@ -4,6 +4,14 @@ A macOS and iOS app for practising Quran recitation against the Madinah mushaf.
 
 Furqan shows the mushaf with its words hidden. As you recite, it listens through the microphone, reveals each word you read correctly and marks mistakes in place. Speech recognition runs on your device.
 
+<p align="center">
+  <a href="https://cdn.jsdelivr.net/gh/luxbg/Furqan@main/docs/media/furqan.mp4"><img src="docs/media/furqan.gif" width="320" alt="Furqan film: Quran words fly through space, form the opening of Surah Az-Zumar as it is recited, then land on the app's mushaf page"></a>
+  <br>
+  <a href="https://cdn.jsdelivr.net/gh/luxbg/Furqan@main/docs/media/furqan.mp4">Watch with sound</a> (30 s)
+</p>
+
+**Speech model:** [Luxbg/quran-turbo-streaming-lora](https://huggingface.co/Luxbg/quran-turbo-streaming-lora) on Hugging Face, a streaming Whisper large-v3-turbo for Quran recitation.
+
 ## Features
 
 - **Live recitation tracking:** it finds where you started, then follows word by word, including tashkeel, pauses and repeats.
@@ -20,7 +28,7 @@ Furqan shows the mushaf with its words hidden. As you recite, it listens through
 
 ## Building
 
-**The speech model is not included in this repository.** Without it the app opens, but you can't start a recitation session. Supply your own model in whisper.cpp's ggml format as `Quran/Resources/ggml-quran-ep3-q5_1.bin`.
+**The speech model is not included in this repository.** Without it the app opens, but you can't start a recitation session. Download [`ggml-quran-stream-24900-q5_1.bin`](https://huggingface.co/Luxbg/quran-turbo-streaming-lora/blob/main/ggml/ggml-quran-stream-24900-q5_1.bin) (624 MB, CC BY-NC 4.0) from Hugging Face and save it as `Quran/Resources/ggml-quran-ep3-q5_1.bin`. It is an earlier checkpoint than the one the app is developed with, so results can differ.
 
 Build the native library (a patched [whisper.cpp](https://github.com/ggml-org/whisper.cpp)):
 
@@ -73,6 +81,8 @@ scripts/        Library builds, database and page-art generators, ASR research t
 - Surah and juz data: [Quranic Universal Library](https://qul.tarteel.ai) by Tarteel
 - Font: Uthmanic Hafs, King Fahd Glorious Quran Printing Complex
 - Recognition runtime: [whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT
+- Film recitation: Abdurrahman As-Sudais, from [EveryAyah](https://everyayah.com)
+- Film sounds, cut and mixed, [CC BY](https://creativecommons.org/licenses/by/3.0/): [whooshes](https://www.youtube.com/watch?v=wGtVregUEQQ) by Your Photography Playlist, [wind](https://www.youtube.com/watch?v=iwdK6MtwXGk) and [thud](https://www.youtube.com/watch?v=FIcf2GJakRs) by Free Sounds Library, [gust](https://www.youtube.com/watch?v=OUc91WSh-_w) by Stock Media
 
 ## License
 
