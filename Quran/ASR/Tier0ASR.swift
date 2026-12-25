@@ -50,13 +50,16 @@ nonisolated final class Tier0ASR {
         var parkAfter = 0
         /// Samples of the silence before the speech that returns, which the fresh window also hears.
         var preRoll = 8_000
+        /// Shadow catch-up at one block per 100 ms piece, and none while more audio is queued: the phone's encoder takes ~60 ms a
+        /// block, and `catchUpBlocks` on every queued piece froze the words for over a second.
+        var spreadCatchUp = false
 
         /// iPhone: no clock keep-warm (a Mac gains ~1.5 ms, a phone only pays power) and the ASR stops in a long silence.
-        static let phone = Tuning(keepWarm: false, parkAfter: 15)
+        static let phone = Tuning(keepWarm: false, parkAfter: 15, spreadCatchUp: true)
         /// `phone` plus later, closer handovers: the shadow window (~half of all ASR work on a Mac) re-encodes far less audio,
         /// ASR time -31% on a Mac. Not the default: it moves where a window starts, which flipped a borderline word («أَتَاهُمْ»
         /// heard as «آتَاهُمْ») in one tracker fixture. Launch argument `-ecoHandover YES` to try it on a phone.
-        static let ecoHandover = Tuning(shadowStart: 19, keepLo: 4, keepHi: 8, keepWarm: false, parkAfter: 15)
+        static let ecoHandover = Tuning(shadowStart: 19, keepLo: 4, keepHi: 8, keepWarm: false, parkAfter: 15, spreadCatchUp: true)
         static var platform: Tuning {
             #if os(iOS)
             UserDefaults.standard.bool(forKey: "ecoHandover") ? .ecoHandover : .phone
@@ -251,7 +254,7 @@ nonisolated final class Tier0ASR {
     func updates(_ samples: [Float], quiet: Bool = false) -> [ASRUpdate] {
         var out: [ASRUpdate] = []
         for lo in stride(from: 0, to: samples.count, by: 1_600) {
-            guard var u = pushPiece(Array(samples[lo..<min(lo + 1_600, samples.count)]), quiet: quiet) else { continue }
+            guard var u = pushPiece(Array(samples[lo..<min(lo + 1_600, samples.count)]), quiet: quiet, queued: max(0, samples.count - lo - 1_600)) else { continue }
             if let last = out.last, last.windowID == u.windowID {
                 u.final = last.final + u.final
                 out[out.count - 1] = u
@@ -262,7 +265,7 @@ nonisolated final class Tier0ASR {
         return out
     }
 
-    private func pushPiece(_ samples: [Float], quiet: Bool) -> ASRUpdate? {
+    private func pushPiece(_ samples: [Float], quiet: Bool, queued: Int) -> ASRUpdate? {
         buffer += samples
         quietRun = quiet ? quietRun + samples.count : 0
         var resumed = false
@@ -285,7 +288,7 @@ nonisolated final class Tier0ASR {
             if tuning.keepWarm { net.keepWarm() }
         }
         stats.inShadow = true
-        let cut = handover()
+        let cut = handover(queued: queued)
         stats.inShadow = false
         let keep = min(window.start, shadow?.start ?? window.start) - Self.sampleRate
         if keep - bufferStart > 20 * Self.sampleRate {
@@ -401,8 +404,8 @@ nonisolated final class Tier0ASR {
         return nil
     }
 
-    /// True when a cut happened.
-    private func handover() -> Bool {
+    /// True when a cut happened. `queued`: samples already waiting behind this piece.
+    private func handover(queued: Int) -> Bool {
         let age = end - window.start
         guard let sh = shadow else {
             if age >= tuning.shadowStart * Self.sampleRate, end >= retryAt {
@@ -416,16 +419,17 @@ nonisolated final class Tier0ASR {
             return false
         }
         let enc = sh.encoder
-        _ = enc.feed(samples: end - sh.origin, maxBlocks: age >= tuning.hardCut * Self.sampleRate ? 99 : Self.catchUpBlocks) { audio(sh, $0, $1) }
+        let due = age >= tuning.hardCut * Self.sampleRate
+        if tuning.spreadCatchUp, !due, queued >= 3_200 { return false }  // live words first
+        _ = enc.feed(samples: end - sh.origin, maxBlocks: due ? 99 : tuning.spreadCatchUp ? 1 : Self.catchUpBlocks) { audio(sh, $0, $1) }
         guard enc.melBlocks >= enc.available(end - sh.origin) else { return false }  // still catching up
-        let forced = age >= tuning.hardCut * Self.sampleRate
         let best = validate(sh)
-        if forced { stats.cutForced() }
-        if let best, best.score >= Self.accept || forced {
+        if due { stats.cutForced() }
+        if let best, best.score >= Self.accept || due {
             cut(sh, best)
             return true
         }
-        if forced {
+        if due {
             cut(sh, nil)
             return true
         }

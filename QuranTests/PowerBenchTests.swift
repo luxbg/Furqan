@@ -93,6 +93,7 @@ extension Tier0ASR.Tuning {
             case "keepWarm": tuning.keepWarm = v != 0
             case "parkAfter": tuning.parkAfter = v
             case "preRoll": tuning.preRoll = v
+            case "spreadCatchUp": tuning.spreadCatchUp = v != 0
             default: preconditionFailure("unknown knob \(kv[0])")
             }
         }
