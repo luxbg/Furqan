@@ -152,6 +152,45 @@ final class TrackerTests: TrackerTestCase {
         }
     }
 
+    /// Owner recording (15:25): «لَهُوَ» for «هُوَ» went red live, then the replays took the live reveal for a clean one and it was saved as correct.
+    func testWrongStartHeardLiveIsStillRedOnceCommitted() {
+        let c = Q.flat(15, 25, 3)
+        XCTAssertEqual(Q.text(c), "هُوَ")
+        for level in StrictnessLevel.allCases {
+            var config = TrackerConfig()
+            config.strictness = level
+            let t = session(lockAt: Q.flat(15, 24), cursorAt: c, config: config)
+            let b = t.block
+            let wrong = word("لَهُوَ", b), next = r(c + 1, b + 1)
+            t.apply(.asr(tentative: [word("لَه", b)]))
+            t.apply(.asr(tentative: [wrong, word("ي", b + 1)]))
+            t.apply(.clock((b + 1) * blockSamples))
+            t.apply(.asr(final: [wrong], tentative: [next]))
+            t.apply(.asr(final: [next]))
+            t.apply(.end)
+            XCTAssertEqual(t.snap.committed.mistakeWords, [c], "\(level)")
+            XCTAssertEqual(t.snap.committed.attempts, [attempt(c, wrong)], "\(level)")
+            XCTAssertEqual(t.snap.committed.cursor, c + 2, "\(level)")
+        }
+    }
+
+    /// What was said is all in the heard list: the opening words, a verse said again, the same word twice, a retry.
+    func testHeardKeepsRepeatsAndRetries() {
+        let c = Q.flat(76, 16)
+        XCTAssertEqual(Q.text(c), "قَوَارِيرَ")
+        let t = session(lockAt: Q.flat(76, 15), cursorAt: c)
+        let b = t.block
+        XCTAssertEqual(t.snap.heard.map(\.flat), Array(Q.flat(76, 15)..<c))
+        let said = [r(c, b), r(c, b + 1), r(c + 1, b + 2), word(junk, b + 3), r(c + 2, b + 4), r(c + 1, b + 5), r(c + 2, b + 6)]
+        t.apply(.asr(final: said))
+        t.apply(.end)
+        let heard = t.snap.heard.suffix(said.count)
+        XCTAssertEqual(heard.map(\.heard), said.map(\.text))
+        XCTAssertEqual(heard.map(\.flat), [c, c, c + 1, c + 2, c + 2, c + 1, c + 2])
+        XCTAssertEqual(t.snap.committed.mistakeWords, [c + 2])
+        XCTAssertEqual(t.snap.committed.cursor, c + 3)
+    }
+
     /// A red cursor word and a token that ends in a different word: still a mistake, no skip.
     func testRecovery_TailMustBeTheCursorWord() {
         let (t, c) = atKhalaqa()

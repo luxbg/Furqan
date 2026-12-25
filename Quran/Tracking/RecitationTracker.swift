@@ -134,7 +134,8 @@ nonisolated struct TrackerSnapshot: Equatable {
     var statuses: [Int: WordStatus] = [:]
     /// What was heard for each red word, committed or not yet (a live mistake has no committed attempt).
     var liveAttempts: [Attempt] = []
-    /// Every committed word the recognizer heard, with the last word of the reference it settled (right or wrong), in order.
+    /// Every committed word the recognizer heard, in order, repeats and retries too, with the reference word it was heard as
+    /// (the last word settled when it was heard as none).
     var heard: [Attempt] = []
 
     /// Locating: `hidden`. Tracking: `shown` before the bound and for head words, `hidden` for untouched words.
@@ -390,8 +391,7 @@ nonisolated struct RecitationTracker {
             step(&s, words, 0, isLast: false)
             TrackLog.log("[track] commit «\(item.word.text)» \(TrackLog.seconds(item.word.start)): \(describe(committed, s))")
             stamp(s, over: committed, at: item.word.start)
-            let settled = s.revealed.union(s.mistakeWords).subtracting(committed.revealed).subtracting(committed.mistakeWords)
-            if let flat = settled.max() { heardLog.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end)) }
+            logHeard(item.word, s, over: committed)
             committed = s
             stuck.formUnion(s.revealed)
         } else if isKept {
@@ -404,6 +404,13 @@ nonisolated struct RecitationTracker {
             lastCommitted = item.word
             lastCommittedWindow = lastWindowID
         }
+    }
+
+    private mutating func logHeard(_ word: ASRWord, _ new: State, over old: State) {
+        let settled = new.revealed.subtracting(old.revealed).union(new.mistakeWords.subtracting(old.mistakeWords)).max()
+        let retried = new.attempts.count > old.attempts.count ? new.attempts.last?.flat : nil
+        let flat = settled ?? retried ?? new.repeatPtr.map { $0 - 1 } ?? max(bound, new.cursor - 1)
+        heardLog.append(Attempt(flat: flat, heard: word.text, start: word.start, end: word.end))
     }
 
     private func ignoreReason(_ item: Item) -> String {
@@ -472,6 +479,16 @@ nonisolated struct RecitationTracker {
 
     private func isFragment(_ heard: [LetterCluster], _ flat: Int) -> Bool {
         refs(flat).contains { ArabicMatch.isFragment(heard, of: $0, whitelist: config.whitelist) }
+    }
+
+    /// `w` ends in the whole word `flat`, after letters that are neither a restart of it nor one of the next words (a skip).
+    private func hasWrongStart(_ w: [LetterCluster], _ flat: Int, stop: Bool, isLast: Bool) -> Bool {
+        let ahead = (1...3).map { flat + $0 }.filter { $0 < reference.words.count }
+        return (1..<w.count).contains { k in
+            let head = Array(w[..<k])
+            return !isFragment(head, flat) && !ahead.contains { sameLetters(head, $0) }
+                && judge(Array(w[k...]), flat, stop: stop, isLast: isLast) == .correct
+        }
     }
 
     private func reveal(_ s: inout State, ordinal: Int) {
@@ -615,6 +632,11 @@ nonisolated struct RecitationTracker {
         if let flat = s.sticky[item.ordinal] {
             // Revealed live on a stop (a dip in the voice, e.g. ع before its vowel): a final vowel the finished word clearly has still counts.
             if flat == s.cursor, stopLabel[flat] == true, sameLetters(w, flat), refs(flat).allSatisfy({ ArabicMatch.finalVowelDiffers(w, $0) }) {
+                s.mistakeWords.insert(flat)
+                s.attempts.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end))
+            }
+            // Revealed live by step 6 from a wrong start (لَهُوَ for هُوَ): the start is still wrong when the word is committed.
+            if flat == s.cursor, !s.mistakeWords.contains(flat), hasWrongStart(w, flat, stop: stop, isLast: isLast) {
                 s.mistakeWords.insert(flat)
                 s.attempts.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end))
             }
@@ -918,6 +940,7 @@ nonisolated struct RecitationTracker {
             var s = committed
             step(&s, all, i, isLast: false)
             stamp(s, over: committed, at: all[i].word.start)
+            logHeard(all[i].word, s, over: committed)
             committed = s
             stuck.formUnion(s.revealed)
         }

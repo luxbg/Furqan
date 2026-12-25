@@ -25,7 +25,7 @@ nonisolated struct MistakeRecord: Equatable {
     var audioOffset: Double?
 }
 
-/// One word the recognizer committed, in order: what it heard and the reference word it settled (`flat`). Empty `heard` on a record = no transcript saved.
+/// One word the recognizer committed, in order: what it heard and the reference word it was heard as (`flat`; a repeat has the same one again). Empty `heard` on a record = no transcript saved.
 nonisolated struct HeardWord: Equatable {
     var flat: Int
     var text: String

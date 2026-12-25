@@ -67,8 +67,13 @@ nonisolated struct SessionDetail: Equatable {
                                  heardSomething: reason != .skipped && reason != .hinted))
         }
         let types = Dictionary(record.mistakes.map { ($0.flat, $0.type) }, uniquingKeysWith: { a, _ in a })
+        var settled = Set<Int>()
         transcript = record.heard.enumerated().map { n, h in
-            let tone: Heard.Tone = marked.contains(h.flat) ? .matched : types[h.flat].map { $0 == .wrong ? .wrong : .skipped } ?? .matched
+            // A later try at a red word that reads right is not red itself.
+            let first = settled.insert(h.flat).inserted
+            let word = database.flatWords.indices.contains(h.flat) ? database.flatWords[h.flat] : nil
+            let retriedRight = !first && word.map { ArabicMatch.compare(h.text, ref: $0.rawWord, alt: $0.rawWordAlt, mode: .stop) == .correct } == true
+            let tone: Heard.Tone = marked.contains(h.flat) || retriedRight ? .matched : types[h.flat].map { $0 == .wrong ? .wrong : .skipped } ?? .matched
             return Heard(id: n, text: h.text, tone: tone, audioOffset: h.audioOffset)
         }
         var groups: [Group] = []
