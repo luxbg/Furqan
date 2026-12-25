@@ -134,8 +134,8 @@ nonisolated struct TrackerSnapshot: Equatable {
     var statuses: [Int: WordStatus] = [:]
     /// What was heard for each red word, committed or not yet (a live mistake has no committed attempt).
     var liveAttempts: [Attempt] = []
-    /// Every committed word the recognizer heard, in order, repeats and retries too, with the reference word it was heard as
-    /// (the last word settled when it was heard as none).
+    /// Every committed word the recognizer heard, in order, with the last word of the reference it settled (right or wrong) or
+    /// was a wrong try at; -1 for the rest (repeats, right retries, word starts), so a mistake's red never lands on them.
     var heard: [Attempt] = []
 
     /// Locating: `hidden`. Tracking: `shown` before the bound and for head words, `hidden` for untouched words.
@@ -407,10 +407,9 @@ nonisolated struct RecitationTracker {
     }
 
     private mutating func logHeard(_ word: ASRWord, _ new: State, over old: State) {
-        let settled = new.revealed.subtracting(old.revealed).union(new.mistakeWords.subtracting(old.mistakeWords)).max()
-        let retried = new.attempts.count > old.attempts.count ? new.attempts.last?.flat : nil
-        let flat = settled ?? retried ?? new.repeatPtr.map { $0 - 1 } ?? max(bound, new.cursor - 1)
-        heardLog.append(Attempt(flat: flat, heard: word.text, start: word.start, end: word.end))
+        let settled = new.revealed.union(new.mistakeWords).subtracting(old.revealed).subtracting(old.mistakeWords).max()
+        let wrongTry = new.attempts.count > old.attempts.count ? new.attempts.last?.flat : nil
+        heardLog.append(Attempt(flat: settled ?? wrongTry ?? -1, heard: word.text, start: word.start, end: word.end))
     }
 
     private func ignoreReason(_ item: Item) -> String {
@@ -481,12 +480,17 @@ nonisolated struct RecitationTracker {
         refs(flat).contains { ArabicMatch.isFragment(heard, of: $0, whitelist: config.whitelist) }
     }
 
+    /// `head`, glued before the word `flat`, is no mistake: the start of that word, the word itself said twice, or the word before it.
+    private func isRestart(_ head: [LetterCluster], of flat: Int) -> Bool {
+        isFragment(head, flat) || judge(head, flat, stop: true, isLast: false) == .correct || (flat > bound && sameLetters(head, flat - 1))
+    }
+
     /// `w` ends in the whole word `flat`, after letters that are neither a restart of it nor one of the next words (a skip).
     private func hasWrongStart(_ w: [LetterCluster], _ flat: Int, stop: Bool, isLast: Bool) -> Bool {
         let ahead = (1...3).map { flat + $0 }.filter { $0 < reference.words.count }
         return (1..<w.count).contains { k in
             let head = Array(w[..<k])
-            return !isFragment(head, flat) && !ahead.contains { sameLetters(head, $0) }
+            return !isRestart(head, of: flat) && !ahead.contains { sameLetters(head, $0) }
                 && judge(Array(w[k...]), flat, stop: stop, isLast: isLast) == .correct
         }
     }
@@ -635,11 +639,6 @@ nonisolated struct RecitationTracker {
                 s.mistakeWords.insert(flat)
                 s.attempts.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end))
             }
-            // Revealed live by step 6 from a wrong start (لَهُوَ for هُوَ): the start is still wrong when the word is committed.
-            if flat == s.cursor, !s.mistakeWords.contains(flat), hasWrongStart(w, flat, stop: stop, isLast: isLast) {
-                s.mistakeWords.insert(flat)
-                s.attempts.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end))
-            }
             // The revision may now cover this word and the next (merged): reveal both, never red the sticky word.
             if flat == s.cursor, s.cursor + 1 < ref.count {
                 var m = s
@@ -647,6 +646,11 @@ nonisolated struct RecitationTracker {
                     s = m
                     return
                 }
+            }
+            // Revealed live by step 6 from a wrong start (لَهُوَ for هُوَ): the start is still wrong when the word is committed.
+            if flat == s.cursor, !s.mistakeWords.contains(flat), hasWrongStart(w, flat, stop: stop || stopLabel[flat] == true, isLast: isLast) {
+                s.mistakeWords.insert(flat)
+                s.attempts.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end))
             }
             if flat >= s.cursor {
                 for skipped in s.cursor...flat {
@@ -711,7 +715,7 @@ nonisolated struct RecitationTracker {
             let ahead = (1...3).map { s.cursor + $0 }.filter { $0 < ref.count }
             for k in 1..<w.count {
                 let head = Array(w[..<k])
-                let clean = refs(s.cursor).contains { ArabicMatch.isFragment(head, of: $0) && $0.count == w.count - k }
+                let clean = isRestart(head, of: s.cursor)
                 // A wrong start corrected at once (no red yet): the word is red, then counted as said, so the cursor goes on.
                 guard clean || !ahead.contains(where: { sameLetters(head, $0) }) else { continue }
                 let rest = Array(w[k...])

@@ -39,11 +39,9 @@ final class SessionDetailTests: XCTestCase {
         XCTAssertTrue(SessionDetail(record: r, database: db).transcript.isEmpty)
         r.heard = [HeardWord(flat: a, text: "ا", audioOffset: 1), HeardWord(flat: b, text: "x", audioOffset: nil), HeardWord(flat: c, text: "y", audioOffset: nil)]
         XCTAssertEqual(SessionDetail(record: r, database: db).transcript.map(\.tone), [.matched, .wrong, .skipped])
-        r.heard.insert(HeardWord(flat: b, text: db.flatWords[b].rawWord, audioOffset: nil), at: 2)  // said again, right
-        r.heard.insert(HeardWord(flat: b, text: "z", audioOffset: nil), at: 2)  // and wrong once more before that
-        XCTAssertEqual(SessionDetail(record: r, database: db).transcript.map(\.tone), [.matched, .wrong, .wrong, .matched, .skipped])
         r.words[0].markedCorrect = true
-        XCTAssertEqual(SessionDetail(record: r, database: db).transcript.map(\.tone), [.matched, .matched, .matched, .matched, .skipped])
+        r.heard.append(HeardWord(flat: -1, text: "z", audioOffset: nil))  // a repeat: never red
+        XCTAssertEqual(SessionDetail(record: r, database: db).transcript.map(\.tone), [.matched, .matched, .skipped, .matched])
     }
 
     // MARK: Grouping and reasons
