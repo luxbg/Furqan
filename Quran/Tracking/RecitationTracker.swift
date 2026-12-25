@@ -134,7 +134,8 @@ nonisolated struct TrackerSnapshot: Equatable {
     var statuses: [Int: WordStatus] = [:]
     /// What was heard for each red word, committed or not yet (a live mistake has no committed attempt).
     var liveAttempts: [Attempt] = []
-    /// Every committed word the recognizer heard, with the last word of the reference it settled (right or wrong), in order.
+    /// Every committed word the recognizer heard, in order, with the last word of the reference it settled (right or wrong) or
+    /// was a wrong try at; -1 for the rest (repeats, right retries, word starts), so a mistake's red never lands on them.
     var heard: [Attempt] = []
 
     /// Locating: `hidden`. Tracking: `shown` before the bound and for head words, `hidden` for untouched words.
@@ -390,8 +391,7 @@ nonisolated struct RecitationTracker {
             step(&s, words, 0, isLast: false)
             TrackLog.log("[track] commit «\(item.word.text)» \(TrackLog.seconds(item.word.start)): \(describe(committed, s))")
             stamp(s, over: committed, at: item.word.start)
-            let settled = s.revealed.union(s.mistakeWords).subtracting(committed.revealed).subtracting(committed.mistakeWords)
-            if let flat = settled.max() { heardLog.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end)) }
+            logHeard(item.word, s, over: committed)
             committed = s
             stuck.formUnion(s.revealed)
         } else if isKept {
@@ -404,6 +404,12 @@ nonisolated struct RecitationTracker {
             lastCommitted = item.word
             lastCommittedWindow = lastWindowID
         }
+    }
+
+    private mutating func logHeard(_ word: ASRWord, _ new: State, over old: State) {
+        let settled = new.revealed.union(new.mistakeWords).subtracting(old.revealed).subtracting(old.mistakeWords).max()
+        let wrongTry = new.attempts.count > old.attempts.count ? new.attempts.last?.flat : nil
+        heardLog.append(Attempt(flat: settled ?? wrongTry ?? -1, heard: word.text, start: word.start, end: word.end))
     }
 
     private func ignoreReason(_ item: Item) -> String {
@@ -472,6 +478,21 @@ nonisolated struct RecitationTracker {
 
     private func isFragment(_ heard: [LetterCluster], _ flat: Int) -> Bool {
         refs(flat).contains { ArabicMatch.isFragment(heard, of: $0, whitelist: config.whitelist) }
+    }
+
+    /// `head`, glued before the word `flat`, is no mistake: the start of that word, the word itself said twice, or the word before it.
+    private func isRestart(_ head: [LetterCluster], of flat: Int) -> Bool {
+        isFragment(head, flat) || judge(head, flat, stop: true, isLast: false) == .correct || (flat > bound && sameLetters(head, flat - 1))
+    }
+
+    /// `w` ends in the whole word `flat`, after letters that are neither a restart of it nor one of the next words (a skip).
+    private func hasWrongStart(_ w: [LetterCluster], _ flat: Int, stop: Bool, isLast: Bool) -> Bool {
+        let ahead = (1...3).map { flat + $0 }.filter { $0 < reference.words.count }
+        return (1..<w.count).contains { k in
+            let head = Array(w[..<k])
+            return !isRestart(head, of: flat) && !ahead.contains { sameLetters(head, $0) }
+                && judge(Array(w[k...]), flat, stop: stop, isLast: isLast) == .correct
+        }
     }
 
     private func reveal(_ s: inout State, ordinal: Int) {
@@ -626,6 +647,11 @@ nonisolated struct RecitationTracker {
                     return
                 }
             }
+            // Revealed live by step 6 from a wrong start (لَهُوَ for هُوَ): the start is still wrong when the word is committed.
+            if flat == s.cursor, !s.mistakeWords.contains(flat), hasWrongStart(w, flat, stop: stop || stopLabel[flat] == true, isLast: isLast) {
+                s.mistakeWords.insert(flat)
+                s.attempts.append(Attempt(flat: flat, heard: item.word.text, start: item.word.start, end: item.word.end))
+            }
             if flat >= s.cursor {
                 for skipped in s.cursor...flat {
                     if stuck.contains(skipped) || skipped == flat { s.revealed.insert(skipped) }
@@ -689,7 +715,7 @@ nonisolated struct RecitationTracker {
             let ahead = (1...3).map { s.cursor + $0 }.filter { $0 < ref.count }
             for k in 1..<w.count {
                 let head = Array(w[..<k])
-                let clean = refs(s.cursor).contains { ArabicMatch.isFragment(head, of: $0) && $0.count == w.count - k }
+                let clean = isRestart(head, of: s.cursor)
                 // A wrong start corrected at once (no red yet): the word is red, then counted as said, so the cursor goes on.
                 guard clean || !ahead.contains(where: { sameLetters(head, $0) }) else { continue }
                 let rest = Array(w[k...])
@@ -918,6 +944,7 @@ nonisolated struct RecitationTracker {
             var s = committed
             step(&s, all, i, isLast: false)
             stamp(s, over: committed, at: all[i].word.start)
+            logHeard(all[i].word, s, over: committed)
             committed = s
             stuck.formUnion(s.revealed)
         }

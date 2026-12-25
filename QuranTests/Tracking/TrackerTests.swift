@@ -152,6 +152,110 @@ final class TrackerTests: TrackerTestCase {
         }
     }
 
+    /// Owner recording (15:25): «لَهُوَ» for «هُوَ» went red live, then the replays took the live reveal for a clean one and it was saved as correct.
+    func testWrongStartHeardLiveIsStillRedOnceCommitted() {
+        let c = Q.flat(15, 25, 3)
+        XCTAssertEqual(Q.text(c), "هُوَ")
+        for level in StrictnessLevel.allCases {
+            var config = TrackerConfig()
+            config.strictness = level
+            let t = session(lockAt: Q.flat(15, 24), cursorAt: c, config: config)
+            let b = t.block
+            let wrong = word("لَهُوَ", b), next = r(c + 1, b + 1)
+            t.apply(.asr(tentative: [word("لَه", b)]))
+            t.apply(.asr(tentative: [wrong, word("ي", b + 1)]))
+            t.apply(.clock((b + 1) * blockSamples))
+            t.apply(.asr(final: [wrong], tentative: [next]))
+            t.apply(.asr(final: [next]))
+            t.apply(.end)
+            XCTAssertEqual(t.snap.committed.mistakeWords, [c], "\(level)")
+            XCTAssertEqual(t.snap.committed.attempts, [attempt(c, wrong)], "\(level)")
+            XCTAssertEqual(t.snap.committed.cursor, c + 2, "\(level)")
+        }
+    }
+
+    /// The same with the final vowel lost at a dip in the voice, and the next word timed inside that dip: the stop heard live still counts.
+    func testWrongStartAtADipIsStillRedOnceCommitted() {
+        let c = Q.flat(15, 25, 3)
+        let t = session(lockAt: Q.flat(15, 24), cursorAt: c)
+        let b = t.block
+        let wrong = word("لَهُو", b), next = r(c + 1, b + 1)
+        t.apply(.asr(tentative: [wrong]))
+        t.apply(silence(after: b, ms: 600))
+        t.apply(.asr(final: [wrong], tentative: [next]))
+        t.apply(.asr(final: [next]))
+        t.apply(.end)
+        XCTAssertEqual(t.snap.committed.mistakeWords, [c])
+        XCTAssertEqual(t.snap.committed.cursor, c + 2)
+    }
+
+    /// Right words glued into one token are not a wrong start, whether or not the word was revealed live before the token grew.
+    func testGluedRightWordsAreNotAWrongStart() {
+        let hu = Q.flat(15, 25, 3), lam = Q.flat(96, 5, 4)
+        XCTAssertEqual(Q.texts(lam..<lam + 2), ["لَمْ", "يَعْلَمْ"])
+        let cases = [(Q.flat(15, 24), hu, Q.text(hu) + Q.text(hu), hu + 1), (Q.flat(15, 24), hu, Q.text(hu - 1) + Q.text(hu), hu + 1),
+                     (Q.flat(96, 3), lam, Q.text(lam) + Q.text(lam + 1), lam + 2)]
+        for level in StrictnessLevel.allCases {
+            for (start, c, glued, after) in cases {
+                for live in [true, false] {
+                    var config = TrackerConfig()
+                    config.strictness = level
+                    let t = session(lockAt: start, cursorAt: c, config: config)
+                    let b = t.block
+                    if live { t.apply(.asr(tentative: [r(c, b)])) }
+                    t.apply(.asr(final: [word(glued, b)], tentative: [r(after, b + 1)]))
+                    t.apply(.end)
+                    XCTAssertEqual(t.snap.committed.mistakeWords, [], "\(glued) live \(live) \(level)")
+                    XCTAssertEqual(t.snap.committed.cursor, after + 1, "\(glued) live \(live) \(level)")
+                }
+            }
+        }
+    }
+
+    /// The word itself said wrong and then right in one token is still a mistake.
+    func testGluedWrongVowelThenRightIsRed() {
+        let c = Q.flat(15, 25, 3)
+        let t = session(lockAt: Q.flat(15, 24), cursorAt: c)
+        t.apply(.asr(final: [word("هِوَهُوَ", t.block), r(c + 1, t.block + 1)]))
+        t.apply(.end)
+        XCTAssertEqual(t.snap.committed.mistakeWords, [c])
+    }
+
+    /// After a red word, a restart of the next word and a right retry seen live first carry no word: History must not draw them red.
+    func testHeardRestartAndLiveRetryCarryNoWord() {
+        let (t, c) = atKhalaqa()
+        let b = t.block
+        t.apply(.asr(final: [word(junk, b)], tentative: [r(c, b + 1)]))
+        t.apply(.asr(final: [r(c, b + 1), word("السَّ", b + 2), r(c + 1, b + 3)]))
+        t.apply(.end)
+        XCTAssertEqual(t.snap.heard.suffix(4).map(\.flat), [c, -1, -1, c + 1])
+        var config = TrackerConfig()
+        config.strictness = .standard
+        let s = session(lockAt: Q.flat(32, 3), cursorAt: c, config: config)
+        let d = s.block
+        s.apply(.asr(final: [word(junk, d)], tentative: [r(c, d + 1)]))
+        s.apply(.asr(final: [r(c, d + 1), r(c + 1, d + 2)]))
+        s.apply(.end)
+        XCTAssertEqual(s.snap.heard.suffix(3).map(\.flat), [c, -1, c + 1])
+    }
+
+    /// What was said is all in the heard list: the opening words, a verse said again, the same word twice, a retry.
+    func testHeardKeepsRepeatsAndRetries() {
+        let c = Q.flat(76, 16)
+        XCTAssertEqual(Q.text(c), "قَوَارِيرَ")
+        let t = session(lockAt: Q.flat(76, 15), cursorAt: c)
+        let b = t.block
+        XCTAssertEqual(t.snap.heard.map(\.flat), Array(Q.flat(76, 15)..<c))
+        let said = [r(c, b), r(c, b + 1), r(c + 1, b + 2), word(junk, b + 3), r(c + 2, b + 4), r(c + 1, b + 5), r(c + 2, b + 6)]
+        t.apply(.asr(final: said))
+        t.apply(.end)
+        let heard = t.snap.heard.suffix(said.count)
+        XCTAssertEqual(heard.map(\.heard), said.map(\.text))
+        XCTAssertEqual(heard.map(\.flat), [c, -1, c + 1, c + 2, -1, -1, -1])
+        XCTAssertEqual(t.snap.committed.mistakeWords, [c + 2])
+        XCTAssertEqual(t.snap.committed.cursor, c + 3)
+    }
+
     /// A red cursor word and a token that ends in a different word: still a mistake, no skip.
     func testRecovery_TailMustBeTheCursorWord() {
         let (t, c) = atKhalaqa()

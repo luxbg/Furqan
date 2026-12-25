@@ -116,10 +116,12 @@ Tracker: phase (.locating | .tracking | .finished), committed: State, tail: [ASR
 2. compare(w, ref[cursor], mode(stop || stopLabel[cursor], isLast)):
      correct → reveal (correctAfterMistake if in mistakeWords); sticky[ordinal] = cursor; cursor += 1; repeatPtr = nil; done
      pending → status pending; done
-3. sticky[ordinal] exists → done                     // sticky positive: a revision of a revealed word is never a mistake
+3. sticky[ordinal] exists → done                     // sticky positive: a revision of a revealed word is never a mistake,
+                                                     // except a wrong start (6) or a final vowel the finished word clearly has
 4. merge: compare(w, ref[c]+ref[c+1]) correct → reveal both, done   (one wrong part → red on the first wrong part)
 5. split: compare(w+following[0], ref[c]) correct → reveal, consume 2
 6. glued restart: w = fragment + ref[c] with no space → judge the ref[c] part as in 2
+     other letters before ref[c] (لَهُوَ for هُوَ) → red, and counted as said
 7. isFragment(w, ref[cursor]) → done                 // restart, no red, no attempt logged
 8. isFragment(w, ref[j]) for some j in [bound, cursor) → done   // starting a repeat, no red
 9. repeat start: sameLetters(w, ref[j]), j in [bound, cursor), longest run of following words, latest j → repeatPtr = j+1; done
